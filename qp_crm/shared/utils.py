@@ -70,6 +70,11 @@ TRANSLATIONS = {
         'Item type': 'Vrsta stavke',
         'Physical product': 'Fizički proizvod',
         'Service': 'Usluga',
+        'Software': 'Softver',
+        'Part': 'Deo',
+        'Additional equipment': 'Dodatna oprema',
+        'Required — what this catalog row is: product, service, software, part or additional equipment.':
+            'Obavezno — šta je ova stavka u katalogu: proizvod, usluga, softver, deo ili dodatna oprema.',
         'Required — existing products are all physical products.': 'Obavezno — svi postojeći proizvodi su fizički proizvodi.',
         'Website': 'Sajt',
         'Manufacturer': 'Proizvođač',
@@ -199,6 +204,14 @@ TRANSLATIONS = {
         'Reset search': 'Reset pretrage',
         'Residual Value (%)': 'Ostatak vrednosti (%)',
         'Save': 'Sačuvaj',
+        'Interface size': 'Veličina interfejsa',
+        'Works like browser zoom (Ctrl +), but stays remembered for your account on every page and after logout.':
+            'Radi kao zum u brauzeru (Ctrl +), ali ostaje zapamćeno za tvoj nalog — na svakoj strani i posle odjave.',
+        'Reset to 100%': 'Vrati na 100%',
+        'The scale is saved to your user account, so other people on this machine keep their own.':
+            'Veličina se pamti na tvom korisničkom nalogu, pa drugi ljudi na istom računaru zadržavaju svoju.',
+        'Theme is remembered on this device; interface size is remembered on your account.':
+            'Tema se pamti na ovom uređaju; veličina interfejsa se pamti na tvom nalogu.',
         'Save Changes': 'Sačuvaj izmene',
         'Save Price': 'Sačuvaj cenu',
         'Save Rent Parameters': 'Sačuvaj Rent Parametre',

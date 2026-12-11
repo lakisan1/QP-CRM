@@ -1,6 +1,7 @@
 import os
 import secrets
-from flask import Blueprint, Flask, render_template, request, make_response, redirect, session
+from flask import (Blueprint, Flask, make_response, redirect, render_template,
+                   request, session, url_for)
 
 from qp_crm.shared.config import STATIC_DIR
 from qp_crm.shared.utils import _, get_current_language
@@ -44,6 +45,25 @@ def settings_index():
         if request.form.get("_csrf_token") != session.get("_csrf_token"):
             return "CSRF token mismatch", 400
 
+        # Interface scale (user request 2026-12-10): like browser Ctrl+ but
+        # saved per ACCOUNT when the visitor is logged in, with a cookie
+        # fallback so the login page honors it too. The form posts a
+        # percentage (75..200); clamp_ui_scale normalizes it to 0.75..2.0.
+        if "ui_scale" in request.form:
+            from qp_crm.shared.auth import clamp_ui_scale, set_ui_scale
+            scale = clamp_ui_scale(request.form.get("ui_scale"))
+            user_id = session.get("user_id")
+            if user_id:
+                set_ui_scale(user_id, scale)
+            resp = make_response(redirect(url_for("settings.settings_index")))
+            resp.set_cookie(
+                "ui_scale", f"{scale:g}",
+                max_age=60 * 60 * 24 * 365, path="/",
+                httponly=True, samesite="Lax",
+                secure=os.environ.get("SETTINGS_SECURE_COOKIES", "0") == "1",
+            )
+            return resp
+
         # Theme is the one per-browser preference left here. date_format is
         # NOT saved from this page anymore (audit M4): a per-browser cookie
         # split the source of truth with the admin dashboard's
@@ -68,7 +88,30 @@ def settings_index():
 
     current_theme = request.cookies.get('theme', 'dark')
 
-    return render_template("settings/settings.html", current_theme=current_theme)
+    # The scale shown by the slider: the account value when logged in (the
+    # source of truth), otherwise the cookie fallback.
+    from qp_crm.shared.auth import UI_SCALE_STEPS, clamp_ui_scale, get_ui_scale
+    user_id = session.get("user_id")
+    if user_id:
+        current_scale = get_ui_scale(user_id)
+    else:
+        current_scale = clamp_ui_scale(request.cookies.get("ui_scale"))
+
+    current_percent = round(current_scale * 100)
+    steps = [round(step * 100) for step in UI_SCALE_STEPS]
+    prev_percent = max((step for step in steps if step < current_percent),
+                       default=None)
+    next_percent = min((step for step in steps if step > current_percent),
+                       default=None)
+
+    return render_template(
+        "settings/settings.html",
+        current_theme=current_theme,
+        current_scale=current_scale,
+        current_scale_percent=current_percent,
+        prev_percent=prev_percent,
+        next_percent=next_percent,
+    )
 
 if __name__ == "__main__":
     # Standalone dev run (python -m qp_crm.settings.app) -- previously this

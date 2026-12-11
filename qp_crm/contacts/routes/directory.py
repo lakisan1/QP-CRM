@@ -106,14 +106,15 @@ def _items_per_page():
 def _safe_return_to():
     """Validated ?return_to= target (musterija-first flow, P5-unification).
 
-    Only same-site absolute paths under /offer or /rent are accepted --
-    the two picker consumers -- so the param cannot smuggle an open
+    Only same-site absolute paths under /offer, /rent or /warehouse are
+    accepted -- the picker consumers -- so the param cannot smuggle an open
     redirect (same discipline as shared.web.safe_next_url). The create
     form re-submits the value as a hidden field, so request.values (GET
     arg or POST field) carries the return target through the round-trip.
     """
     candidate = request.values.get("return_to") or ""
-    if (candidate.startswith("/offer/") or candidate.startswith("/rent/")) \
+    if (candidate.startswith("/offer/") or candidate.startswith("/rent/")
+            or candidate.startswith("/warehouse/")) \
             and not candidate.startswith("//"):
         return candidate
     return None
@@ -159,13 +160,15 @@ def view_contact(contact_id):
         return "Kontakt nije pronađen.", 404
     locations = contact_service.list_contact_locations(contact_id)
     documents = contact_service.linked_documents(contact_id)
-    # login username for the account link (read-only display here; the
-    # link itself is managed in Admin -> Users -> 'Kontakt u imeniku')
+    # display label for the account link (read-only display here; the link
+    # itself is managed in Admin -> Users -> 'Kontakt u imeniku'). Falls back
+    # to the stable login username when no display name is set.
     linked_username = None
     if contact["user_id"]:
         from qp_crm.shared.auth import get_user_by_id
         linked_user = get_user_by_id(contact["user_id"])
-        linked_username = linked_user["username"] if linked_user else None
+        if linked_user:
+            linked_username = linked_user["display_name"] or linked_user["username"]
     return render_template(
         "contacts/detail.html",
         contact=contact,

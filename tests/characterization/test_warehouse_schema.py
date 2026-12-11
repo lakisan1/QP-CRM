@@ -82,8 +82,10 @@ def test_equipment_columns_canonical():
             "reason", "contact_id", "note", "moved_at", "moved_by"} <= _columns(conn, "stock_movements")
     assert {"product_id", "equipment_id", "qty", "for_whom", "created_at",
             "released_at"} <= _columns(conn, "reservations")
+    shortfall_cols = _columns(conn, "equipment_shortfalls")
     assert {"equipment_id", "part_product_id", "part_name", "taken_at",
-            "po_ref", "closed_at"} <= _columns(conn, "equipment_shortfalls")
+            "closed_at"} <= shortfall_cols
+    assert "po_ref" not in shortfall_cols  # removed with the orders module
     conn.close()
 
 
@@ -154,7 +156,8 @@ def test_migrate_warehouse_drops_rent_equipment():
 def test_closed_sets_consistent():
     # every DB value has exactly one Serbian label
     assert len(TRACKING_REGIMES) == 3
-    assert set(CUSTODIAN_TYPES) == {"warehouse", "customer", "scrap"}
+    # P5-ROBA: 'supplier' joined the closed set (ordered-but-not-here devices)
+    assert set(CUSTODIAN_TYPES) == {"warehouse", "customer", "supplier", "scrap"}
     assert len(EQUIPMENT_STATUS_LABELS) == len(EQUIPMENT_STATUS_VALUES)
     assert len(MOVEMENT_REASON_LABELS) == len(MOVEMENT_REASON_VALUES)
     # no empty labels (the UI renders them directly)

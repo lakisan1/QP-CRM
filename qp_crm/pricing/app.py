@@ -82,9 +82,14 @@ register_product_image(bp)
 
 @bp.context_processor
 def inject_helpers():
+    # Catalog item types (proizvod/usluga/softver/deo/dodatna_oprema) drive
+    # the product form select, the list filter and the badge labels.
+    from qp_crm.shared.schema import ITEM_TYPES, ITEM_TYPE_LABELS
     return dict(
         format_amount=format_amount,
         theme=get_theme(),
+        item_types=ITEM_TYPES,
+        item_type_labels=ITEM_TYPE_LABELS,
     )
 
 # ---------- END ----------

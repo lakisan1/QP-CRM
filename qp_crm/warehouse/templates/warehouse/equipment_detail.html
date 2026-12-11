@@ -2,107 +2,334 @@
 {% block title %}{{ equipment['name_snapshot'] }} — Magacin{% endblock %}
 
 {% block content %}
-<h1>
-    {{ equipment['name_snapshot'] }}
-    {% if equipment['serial_number'] %}<span style="color:var(--text-muted);font-size:0.6em;">S/N: {{ equipment['serial_number'] }}</span>{% endif %}
-</h1>
+{# ─────────────────────────────────────────────────────────────────────────
+   Device page, redesigned 2026-12-10 ("intuitivan pre svega"):
+     * breadcrumb -> header with ONE primary action for the current status;
+     * actions open one at a time in a panel (?action=...), never six forms;
+     * a compact summary replaces the duplicated field grids;
+     * the movement TIMELINE is the main content;
+     * debts and editing live in tabs (?tab=dugovi / ?tab=uredi).
+   Location rules: in_stock = a warehouse from the Admin list; at a customer =
+   one of that customer's sites, chosen on delivery (with inline "add site").
+   ───────────────────────────────────────────────────────────────────────── #}
+{% set confirm_msg = 'Da li si siguran? Ova izmena se upisuje u istoriju.' %}
+{% set detail_url = url_for('warehouse.equipment_detail', equipment_id=equipment['id']) %}
+{% set is_customer = equipment['status'] in ('delivered', 'loaned', 'test_demo', 'in_service') %}
+{% set action_titles = {
+    'order': 'Naruči uređaj',
+    'plan': 'Vrati u plan',
+    'receive': 'Stiglo u magacin',
+    'deliver': 'Isporuči kupcu',
+    'issue': 'Izdaj uređaj',
+    'return': 'Vrati u magacin',
+    'move': 'Premesti',
+} %}
 
-<div class="card" style="margin-bottom:16px;">
-    <div style="display:flex;gap:30px;flex-wrap:wrap;align-items:center;">
-        <div>
-            <strong>Status:</strong>
-            <span style="background:var(--accent-primary);color:white;padding:2px 12px;border-radius:20px;font-weight:bold;">
-                {{ status_labels.get(equipment['status'], equipment['status']) }}
-            </span>
-        </div>
-        <div>
-            <strong>Čuvar:</strong>
-            {% if equipment['custodian_type'] == 'customer' %}
-                Kod kontakta: {{ equipment['custodian_name'] or '?' }}
-            {% else %}
-                {{ {'warehouse': 'Magacin', 'customer': 'Kod kontakta', 'scrap': 'Rashodovano'}[equipment['custodian_type']] }}
+
+
+<div class="detail-header">
+    {% if equipment['product_photo'] %}
+    <img class="detail-photo" alt="{{ equipment['name_snapshot'] }}"
+         src="{{ url_for('pricing.product_image', filename=equipment['product_photo']) }}">
+    {% endif %}
+    <div class="detail-head-main">
+        <h1>
+            {{ equipment['name_snapshot'] }}
+            {% if equipment['serial_number'] %}
+            <span class="detail-serial">S/N {{ equipment['serial_number'] }}</span>
+            {% endif %}
+        </h1>
+        <div class="detail-meta">
+            <span class="badge badge-{{ equipment['status'] }}">{{ equipment['status_label'] }}</span>
+            <span><strong>{{ equipment['location'] or '—' }}</strong></span>
+            {% if equipment['arrived_at'] %}
+            <span class="device-muted">stiglo {{ format_date(equipment['arrived_at'][:10]) }}</span>
+            {% endif %}
+            {% if equipment['customer_label'] %}
+            <span class="device-muted">· kupac: {{ equipment['customer_label'] }}</span>
             {% endif %}
         </div>
-        <div><strong>Od:</strong> {{ format_date(equipment['since_date']) }}</div>
-        {% if equipment['expected_return_at'] %}
-        <div><strong>Očekivani povratak:</strong> {{ format_date(equipment['expected_return_at']) }}</div>
-        {% endif %}
-        {% if open_shortfalls > 0 %}
-        <div style="background:#e67e22;color:white;padding:2px 12px;border-radius:20px;font-weight:bold;">
-            ⚠ Duguje {{ open_shortfalls }} deo {{ 'delova' if open_shortfalls > 1 else '' }}
-        </div>
-        {% endif %}
     </div>
-    {% if equipment['notes'] %}<p style="margin-top:10px;"><strong>Napomena:</strong> {{ equipment['notes'] }}</p>{% endif %}
+    <div class="detail-actions">
+        <div class="detail-action-grid">
+            {% if equipment['status'] == 'to_order' %}
+            <a class="btn btn-primary" href="{{ detail_url }}?action=order">Naruči</a>
+            {% elif equipment['status'] == 'ordered' %}
+            <a class="btn btn-success" href="{{ detail_url }}?action=receive">Stiglo u magacin</a>
+            <a class="btn btn-secondary" href="{{ detail_url }}?action=plan">Vrati u plan</a>
+            {% elif equipment['status'] == 'in_stock' %}
+            <a class="btn btn-success" href="{{ detail_url }}?action=deliver">Isporuči kupcu</a>
+            <a class="btn btn-warning" href="{{ detail_url }}?action=issue">Izdaj</a>
+            <a class="btn btn-secondary" href="{{ detail_url }}?action=move">Premesti</a>
+            {% elif is_customer %}
+            <a class="btn btn-warning" href="{{ detail_url }}?action=return">Vrati u magacin</a>
+            <a class="btn btn-secondary" href="{{ detail_url }}?action=move">Premesti</a>
+            {% endif %}
+        </div>
+        {# Quick payment status switch (user request 2026-12-10): three small
+           pills instead of a full-width row, so the action area stays compact. #}
+        <div class="payment-quick">
+            <span class="payment-quick-label">Plaćanje:</span>
+            <form method="post" action="{{ url_for('warehouse.device_payment', device_id=equipment['id']) }}"
+                  onsubmit="return confirm('{{ confirm_msg }}')" style="margin:0;display:flex;gap:6px;">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                {% for value, label in payment_values %}
+                <button type="submit" name="payment_status" value="{{ value }}"
+                        class="payment-pill {{ 'active' if (equipment['payment_status'] or 'unpaid') == value }}"
+                        {% if (equipment['payment_status'] or 'unpaid') == value %}disabled{% endif %}
+                        title="Postavi: {{ label }}">{{ label }}</button>
+                {% endfor %}
+            </form>
+        </div>
+    </div>
 </div>
 
-{# Two-tap custody change: pick custodian (+contact) → Promeni. #}
-<div class="card" style="margin-bottom:16px;">
-    <h3 style="margin-top:0;">Promena čuvara (2 klika)</h3>
-    <form method="post" action="{{ url_for('warehouse.equipment_transition', equipment_id=equipment['id']) }}"
-          style="display:flex;gap:15px;flex-wrap:wrap;align-items:flex-end;">
+{# ── ONE action at a time ─────────────────────────────────────────────── #}
+{% if action in action_titles %}
+<div class="action-panel">
+    <div class="action-panel-head">
+        <h3>{{ action_titles[action] }}</h3>
+        <a class="btn btn-cancel" href="{{ detail_url }}">Otkaži</a>
+    </div>
+
+    {% if action == 'order' %}
+    <form method="post" action="{{ url_for('warehouse.device_order', device_id=equipment['id']) }}"
+          onsubmit="return confirm('{{ confirm_msg }}')"
+          style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-        <label>
-            Novi čuvar
-            <select name="custodian_type" style="margin-bottom:0;">
-                {% for c in custodian_types %}
-                <option value="{{ c }}">{{ {'warehouse': 'Magacin', 'customer': 'Kod kontakta', 'scrap': 'Rashodovano'}[c] }}</option>
+        <label>Datum porudžbine
+            <input type="date" name="ordered_at" value="{{ equipment['ordered_at'] or '' }}" style="margin-bottom:0;">
+        </label>
+        <label>Očekivano pristizanje
+            <input type="date" name="expected_at" value="{{ equipment['expected_at'] or '' }}" style="margin-bottom:0;">
+        </label>
+        <button type="submit" class="btn btn-primary" style="margin-bottom:0;">Naruči</button>
+    </form>
+
+    {% elif action == 'plan' %}
+    <form method="post" action="{{ url_for('warehouse.device_plan', device_id=equipment['id']) }}"
+          onsubmit="return confirm('{{ confirm_msg }}')" style="margin:0;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <p style="margin-top:0;color:var(--text-muted);">
+            Uređaj se vraća u stanje „Treba naručiti“ i gubi datum porudžbine.
+        </p>
+        <button type="submit" class="btn btn-secondary">Vrati u plan</button>
+    </form>
+
+    {% elif action == 'receive' %}
+    <form method="post" action="{{ url_for('warehouse.device_receive', device_id=equipment['id']) }}"
+          onsubmit="return confirm('{{ confirm_msg }}')"
+          style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label>Magacin u koji stiže *
+            <select name="warehouse_id" required style="margin-bottom:0;min-width:170px;">
+                <option value="">— izaberi —</option>
+                {% for w in warehouses %}
+                <option value="{{ w['id'] }}">{{ w['name'] }}</option>
                 {% endfor %}
             </select>
         </label>
-        <label>
-            Kontakt (za 'Kod kontakta')
-            <select name="custodian_contact_id" class="searchable-select" style="min-width:220px;margin-bottom:0;">
-                <option value="">—</option>
-                {% for c in contacts %}
-                <option value="{{ c['id'] }}">{{ c['display_name'] }}</option>
-                {% endfor %}
-            </select>
+        <label>Serijski broj (sa nalepnice)
+            <input type="text" name="serial_number" value="{{ equipment['serial_number'] or '' }}" style="margin-bottom:0;">
         </label>
-        <label>
-            Status (opciono)
-            <select name="status" style="margin-bottom:0;">
-                <option value="">automatski</option>
-                {% for s, label in status_labels.items() %}
-                <option value="{{ s }}">{{ label }}</option>
-                {% endfor %}
-            </select>
+        <label>Datum prijema
+            <input type="date" name="arrived_at" style="margin-bottom:0;">
         </label>
-        <label>
-            Očekivani povratak
-            <input type="date" name="expected_return_at" style="margin-bottom:0;">
-        </label>
-        <label style="flex:1;min-width:200px;">
-            Napomena
+        <label style="flex:1;min-width:160px;">Napomena
             <input type="text" name="note" style="margin-bottom:0;">
         </label>
-        <button type="submit" class="btn btn-primary" style="margin-bottom:0;">Promeni</button>
+        <button type="submit" class="btn btn-success" style="margin-bottom:0;">Stiglo u magacin</button>
     </form>
+
+    {% elif action in ('deliver', 'issue') %}
+    <form id="action-customer-form" method="post"
+          action="{{ url_for('warehouse.device_deliver' if action == 'deliver' else 'warehouse.device_out', device_id=equipment['id']) }}"
+          onsubmit="return confirm('{{ confirm_msg }}')"
+          style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        {% if equipment['customer_contact_id'] %}
+        <div>
+            <div class="device-muted">Kupac</div>
+            <input type="hidden" name="customer_contact_id" value="{{ equipment['customer_contact_id'] }}">
+            <strong>{{ equipment['customer_label'] }}</strong>
+        </div>
+        {% else %}
+        <label>Kupac (Imenik) *
+            <select name="customer_contact_id" class="contact-picker" required style="width:100%;margin-bottom:0;"></select>
+        </label>
+        {% endif %}
+        <label>Lokacija kupca *
+            <select name="contact_location_id" class="location-picker" style="width:100%;margin-bottom:0;">
+                {% for loc in customer_locations %}
+                <option value="{{ loc['id'] }}">{{ loc['label'] }}{% if loc['address'] %} — {{ loc['address'] }}{% endif %}{% if loc['city'] %}, {{ loc['city'] }}{% endif %}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <details style="grid-column:1/-1;" {{ 'open' if not customer_locations }}>
+            <summary style="cursor:pointer;color:var(--accent-primary);font-size:13px;">+ Dodaj novu lokaciju kupcu</summary>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:10px;">
+                <label>Naziv lokacije *
+                    <input type="text" name="new_location_name" style="width:100%;margin-bottom:0;">
+                </label>
+                <label>Adresa *
+                    <input type="text" name="new_location_address" style="width:100%;margin-bottom:0;">
+                </label>
+                <label>Grad
+                    <input type="text" name="new_location_city" style="width:100%;margin-bottom:0;">
+                </label>
+            </div>
+        </details>
+        {% if action == 'issue' %}
+        <label>Način
+            <select name="kind" style="width:100%;margin-bottom:0;">
+                <option value="test_demo">Test / demo</option>
+                <option value="loaned">Pozajmica</option>
+                <option value="in_service">Na servisu</option>
+            </select>
+        </label>
+        <label>Očekivani povratak
+            <input type="date" name="expected_return_at" style="width:100%;margin-bottom:0;">
+        </label>
+        {% else %}
+        <label>Plaćanje
+            <select name="payment_status" style="width:100%;margin-bottom:0;">
+                {% for value, label in payment_values %}
+                <option value="{{ value }}" {{ 'selected' if equipment['payment_status'] == value }}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Datum isporuke
+            <input type="date" name="delivered_at" style="width:100%;margin-bottom:0;">
+        </label>
+        {% endif %}
+        <label style="grid-column:1/-1;">Napomena
+            <input type="text" name="note" style="width:100%;margin-bottom:0;">
+        </label>
+        <div style="grid-column:1/-1;">
+            <button type="submit" class="btn {{ 'btn-success' if action == 'deliver' else 'btn-warning' }}">
+                {{ 'Isporuči kupcu' if action == 'deliver' else 'Izdaj' }}
+            </button>
+        </div>
+    </form>
+
+    {% elif action == 'return' %}
+    <form method="post" action="{{ url_for('warehouse.device_return', device_id=equipment['id']) }}"
+          onsubmit="return confirm('{{ confirm_msg }}')"
+          style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label>Vrati u magacin *
+            <select name="warehouse_id" required style="margin-bottom:0;min-width:170px;">
+                <option value="">— izaberi —</option>
+                {% for w in warehouses %}
+                <option value="{{ w['id'] }}">{{ w['name'] }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label style="flex:1;min-width:220px;">Napomena
+            <input type="text" name="note" style="margin-bottom:0;">
+        </label>
+        <button type="submit" class="btn btn-warning" style="margin-bottom:0;">Vraćeno od kupca</button>
+    </form>
+
+    {% elif action == 'move' %}
+    <form method="post" action="{{ url_for('warehouse.device_move', device_id=equipment['id']) }}"
+          onsubmit="return confirm('{{ confirm_msg }}')"
+          style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        {% if is_customer %}
+        <label>Nova lokacija kupca *
+            <select name="contact_location_id" required style="margin-bottom:0;min-width:240px;">
+                <option value="">— izaberi —</option>
+                {% for loc in customer_locations %}
+                <option value="{{ loc['id'] }}">{{ loc['label'] }}{% if loc['address'] %} — {{ loc['address'] }}{% endif %}{% if loc['city'] %}, {{ loc['city'] }}{% endif %}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {% else %}
+        <label>Premesti u magacin *
+            <select name="warehouse_id" required style="margin-bottom:0;min-width:170px;">
+                <option value="">— izaberi —</option>
+                {% for w in warehouses %}
+                <option value="{{ w['id'] }}">{{ w['name'] }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        {% endif %}
+        <label style="flex:1;min-width:220px;">Napomena (obavezna) *
+            <input type="text" name="note" required style="margin-bottom:0;">
+        </label>
+        <button type="submit" class="btn btn-primary" style="margin-bottom:0;">Premesti</button>
+    </form>
+    {% endif %}
+</div>
+{% endif %}
+
+{# ── compact summary ──────────────────────────────────────────────────── #}
+<div class="summary-grid">
+    <div class="summary-cell">
+        <div class="summary-label">Lokacija</div>
+        <div class="summary-value">{{ equipment['location'] or '—' }}</div>
+    </div>
+    <div class="summary-cell">
+        <div class="summary-label">Kupac</div>
+        <div class="summary-value">{{ equipment['customer_label'] or '—' }}</div>
+    </div>
+    <div class="summary-cell">
+        <div class="summary-label">Plaćanje</div>
+        <div class="summary-value">
+            <span class="badge badge-payment-{{ equipment['payment_status'] or 'unpaid' }}">{{ equipment['payment_label'] }}</span>
+        </div>
+    </div>
+    <div class="summary-cell">
+        <div class="summary-label">Naručeno</div>
+        <div class="summary-value">{{ format_date(equipment['ordered_at']) if equipment['ordered_at'] else '—' }}</div>
+    </div>
+    <div class="summary-cell">
+        <div class="summary-label">Očekivano</div>
+        <div class="summary-value">{{ format_date(equipment['expected_at']) if equipment['expected_at'] else '—' }}</div>
+    </div>
+    <div class="summary-cell">
+        <div class="summary-label">Stiglo</div>
+        <div class="summary-value">
+            {% if equipment['arrived_at'] %}{{ format_date(equipment['arrived_at'][:10]) }} <span class="device-muted">{{ equipment['arrived_at'][11:16] }}</span>{% else %}—{% endif %}
+        </div>
+    </div>
+    <div class="summary-cell">
+        <div class="summary-label">Isporučeno</div>
+        <div class="summary-value">
+            {% if equipment['delivered_at'] %}{{ format_date(equipment['delivered_at'][:10]) }} <span class="device-muted">{{ equipment['delivered_at'][11:16] }}</span>{% else %}—{% endif %}
+        </div>
+    </div>
 </div>
 
-{# Donor-part shortfalls: what this machine OWES. #}
-<div class="card" style="margin-bottom:16px;">
-    <h3 style="margin-top:0;">Nedostajući delovi (dugovi mašine)</h3>
+{% if equipment['notes'] %}
+<p class="detail-notes"><strong>Komentar:</strong> {{ equipment['notes'] }}</p>
+{% endif %}
+
+{# ── tabs: pregled (timeline) / dugovi / uređivanje ───────────────────── #}
+<div class="detail-tabs">
+    <a class="detail-tab {{ 'active' if tab not in ('dugovi', 'uredi') }}" href="{{ detail_url }}">Pregled</a>
+    <a class="detail-tab {{ 'active' if tab == 'dugovi' }}" href="{{ detail_url }}?tab=dugovi">
+        Dugovi{% if open_shortfalls %} <span class="tab-count">{{ open_shortfalls }}</span>{% endif %}
+    </a>
+    <a class="detail-tab {{ 'active' if tab == 'uredi' }}" href="{{ detail_url }}?tab=uredi">Uredi</a>
+</div>
+
+{% if tab == 'dugovi' %}
+<div class="card">
+    <h3 style="margin-top:0;">Dugovi mašine (nedostajući delovi)</h3>
     <table class="larg-table">
-        <thead>
-            <tr><th>Deo</th><th>Uzet</th><th>PO referenca</th><th>Status</th><th></th></tr>
-        </thead>
+        <thead><tr><th>Deo</th><th>Uzet</th><th>Status</th><th></th></tr></thead>
         <tbody>
             {% for s in shortfalls %}
             <tr>
                 <td>{{ s['part_product_name'] or s['part_name'] }}</td>
                 <td>{{ format_date(s['taken_at']) }}</td>
-                <td>{{ s['po_ref'] or '—' }}</td>
-                <td>
-                    {% if s['closed_at'] %}
-                        <span style="color:#2ecc71;">Zatvoren</span>
-                    {% else %}
-                        <span style="color:#e67e22;font-weight:bold;">Otvoren</span>
-                    {% endif %}
-                </td>
+                <td>{% if s['closed_at'] %}<span style="color:#2ecc71;">Zatvoren</span>{% else %}<span style="color:#e67e22;font-weight:bold;">Otvoren</span>{% endif %}</td>
                 <td>
                     {% if not s['closed_at'] %}
-                    <form method="post" action="{{ url_for('warehouse.shortfall_close', shortfall_id=s['id']) }}" style="margin:0;">
+                    <form method="post" action="{{ url_for('warehouse.shortfall_close', shortfall_id=s['id']) }}" style="margin:0;"
+                          onsubmit="return confirm('{{ confirm_msg }}');">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="btn btn-secondary">Zatvori</button>
                     </form>
@@ -110,61 +337,161 @@
                 </td>
             </tr>
             {% else %}
-            <tr><td colspan="5" style="color:var(--text-muted);">Nema zabeleženih dugova.</td></tr>
+            <tr><td colspan="4" style="color:var(--text-muted);">Nema zabeleženih dugova.</td></tr>
             {% endfor %}
         </tbody>
     </table>
 
     <h4 style="margin-bottom:6px;">Zabeleži skinut deo (mašina duguje)</h4>
     <form method="post" action="{{ url_for('warehouse.shortfall_create') }}"
+          onsubmit="return confirm('{{ confirm_msg }}');"
           style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="equipment_id" value="{{ equipment['id'] }}">
-        <label>
-            Deo iz kataloga
-            <select name="part_product_id" class="searchable-select" style="min-width:220px;margin-bottom:0;">
-                <option value="">—</option>
-                {% for p in products %}
-                <option value="{{ p['id'] }}">{{ p['name'] }}</option>
-                {% endfor %}
-            </select>
+        <label>Deo iz kataloga
+            <select name="part_product_id" id="part-picker" style="min-width:220px;margin-bottom:0;"></select>
         </label>
-        <label>
-            ili naziv ručno
+        <label>ili naziv ručno
             <input type="text" name="part_name" style="margin-bottom:0;">
         </label>
-        <label>
-            PO referenca
-            <input type="text" name="po_ref" style="margin-bottom:0;">
-        </label>
-        <label style="flex:1;min-width:180px;">
-            Napomena
+        <label style="flex:1;min-width:180px;">Napomena
             <input type="text" name="note" style="margin-bottom:0;">
         </label>
         <button type="submit" class="btn btn-warning" style="margin-bottom:0;">Zabeleži dug</button>
     </form>
 </div>
 
-{# The machine's story. #}
+{% elif tab == 'uredi' %}
+<div class="card">
+    <h3 style="margin-top:0;">Podaci uređaja</h3>
+    <form method="post" action="{{ url_for('warehouse.device_update', device_id=equipment['id']) }}"
+          onsubmit="return confirm('{{ confirm_msg }}')"
+          style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;align-items:end;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <label>Serijski broj
+            <input type="text" name="serial_number" value="{{ equipment['serial_number'] or '' }}" style="margin-bottom:0;">
+        </label>
+        <label>Kupac (naziv)
+            <input type="text" name="customer_name" value="{{ equipment['customer_label'] or '' }}" style="margin-bottom:0;">
+        </label>
+        <label>Plaćanje
+            <select name="payment_status" style="margin-bottom:0;">
+                {% for value, label in payment_values %}
+                <option value="{{ value }}" {{ 'selected' if equipment['payment_status'] == value }}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Naručeno
+            <input type="date" name="ordered_at" value="{{ (equipment['ordered_at'] or '')[:10] }}" style="margin-bottom:0;">
+        </label>
+        <label>Očekivano
+            <input type="date" name="expected_at" value="{{ (equipment['expected_at'] or '')[:10] }}" style="margin-bottom:0;">
+        </label>
+        <label>Stiglo
+            <input type="date" name="arrived_at" value="{{ (equipment['arrived_at'] or '')[:10] }}" style="margin-bottom:0;">
+        </label>
+        <label>Isporučeno
+            <input type="date" name="delivered_at" value="{{ (equipment['delivered_at'] or '')[:10] }}" style="margin-bottom:0;">
+        </label>
+        <label style="grid-column:1/-1;">Komentar
+            <input type="text" name="notes" value="{{ equipment['notes'] or '' }}" style="margin-bottom:0;">
+        </label>
+        <div style="grid-column:1/-1;">
+            <button type="submit" class="btn btn-primary">Sačuvaj podatke</button>
+        </div>
+    </form>
+</div>
+
+{% if equipment['status'] != 'scrapped' %}
+<div class="card danger-zone">
+    <h3 style="margin-top:0;">Rashodovanje</h3>
+    <p style="color:var(--text-muted);margin-top:0;">Terminalno — uređaj ostaje u evidenciji sa celom istorijom.</p>
+    <form method="post" action="{{ url_for('warehouse.device_scrap', device_id=equipment['id']) }}"
+          onsubmit="return confirm('Da li si siguran da rashoduješ ovaj uređaj?');">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="note" value="Rashod">
+        <button type="submit" class="btn btn-secondary btn-xs">Rashoduj uređaj</button>
+    </form>
+</div>
+{% endif %}
+
+{% else %}
 <div class="card">
     <h3 style="margin-top:0;">Istorija kretanja</h3>
-    <table class="larg-table">
-        <thead>
-            <tr><th>Kada</th><th>Smer</th><th>Razlog</th><th>Kontakt</th><th>Napomena</th></tr>
-        </thead>
-        <tbody>
-            {% for m in movements %}
-            <tr>
-                <td>{{ format_date(m['moved_at'][:10]) }}</td>
-                <td>{{ '→ ulaz' if m['direction'] == 'in' else '← izlaz' }}</td>
-                <td>{{ movement_reason_labels.get(m['reason'], m['reason']) }}</td>
-                <td>{{ m['contact_name'] or '—' }}</td>
-                <td>{{ m['note'] or '—' }}</td>
-            </tr>
-            {% else %}
-            <tr><td colspan="5" style="color:var(--text-muted);">Nema kretanja.</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
+    {% if movements %}
+    <ul class="timeline">
+        {% for m in movements|reverse %}
+        <li class="timeline-item timeline-{{ m['direction'] }}">
+            <span class="timeline-dot"></span>
+            <div class="timeline-body">
+                <div class="timeline-head">
+                    <strong>{{ movement_reason_labels.get(m['reason'], m['reason']) }}</strong>
+                    <span class="timeline-when">{{ format_date(m['moved_at'][:10]) }} {{ m['moved_at'][11:16] }}</span>
+                </div>
+                {% if m['note'] %}<div class="timeline-note">{{ m['note'] }}</div>{% endif %}
+                {% if m['contact_name'] %}<div class="device-muted">Kontakt: {{ m['contact_name'] }}</div>{% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p style="color:var(--text-muted);">Nema kretanja.</p>
+    {% endif %}
 </div>
+{% endif %}
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (!window.TomSelect) return;
+    // Customer -> site pickers in the deliver/issue action panel.
+    document.querySelectorAll('.action-panel .contact-picker').forEach(function (customerSelect) {
+        const form = customerSelect.closest('form');
+        const locationSelect = form ? form.querySelector('.location-picker') : null;
+        function loadLocations(contactId) {
+            if (!locationSelect) return;
+            locationSelect.innerHTML = '';
+            if (!contactId) return;
+            fetch('{{ url_for("warehouse.api_contact_locations") }}?contact_id=' + encodeURIComponent(contactId))
+                .then(r => r.ok ? r.json() : {items: []})
+                .then(json => {
+                    (json.items || []).forEach(function (item) {
+                        const option = document.createElement('option');
+                        option.value = item.id;
+                        option.textContent = item.label
+                            + (item.address ? ' — ' + item.address : '')
+                            + (item.city ? ', ' + item.city : '');
+                        locationSelect.appendChild(option);
+                    });
+                })
+                .catch(function () {});
+        }
+        new TomSelect(customerSelect, {
+            valueField: 'id', labelField: 'display_name', searchField: ['display_name'],
+            preload: true, maxOptions: 30,
+            load: function (query, callback) {
+                fetch('{{ url_for("warehouse.api_contacts") }}?limit=30&q=' + encodeURIComponent(query || ''))
+                    .then(r => r.ok ? r.json() : {items: []})
+                    .then(json => callback(json.items || []))
+                    .catch(function () { callback(); });
+            },
+            onChange: loadLocations
+        });
+        if (customerSelect.value) loadLocations(customerSelect.value);
+    });
+
+    const partPicker = document.getElementById('part-picker');
+    if (partPicker) {
+        new TomSelect(partPicker, {
+            valueField: 'id', labelField: 'name', searchField: ['name', 'brand', 'category'],
+            preload: true, maxOptions: 30,
+            load: function (query, callback) {
+                fetch('{{ url_for("warehouse.api_products") }}?limit=30&q=' + encodeURIComponent(query || ''))
+                    .then(r => r.ok ? r.json() : {items: []})
+                    .then(json => callback(json.items || []))
+                    .catch(function () { callback(); });
+            }
+        });
+    }
+});
+</script>
 {% endblock %}

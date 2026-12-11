@@ -1,0 +1,20 @@
+{# ─────────────────────────────────────────────────────────────────────────────
+   Unified Magacin navigation (P5-ROBA).
+
+   ONE app for the device table and the physical movement screens:
+       Tabela uređaja  -> the Excel replacement (all devices + qty products)
+       Ulaz / Izlaz    -> the operator's in/out screen
+   Delivered and scrapped devices are reached through the table's status
+   chips ("Isporučeno" / "Rashodovano" / "Sve").
+
+   The old "Više" dropdown (Treba naručiti, Narudžbenice, Rezervacije,
+   Pokrivenost, Gde je oprema, Kretanja) was deleted on user request
+   (2026-12-10): everything it showed is either on the table, on a device
+   page, or in the Cenovnik.
+   ───────────────────────────────────────────────────────────────────────── #}
+{% macro magacin_nav() -%}
+<a href="{{ url_for('warehouse.index') }}"
+   {% if request.endpoint == 'warehouse.index' and request.args.get('status') != 'delivered,scrapped' %}class="active"{% endif %}>Tabela uređaja</a>
+<a href="{{ url_for('warehouse.intake') }}"
+   {% if request.endpoint == 'warehouse.intake' %}class="active"{% endif %}>Ulaz / Izlaz</a>
+{%- endmacro %}

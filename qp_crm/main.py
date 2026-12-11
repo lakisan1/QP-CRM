@@ -1,6 +1,7 @@
 import os
 
-from flask import Flask, redirect, render_template, send_from_directory, session, url_for
+from flask import (Flask, g, redirect, render_template, request,
+                   send_from_directory, session, url_for)
 
 # Import the existing apps
 # Note: These imports might trigger some initialization code, which is fine.
@@ -14,7 +15,6 @@ from qp_crm.admin.app import bp as admin_bp
 from qp_crm.rent.app import bp as rent_bp
 from qp_crm.contacts.app import bp as contacts_bp
 from qp_crm.warehouse.app import bp as warehouse_bp
-from qp_crm.orders.app import bp as orders_bp
 from qp_crm.settings.app import bp as settings_bp
 from qp_crm.sale.app import bp as sale_bp
 from qp_crm.pricing.api_v1 import api_v1
@@ -110,12 +110,6 @@ app.register_blueprint(contacts_bp, url_prefix="/contacts")
 # opt-in tracking, shortfall debts) at /warehouse, per-user grant 'warehouse'.
 app.register_blueprint(warehouse_bp, url_prefix="/warehouse")
 
-# Orders module blueprint (P5-UI rework batch B): purchase orders — the
-# commercial side orders, receives, and closes shortfall debts, at /orders,
-# per-user grant 'orders'. The warehouse operator does NOT open this app:
-# their stock updates automatically when lines are received.
-app.register_blueprint(orders_bp, url_prefix="/orders")
-
 # CSRF on ALL state-changing routes (Phase 3 step 5): the settings app's
 # per-session token pattern generalized into shared/web.py and wired once at
 # the app level -- every POST/PUT/PATCH/DELETE on every blueprint (auth,
@@ -128,6 +122,46 @@ from qp_crm.shared.web import check_csrf, csrf_token, populate_audit_context
 # (registration order = execution order for before_request).
 app.before_request(populate_audit_context)
 app.before_request(check_csrf)
+
+# ---------------------------------------------------------------------------
+# Per-user interface scale (2026-12-10, user request): the equivalent of the
+# browser's Ctrl+ zoom, but persisted on the ACCOUNT (users.ui_scale) instead
+# of the browser profile -- an older colleague zooms once and keeps it on
+# every machine, while another person on the same machine is unaffected.
+# Anonymous visitors (login page) get a cookie fallback.
+# The after_request hook injects ONE rule into every HTML page:
+#     html { zoom: <scale> }
+# which reflows the layout exactly like browser zoom does (no transform
+# scaling, no clipped corners). Skipped entirely at 100% so the default page
+# bytes are untouched.
+# ---------------------------------------------------------------------------
+UI_SCALE_COOKIE = "ui_scale"
+
+
+@app.before_request
+def load_ui_scale():
+    from qp_crm.shared.auth import clamp_ui_scale, get_ui_scale
+    user_id = session.get("user_id")
+    if user_id:
+        g.ui_scale = get_ui_scale(user_id)
+    else:
+        g.ui_scale = clamp_ui_scale(request.cookies.get(UI_SCALE_COOKIE))
+
+
+@app.after_request
+def inject_ui_scale(response):
+    scale = getattr(g, "ui_scale", 1.0) or 1.0
+    if abs(scale - 1.0) < 0.001 or response.mimetype != "text/html":
+        return response
+    try:
+        html = response.get_data(as_text=True)
+    except (RuntimeError, UnicodeDecodeError):
+        return response
+    if "</head>" not in html:
+        return response
+    marker = f'<style id="ui-scale">html {{ zoom: {scale:g}; }}</style>'
+    response.set_data(html.replace("</head>", marker + "</head>", 1))
+    return response
 
 @app.route("/")
 def index():

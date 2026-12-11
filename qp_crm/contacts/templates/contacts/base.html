@@ -47,7 +47,7 @@
 
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
-        <div style="max-width: 1250px; margin: 10px auto; padding: 0 16px;">
+        <div style="margin: 10px 16px;">
             {% for category, message in messages %}
             <div class="alert alert-{{ 'error' if category == 'error' else 'success' }}"
                 style="padding: 10px; border-radius: 4px; margin-bottom: 8px; background: {{ '#e74c3c' if category == 'error' else '#2ecc71' }}; color: white;">
@@ -58,7 +58,7 @@
         {% endif %}
     {% endwith %}
 
-    <div style="max-width: 1250px; margin: 0 auto; padding: 0 16px;">
+    <div style="padding: 0 16px;">
         {% block content %}{% endblock %}
     </div>
 

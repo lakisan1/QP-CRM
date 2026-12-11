@@ -622,3 +622,710 @@ td img {
         grid-template-columns: 1fr;
     }
 }
+/* ─────────────────────────────────────────────────────────────────────────
+   P5-ROBA device table (2026-12-10)
+   The Excel replacement: status chips, a grouped table (brand -> category ->
+   machine) and small inline action buttons. Kept at the end of the file so
+   the existing module styles are untouched.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.nav-dropdown details {
+    position: relative;
+}
+
+.nav-dropdown summary {
+    list-style: none;
+    cursor: pointer;
+    color: var(--nav-link);
+    font-weight: 500;
+    font-size: 14px;
+    padding: 8px 16px;
+    border-radius: 20px;
+    border: 1px solid transparent;
+    transition: all 0.2s ease;
+}
+
+.nav-dropdown summary::-webkit-details-marker {
+    display: none;
+}
+
+.nav-dropdown summary:hover {
+    background-color: var(--bg-input);
+    color: var(--nav-link-hover);
+    border-color: var(--border-color);
+}
+
+.nav-dropdown-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    min-width: 210px;
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    box-shadow: var(--shadow-card);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 60;
+}
+
+.nav-dropdown-menu a {
+    display: block;
+    padding: 8px 12px;
+    border-radius: 8px;
+    text-align: left;
+}
+
+/* status / payment chips */
+.stat-chips {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+}
+
+.stat-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 20px;
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-card);
+    color: var(--text-main);
+    text-decoration: none;
+    font-weight: 500;
+    font-size: 14px;
+    transition: all 0.2s ease;
+}
+
+.stat-chip:hover {
+    border-color: var(--accent-primary);
+    text-decoration: none;
+}
+
+.stat-chip.active {
+    background-color: var(--accent-primary);
+    color: #fff;
+    border-color: var(--accent-primary);
+}
+
+.stat-chip .n {
+    font-weight: 700;
+}
+
+.badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+    white-space: nowrap;
+}
+
+.badge-to_order { background-color: var(--accent-warning); color: #222; }
+.badge-ordered { background-color: #8e6bd6; }
+.badge-in_stock { background-color: var(--accent-success); }
+.badge-delivered { background-color: var(--accent-primary); }
+.badge-loaned { background-color: #3f9ec6; }
+.badge-test_demo { background-color: #c67f3f; }
+.badge-in_service { background-color: #b05a5a; }
+.badge-scrapped { background-color: #666; }
+
+.badge-payment-unpaid { background-color: transparent; border: 1px solid var(--accent-danger); color: var(--accent-danger); }
+.badge-payment-deposit { background-color: var(--accent-warning); color: #222; }
+.badge-payment-paid { background-color: var(--accent-success); }
+
+/* device table */
+.device-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+
+.device-table th {
+    position: sticky;
+    top: 0;
+    background-color: var(--table-header-bg);
+    color: var(--text-muted);
+    text-align: left;
+    padding: 8px 10px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    border-bottom: 1px solid var(--border-color);
+    z-index: 2;
+}
+
+.device-table td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border-color);
+    vertical-align: middle;
+}
+
+.device-table tbody tr.device-row:hover {
+    background-color: var(--table-hover);
+}
+
+.device-group-row td {
+    background-color: var(--table-stripe);
+    padding: 10px;
+    border-top: 2px solid var(--border-color);
+}
+
+.device-group-title {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.device-group-brand {
+    font-weight: 700;
+    color: var(--accent-primary);
+}
+
+.device-group-counts {
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.btn-xs {
+    padding: 3px 10px !important;
+    font-size: 12px !important;
+    margin: 0 !important;
+}
+
+.device-muted {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.device-serial {
+    font-family: monospace;
+    font-weight: 600;
+}
+
+.device-empty {
+    text-align: center;
+    color: var(--text-muted);
+    padding: 30px;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Pricing › products: item-type filter row (2026-12-10)
+   Kept on its own line under the filter bar, rendered as toggle chips so it
+   matches the pill language of the rest of the app (nav pills, device table
+   status chips) instead of a stray inline checkbox cluster.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.itemtype-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-color);
+}
+
+.itemtype-row-label {
+    font-weight: 500;
+    font-size: 14px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.itemtype-chips {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.type-chip {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    margin: 0;
+    cursor: pointer;
+    user-select: none;
+}
+
+/* the real checkbox stays focusable for keyboard/AT, just invisible */
+.type-chip input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+}
+
+.type-chip > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 20px;
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-input);
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    transition: background-color .15s ease, color .15s ease,
+                border-color .15s ease;
+}
+
+.type-chip:hover > span {
+    border-color: var(--accent-primary);
+    color: var(--text-main);
+}
+
+.type-chip input:checked + span {
+    background-color: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: #fff;
+}
+
+.type-chip input:checked + span::before {
+    content: "✓";
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.type-chip input:focus-visible + span {
+    box-shadow: var(--shadow-input);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Device table, brand-panel layout (2026-12-10)
+   The user asked for: BREND as a title, its categories as sub-headings and
+   the devices underneath, with a small gap between brand "windows".
+   ───────────────────────────────────────────────────────────────────────── */
+
+.brand-panel {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-main);
+    box-shadow: var(--shadow-card);
+    margin-bottom: 18px;
+    overflow: hidden;
+}
+
+.brand-panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 13px 18px;
+    background-color: var(--table-stripe);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.brand-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent-primary);
+}
+
+.brand-counts {
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.category-row td {
+    background-color: var(--bg-input);
+    padding: 11px 18px;
+    border-top: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.category-name {
+    font-weight: 700;
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 0.035em;
+    color: var(--text-main);
+}
+
+.category-count {
+    margin-left: 12px;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.model-add {
+    display: inline-flex;
+    width: 18px;
+    height: 18px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1px solid var(--border-color);
+    color: var(--accent-primary);
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 13px;
+    line-height: 1;
+    margin-right: 7px;
+    vertical-align: middle;
+}
+
+.model-add:hover {
+    background-color: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: #fff;
+    text-decoration: none;
+}
+
+/* Product band inside a category (user request 2026-12-10): each product is
+   its own small sub-heading with an accent bar on the left, and the device
+   rows under it are indented. This replaces the hairline divider that was
+   too faint to see: the boundary is now structural instead of a 2px line. */
+.device-table tr.product-row td {
+    background-color: var(--table-stripe);
+    border-top: 1px solid var(--border-color);
+    border-left: 3px solid var(--accent-primary);
+    padding: 10px 16px 8px 18px;
+}
+
+.product-row-inner {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.product-name {
+    font-weight: 600;
+    font-size: 15px;
+    color: var(--text-main);
+    line-height: 1.35;
+}
+
+.product-count {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+/* devices sit visually UNDER their product band */
+.device-table tr.device-row td:first-child {
+    padding-left: 24px;
+}
+
+/* Settings › interface size: minus / value / plus (2026-12-10). No slider:
+   while the layout zooms, a slider handle would slide away from the cursor. */
+.ui-scale-form {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.ui-scale-btn {
+    width: 46px;
+    height: 46px;
+    padding: 0 !important;
+    border-radius: 50%;
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.ui-scale-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.ui-scale-value {
+    min-width: 84px;
+    text-align: center;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-main);
+}
+
+/* ONE pagination component for every list (2026-12-10). The markup lives in
+   templates/_pager.html so pricing / sale / quick-update / rent / contacts /
+   Magacin render the exact same pager. */
+.app-pager {
+    margin-top: 20px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.app-pager-info {
+    padding: 10px;
+    font-weight: 500;
+    color: var(--text-main);
+}
+
+.app-pager-info small {
+    color: var(--text-muted);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Device detail redesign (2026-12-10): breadcrumb, compact header with one
+   primary action, summary grid, tabs and a movement timeline. The old page
+   stacked six open forms, which was unreadable.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.detail-header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-main);
+    box-shadow: var(--shadow-card);
+    padding: 18px 20px;
+    margin-bottom: 16px;
+}
+
+.detail-photo {
+    width: 84px;
+    height: 84px;
+    object-fit: contain;
+    border-radius: 10px;
+    background-color: var(--bg-input);
+}
+
+.detail-head-main { flex: 1; min-width: 240px; }
+.detail-head-main h1 { margin: 0 0 8px 0; font-size: 24px; }
+.detail-serial { color: var(--text-muted); font-size: 14px; font-weight: 500; }
+.detail-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.detail-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+}
+
+.detail-action-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(135px, auto));
+    gap: 8px;
+    justify-content: end;
+}
+
+.detail-action-grid .btn {
+    margin: 0;
+    text-align: center;
+}
+
+.payment-quick {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.payment-quick-label {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.payment-pill {
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-input);
+    color: var(--text-muted);
+    border-radius: 20px;
+    padding: 4px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+
+.payment-pill:hover {
+    border-color: var(--accent-success);
+    color: var(--text-main);
+}
+
+.payment-pill.active {
+    background-color: var(--accent-success);
+    border-color: var(--accent-success);
+    color: #fff;
+    cursor: default;
+}
+
+.btn-cancel {
+    background-color: transparent;
+    border: 2px solid var(--text-muted);
+    color: var(--text-main);
+    font-weight: 700;
+    padding: 8px 20px;
+}
+
+.btn-cancel:hover {
+    background-color: var(--accent-danger);
+    border-color: var(--accent-danger);
+    color: #fff;
+    text-decoration: none;
+}
+
+.action-panel {
+    border: 1px solid var(--accent-primary);
+    border-radius: var(--radius-main);
+    background-color: var(--bg-card);
+    padding: 16px 18px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow-card);
+}
+
+.action-panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.action-panel-head h3 { margin: 0; font-size: 18px; }
+
+.summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 1px;
+    background-color: var(--border-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-main);
+    overflow: hidden;
+    margin-bottom: 16px;
+}
+
+.summary-cell { background-color: var(--bg-card); padding: 12px 16px; }
+.summary-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+}
+.summary-value { font-size: 14px; font-weight: 600; }
+
+.detail-notes { margin: -6px 0 16px; color: var(--text-muted); }
+
+.detail-tabs {
+    display: flex;
+    gap: 6px;
+    border-bottom: 1px solid var(--border-color);
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+}
+
+.detail-tab {
+    padding: 10px 18px;
+    color: var(--text-muted);
+    text-decoration: none;
+    font-weight: 500;
+    border-bottom: 2px solid transparent;
+}
+
+.detail-tab:hover { color: var(--text-main); text-decoration: none; }
+.detail-tab.active { color: var(--accent-primary); border-bottom-color: var(--accent-primary); }
+
+.tab-count {
+    background-color: var(--accent-warning);
+    color: #222;
+    border-radius: 20px;
+    padding: 1px 8px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline-item { position: relative; padding: 0 0 18px 28px; }
+.timeline-item::before {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 18px;
+    bottom: 0;
+    width: 2px;
+    background-color: var(--border-color);
+}
+.timeline-item:last-child::before { display: none; }
+
+.timeline-dot {
+    position: absolute;
+    left: 0;
+    top: 4px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background-color: var(--accent-primary);
+    border: 3px solid var(--bg-card);
+    box-shadow: 0 0 0 2px var(--border-color);
+}
+.timeline-in .timeline-dot { background-color: var(--accent-success); }
+.timeline-out .timeline-dot { background-color: var(--accent-warning); }
+
+.timeline-body {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 10px 14px;
+}
+
+.timeline-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.timeline-when { color: var(--text-muted); font-size: 13px; }
+.timeline-note { margin-top: 4px; font-size: 14px; }
+
+.danger-zone { border-color: var(--accent-danger); }
+
+/* Quantity-tracked product row inside the device table (2026-12-10): same
+   table, visibly different row -- no serial number, a quantity badge. */
+.device-table tr.qty-row td {
+    background-color: rgba(52, 152, 219, 0.07);
+}
+
+.badge-qty-low {
+    background-color: var(--accent-danger);
+    color: #fff;
+}
+
+/* New-device page hints (2026-12-10): the product/contact shortcuts that
+   return to the form with the new item preselected. */
+.device-form-hints {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background-color: rgba(52, 152, 219, 0.12);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+}
+
+.device-form-hint-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+}

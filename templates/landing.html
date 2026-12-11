@@ -108,7 +108,7 @@
             <a href="/pricing/" class="app-card">
                 <span class="app-icon">🏷️</span>
                 <span class="app-title">Cenovnik</span>
-                <span class="app-desc">Upravljanje proizvodima, troškovima, maržama i istorijom cena.</span>
+                <span class="app-desc">Proizvodi i cene.</span>
             </a>
             {% endif %}
 
@@ -116,7 +116,7 @@
             <a href="/sale/pricelist" class="app-card">
                 <span class="app-icon">🛒</span>
                 <span class="app-title">Prodaja</span>
-                <span class="app-desc">Pregled cena proizvoda.</span>
+                <span class="app-desc">Pregled cena.</span>
             </a>
             {% endif %}
 
@@ -124,7 +124,7 @@
             <a href="/offer/" class="app-card">
                 <span class="app-icon">📝</span>
                 <span class="app-title">Ponude</span>
-                <span class="app-desc">Kreiranje i upravljanje profesionalnim ponudama za klijente.</span>
+                <span class="app-desc">Ponude i PDF.</span>
             </a>
             {% endif %}
 
@@ -132,7 +132,7 @@
             <a href="/contacts/" class="app-card">
                 <span class="app-icon">📇</span>
                 <span class="app-title">Imenik</span>
-                <span class="app-desc">Zajednički imenik: kupci, dobavljači, zaposleni, spoljni saradnici — firme i fizička lica.</span>
+                <span class="app-desc">Kontakti i lokacije.</span>
             </a>
             {% endif %}
 
@@ -140,27 +140,20 @@
             <a href="/warehouse/" class="app-card">
                 <span class="app-icon">📦</span>
                 <span class="app-title">Magacin</span>
-                <span class="app-desc">Ulaz i izlaz robe: prijem po serijskim brojevima, izdavanje, stanje magacina.</span>
-            </a>
-            {% endif %}
-            {% if is_admin or 'orders' in granted %}
-            <a href="/orders/" class="app-card">
-                <span class="app-icon">🧾</span>
-                <span class="app-title">Komercijala</span>
-                <span class="app-desc">Narudžbine kod dobavljača, rezervacije za mušterije, pokrivenost i pregled gde je koja mašina.</span>
+                <span class="app-desc">Uređaji i delovi.</span>
             </a>
             {% endif %}
             <a href="/settings/" class="app-card">
                 <span class="app-icon">🛠️</span>
                 <span class="app-title">Podešavanja</span>
-                <span class="app-desc">Lokalna podešavanja.</span>
+                <span class="app-desc">Tema i prikaz.</span>
             </a>
 
             {% if is_admin or 'rent' in granted %}
             <a href="/rent/" class="app-card">
                 <span class="app-icon">📋</span>
                 <span class="app-title">Zakup Opreme</span>
-                <span class="app-desc">Ugovori o zakupu, kalkulacija mesečnih rata, ponude i planovi plaćanja.</span>
+                <span class="app-desc">Ugovori i rate.</span>
             </a>
             {% endif %}
 
@@ -168,7 +161,7 @@
             <a href="/admin/" class="app-card">
                 <span class="app-icon">⚙️</span>
                 <span class="app-title">Admin Panel</span>
-                <span class="app-desc">Konfiguracija podešavanja, lozinki i brendiranja.</span>
+                <span class="app-desc">Korisnici i sistem.</span>
             </a>
             {% endif %}
         </div>

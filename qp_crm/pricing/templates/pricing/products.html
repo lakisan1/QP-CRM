@@ -7,6 +7,7 @@
 
 <div class="card">
     <form method="get" action="{{ url_for('pricing.list_products') }}">
+        <input type="hidden" name="item_type_filter" value="1">
         <div class="filter-row" style="gap: 20px;">
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
                 <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Brand:</span>
@@ -33,17 +34,6 @@
                             {{ c }}
                         </option>
                         {% endfor %}
-                    </select>
-                </div>
-            </label>
-            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">{{ _('Item type') }}:</span>
-                <div style="width: 160px;">
-                    <select name="item_type" class="searchable-select" onchange="this.form.submit()"
-                        style="margin-bottom: 0;">
-                        <option value="">-- {{ _('all') }} --</option>
-                        <option value="proizvod" {% if item_type_filter=='proizvod' %}selected{% endif %}>{{ _('Physical product') }}</option>
-                        <option value="usluga" {% if item_type_filter=='usluga' %}selected{% endif %}>{{ _('Service') }}</option>
                     </select>
                 </div>
             </label>
@@ -88,6 +78,22 @@
                 </span>
             </div>
         </div>
+
+        {# Vrsta stavke: poseban red ispod filtera (user request 2026-12-10),
+           čipovi u stilu ostatka aplikacije. Sve je uključeno po defaultu. #}
+        <div class="itemtype-row">
+            <span class="itemtype-row-label">{{ _('Item type') }}:</span>
+            <div class="itemtype-chips">
+                {% for value, label in item_types %}
+                <label class="type-chip">
+                    <input type="checkbox" name="item_type" value="{{ value }}"
+                           {% if value in item_type_selected %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>{{ _(label) }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </div>
     </form>
 </div>
 
@@ -114,8 +120,8 @@
                 <a href="{{ url_for('pricing.price_history', product_id=p.id) }}">
                     {{ p.name }}
                 </a>
-                {% if p.item_type == 'usluga' %}
-                <span style="font-size: 11px; background: #8e44ad; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Service') }}</span>
+                {% if p.item_type and p.item_type != 'proizvod' %}
+                <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
                 {% endif %}
                 {% if p.tracking_regime == 'qty' %}
                 <span style="font-size: 11px; background: #16a085; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Količinski') }}</span>
@@ -166,18 +172,9 @@
     </table>
 </div>
 
-<!-- Pagination Controls -->
-<div style="margin-top: 20px; display: flex; justify-content: center; gap: 10px;">
-    {% if current_page > 1 %}
-    <a href="{{ url_for('pricing.list_products', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option) }}"
-        class="btn btn-secondary">&laquo; Previous</a>
-    {% endif %}
-
-    <span style="padding: 10px; font-weight: 500;">Page {{ current_page }} of {{ total_pages }}</span>
-
-    {% if current_page < total_pages %} <a
-        href="{{ url_for('pricing.list_products', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option) }}"
-        class="btn btn-secondary">Next &raquo;</a>
-        {% endif %}
-</div>
+{# Shared pager (templates/_pager.html) -- one component for every list. #}
+{% from '_pager.html' import pager %}
+{{ pager(current_page, total_pages,
+         url_for('pricing.list_products', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option, item_type=item_type_selected, item_type_filter=1),
+         url_for('pricing.list_products', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option, item_type=item_type_selected, item_type_filter=1)) }}
 {% endblock %}

@@ -38,7 +38,8 @@ def list_api_keys():
     """Keys overview + issue form (user dropdown)."""
     conn = get_db()
     users = conn.execute(
-        "SELECT id, username, role FROM users WHERE is_active = 1 ORDER BY username ASC;"
+        "SELECT id, COALESCE(display_name, username) AS username, role "
+        "FROM users WHERE is_active = 1 ORDER BY username ASC;"
     ).fetchall()
     conn.close()
     return render_template("admin/api_keys.html", keys=list_user_api_keys(), users=users)

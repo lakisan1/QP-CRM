@@ -67,10 +67,11 @@
         <p>
             <label>{{ _('Item type') }} *:<br>
                 <select name="item_type" required class="long-input">
-                    <option value="proizvod" {% if (product and (product.item_type or 'proizvod') == 'proizvod') %}selected{% endif %}>{{ _('Physical product') }}</option>
-                    <option value="usluga" {% if product and product.item_type == 'usluga' %}selected{% endif %}>{{ _('Service') }}</option>
+                    {% for value, label in item_types %}
+                    <option value="{{ value }}" {% if (product and (product.item_type or 'proizvod') == value) or (not product and value == 'proizvod') %}selected{% endif %}>{{ _(label) }}</option>
+                    {% endfor %}
                 </select>
-                <br><small>{{ _('Required — existing products are all physical products.') }}</small>
+                <br><small>{{ _('Required — what this catalog row is: product, service, software, part or additional equipment.') }}</small>
             </label>
         </p>
         <p>

@@ -1,0 +1,208 @@
+{% extends "warehouse/base.html" %}
+{% block title %}Novi uređaj — Magacin{% endblock %}
+
+{% block content %}
+<h1>Novi uređaj</h1>
+{% if pricing_available or contacts_available %}
+<div class="device-form-hints">
+    <div class="device-form-hint-actions">
+        {% if pricing_available %}
+        <a class="btn btn-secondary btn-xs" href="{{ url_for('pricing.add_product') }}"
+           data-add-url="{{ url_for('pricing.add_product') }}"
+           data-add-kind="product">+ Dodaj proizvod</a>
+        {% endif %}
+        {% if contacts_available %}
+        <a class="btn btn-secondary btn-xs" href="{{ url_for('contacts.new_contact') }}"
+           data-add-url="{{ url_for('contacts.new_contact') }}"
+           data-add-kind="customer">+ Kreiraj kupca</a>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+<form method="post" id="device-form" class="card" style="max-width:980px;display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+
+    {% if product %}
+    <div style="grid-column:1/3;">
+        <input type="hidden" name="product_id" value="{{ product['id'] }}">
+        <div style="padding:10px 14px;border-radius:8px;background:var(--bg-input);">
+            <span class="device-muted">Proizvod iz kataloga:</span>
+            <strong>{{ product['name'] }}</strong>
+            {% if product['brand'] or product['category'] %}
+            <span class="device-muted"> · {{ product['brand'] or '' }} {{ ('· ' + product['category']) if product['category'] else '' }}</span>
+            {% endif %}
+        </div>
+    </div>
+    {% else %}
+    <label style="grid-column:1/3;">
+        Proizvod (katalog — pretraga po nazivu, brendu ili kategoriji) *
+        <select name="product_id" id="product-picker" style="width:100%;"></select>
+    </label>
+    {% endif %}
+
+    <label>
+        Status
+        <select name="status" id="status" style="width:100%;">
+            <option value="" {{ 'selected' if not request.values.get('status') }}>— izaberi status —</option>
+            {% for s in statuses %}
+            <option value="{{ s }}" {{ 'selected' if request.values.get('status') == s }}>{{ status_labels[s] }}</option>
+            {% endfor %}
+        </select>
+    </label>
+
+    <label>
+        Serijski broj (može i kasnije, pri prijemu)
+        <input type="text" name="serial_number" value="{{ request.values.get('serial_number', '') }}" style="width:100%;">
+    </label>
+
+    <label>
+        Datum porudžbine
+        <input type="date" name="ordered_at" value="{{ request.values.get('ordered_at', '') }}" style="width:100%;">
+    </label>
+
+    <label>
+        Očekivano pristizanje
+        <input type="date" name="expected_at" value="{{ request.values.get('expected_at', '') }}" style="width:100%;">
+    </label>
+
+    <label id="warehouse-label">
+        Magacin (obavezno za status „U magacinu“) *
+        <select name="warehouse_id" id="warehouse-select" style="width:100%;">
+            <option value="">— izaberi —</option>
+            {% for w in warehouses %}
+            <option value="{{ w['id'] }}" {{ 'selected' if request.values.get('warehouse_id')|string == w['id']|string }}>{{ w['name'] }}</option>
+            {% endfor %}
+        </select>
+    </label>
+
+    {# The customer is ALWAYS from the Imenik (user request 2026-12-10):
+       no free-text field -- every device must have a known owner. #}
+    <label style="grid-column:1/3;">
+        Kupac (iz Imenika — pretraga) *
+        <select name="customer_contact_id" id="contact-picker" style="width:100%;"></select>
+    </label>
+
+    <label>
+        Plaćanje
+        <select name="payment_status" style="width:100%;">
+            <option value="" {{ 'selected' if not request.values.get('payment_status') }}>— izaberi plaćanje —</option>
+            {% for value, label in payment_values %}
+            <option value="{{ value }}" {{ 'selected' if request.values.get('payment_status') == value }}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </label>
+
+    <label>
+        &nbsp;
+    </label>
+
+    <label style="grid-column:1/3;">
+        Komentar
+        <textarea name="notes" rows="2" style="width:100%;">{{ request.values.get('notes', '') }}</textarea>
+    </label>
+
+    <label style="grid-column:1/3;display:flex;align-items:center;gap:8px;">
+        <input type="checkbox" name="initial_movement" value="1"
+               {{ 'checked' if request.values.get('initial_movement', '1') == '1' }}
+               style="width:auto;margin:0;">
+        <span style="font-size:13px;">Upiši ulaz u ledžer (samo ako je uređaj već u magacinu)</span>
+    </label>
+
+    <div style="grid-column:1/3;display:flex;gap:10px;">
+        <button type="submit" class="btn btn-success">Sačuvaj uređaj</button>
+        <a href="{{ url_for('warehouse.index') }}" class="btn btn-secondary">Otkaži</a>
+    </div>
+</form>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    // Warehouse is mandatory only for "U magacinu"; ordering states have no
+    // location yet (user request 2026-12-10).
+    const statusSelect = document.getElementById('status');
+    const warehouseLabel = document.getElementById('warehouse-label');
+    const warehouseSelect = document.getElementById('warehouse-select');
+    function syncWarehouse() {
+        const inStock = statusSelect.value === 'in_stock';
+        warehouseLabel.style.display = inStock ? '' : 'none';
+        warehouseSelect.required = inStock;
+        if (!inStock) warehouseSelect.value = '';
+    }
+    statusSelect.addEventListener('change', syncWarehouse);
+    syncWarehouse();
+
+    if (!window.TomSelect) return;
+
+    const productSelect = document.getElementById('product-picker');
+    if (productSelect) {
+        new TomSelect(productSelect, {
+            valueField: 'id',
+            labelField: 'name',
+            searchField: ['name', 'brand', 'category'],
+            preload: true,
+            maxOptions: 30,
+            load: function (query, callback) {
+                fetch('{{ url_for("warehouse.api_products") }}?limit=30&q=' + encodeURIComponent(query || ''))
+                    .then(r => r.ok ? r.json() : {items: []})
+                    .then(json => callback(json.items || []))
+                    .catch(() => callback());
+            },
+            render: {
+                option: function (item, escape) {
+                    return '<div><strong>' + escape(item.name) + '</strong>'
+                        + '<div class="device-muted">' + escape(item.brand || '') + ' · '
+                        + escape(item.category || '') + '</div></div>';
+                },
+                item: function (item, escape) { return '<div>' + escape(item.name) + '</div>'; }
+            }
+        });
+    }
+
+    // Customer: Imenik only; the "Kreiraj kupca" flow returns with the new
+    // contact preselected.
+    const PRESELECTED_CONTACT = {{ (preselected_contact or none)|tojson }};
+    const contactTom = new TomSelect('#contact-picker', {
+        valueField: 'id',
+        labelField: 'display_name',
+        searchField: ['display_name'],
+        preload: true,
+        maxOptions: 30,
+        load: function (query, callback) {
+            fetch('{{ url_for("warehouse.api_contacts") }}?limit=30&q=' + encodeURIComponent(query || ''))
+                .then(r => r.ok ? r.json() : {items: []})
+                .then(json => callback(json.items || []))
+                .catch(() => callback());
+        }
+    });
+    if (PRESELECTED_CONTACT) {
+        contactTom.addOption({ id: PRESELECTED_CONTACT.id,
+                               display_name: PRESELECTED_CONTACT.display_name });
+        contactTom.setValue(String(PRESELECTED_CONTACT.id));
+    }
+
+    // "Dodaj proizvod" / "Kreiraj kupca" remember the whole form: the return
+    // URL carries the current values, so saving the product/contact lands
+    // back here with everything filled in and the new item selected.
+    const deviceForm = document.getElementById('device-form');
+    function buildReturnUrl(dropKey) {
+        const params = new URLSearchParams();
+        new FormData(deviceForm).forEach(function (value, key) {
+            if (key === '_csrf_token' || value === '') return;
+            // The item being created becomes the NEW selection, so its old
+            // id must not be carried over (the add page appends the new one).
+            if (dropKey && key === dropKey) return;
+            params.set(key, value);
+        });
+        return '{{ url_for("warehouse.device_new") }}?' + params.toString();
+    }
+    document.querySelectorAll('a[data-add-url]').forEach(function (link) {
+        link.addEventListener('click', function () {
+            const dropKey = link.dataset.addKind === 'product'
+                ? 'product_id' : 'customer_contact_id';
+            link.href = link.dataset.addUrl + '?return_to='
+                + encodeURIComponent(buildReturnUrl(dropKey));
+        });
+    });
+});
+</script>
+{% endblock %}

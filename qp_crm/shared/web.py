@@ -282,8 +282,20 @@ def require_module(module, exempt_endpoints=()):
     as require_role): revoking an app hits the user on their next click.
     `module` must be a name from shared.auth.MODULE_CHOICES.
     """
+    return require_any_module(module, exempt_endpoints=exempt_endpoints)
+
+
+def require_any_module(*modules, exempt_endpoints=()):
+    """Same gate as require_module, but ANY of the named grants opens the app.
+
+    Generic helper kept for a future module that is reachable through more
+    than one grant. The Komercijala/orders module was deleted 2026-12-11, so
+    no live blueprint currently passes more than one module name.
+    """
     from qp_crm.shared.auth import get_user_by_id, user_has_module
 
+    wanted = tuple(modules)
+    label = " / ".join(wanted)
     exempt = frozenset(exempt_endpoints)
 
     def check_auth():
@@ -315,11 +327,11 @@ def require_module(module, exempt_endpoints=()):
 
         if user["role"] == "admin":
             return None  # admins open every app
-        if user_has_module(user_id, module):
+        if any(user_has_module(user_id, module) for module in wanted):
             return None
         abort(403, description=(
-            f"Nemate pristup modulu '{module}'. (Your account does not have "
-            f"access to the {module} app -- ask an admin to grant it in "
+            f"Nemate pristup modulu '{label}'. (Your account does not have "
+            f"access to the {label} app -- ask an admin to grant it in "
             "Admin -> Users.)"
         ))
 

@@ -22,7 +22,8 @@ User answers 2026-09-25 (shape this module):
     free-text for_whom;
   * custodian counterparty = the contacts directory (Imenik);
   * Serbian UI labels (like the rent module);
-  * no fleet vans / purchase orders yet (deferred batches).
+  * no fleet vans; the Komercijala/purchase-order module was deleted
+    2026-12-11 and its tables are dropped on boot.
 """
 import os
 
@@ -34,7 +35,8 @@ from qp_crm.shared.web import require_module
 
 bp = Blueprint("warehouse", __name__, template_folder="templates")
 
-# Per-user app access gate (P5): staff need the 'warehouse' grant.
+# Per-user app access gate: the "warehouse" grant opens the whole Magacin
+# app. Admins bypass.
 bp.before_request(require_module("warehouse"))
 
 
@@ -61,6 +63,7 @@ def inject_helpers():
     from qp_crm.shared.schema import (
         EQUIPMENT_STATUS_LABELS,
         MOVEMENT_REASON_LABELS,
+        PAYMENT_STATUS_LABELS,
     )
     from qp_crm.shared.web import get_date_format, get_theme
     from qp_crm.shared.utils import format_amount, format_date
@@ -72,6 +75,7 @@ def inject_helpers():
         theme=get_theme(),
         equipment_status_labels=EQUIPMENT_STATUS_LABELS,
         movement_reason_labels=MOVEMENT_REASON_LABELS,
+        payment_status_labels=PAYMENT_STATUS_LABELS,
     )
 
 

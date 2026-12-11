@@ -49,7 +49,7 @@
                             <option value="">— svi —</option>
                             {% for u in users %}
                             <option value="{{ u.id }}" {{ 'selected' if filters.user_id == u.id }}>
-                                {{ u.username }}{% if not u.is_active %} (neaktivan){% endif %}
+                                {{ u.display_name or u.username }}{% if not u.is_active %} (neaktivan){% endif %}
                             </option>
                             {% endfor %}
                         </select>

@@ -57,7 +57,7 @@ def tracked_products(regime=None):
     """Catalog rows with a tracking regime (optionally one specific).
 
     untracked rows are NOT returned by default — the pickers that want the
-    WHOLE catalog (intake, orders — user request 2026-09-27: 'svi uređaji
+    WHOLE catalog (intake — user request 2026-09-27: 'svi uređaji
     iz cenovnika') call list_products() / tracked_products() + catalog
     products; the stock/coverage views keep the tracked-only filter.
     """
@@ -391,11 +391,13 @@ def list_movements(product_id=None, equipment_id=None, limit=200):
     sql = """
         SELECT m.*, p.name AS product_name,
                e.name_snapshot AS equipment_name,
-               c.display_name AS contact_name
+               c.display_name AS contact_name,
+               w.name AS warehouse_name
         FROM stock_movements m
         LEFT JOIN products p ON p.id = m.product_id
         LEFT JOIN equipment e ON e.id = m.equipment_id
         LEFT JOIN contacts c ON c.id = m.contact_id
+        LEFT JOIN warehouses w ON w.id = m.warehouse_id
     """
     clauses, params = [], []
     if product_id is not None:
@@ -411,7 +413,17 @@ def list_movements(product_id=None, equipment_id=None, limit=200):
     cur.execute(sql, params)
     rows = cur.fetchall()
     conn.close()
-    return rows
+    # History display follows the CURRENT warehouse name; the stored note
+    # keeps the event-time snapshot. Same rule as device_history().
+    result = []
+    for row in rows:
+        data = dict(row)
+        snapshot = data.get("warehouse_name_snapshot")
+        current = data.get("warehouse_name")
+        if snapshot and current and snapshot != current and data.get("note"):
+            data["note"] = data["note"].replace(snapshot, current)
+        result.append(data)
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -468,6 +480,7 @@ def _resolve_name_snapshot(conn, product_id, name_snapshot):
 _DEFAULT_STATUS_BY_CUSTODIAN = {
     "warehouse": "in_stock",
     "customer": "delivered",
+    "supplier": "ordered",
     "scrap": "scrapped",
 }
 
@@ -495,7 +508,7 @@ def register_equipment(product_id=None, name_snapshot=None, serial_number=None,
         since_date = _today()
     if custodian_type == "customer" and not custodian_contact_id:
         return False, "Čuvar 'customer' zahteva kontakt iz imenika."
-    if custodian_type in ("warehouse", "scrap"):
+    if custodian_type in ("warehouse", "supplier", "scrap"):
         custodian_contact_id = None
 
     serial = (serial_number or "").strip() or None
@@ -556,10 +569,12 @@ def list_equipment(status=None, custodian_type=None, contact_id=None,
     cur = conn.cursor()
     sql = """
         SELECT e.*, p.name AS product_name,
-               c.display_name AS custodian_name
+               c.display_name AS custodian_name,
+               cu.display_name AS customer_resolved
         FROM equipment e
         LEFT JOIN products p ON p.id = e.product_id
         LEFT JOIN contacts c ON c.id = e.custodian_contact_id
+        LEFT JOIN contacts cu ON cu.id = e.customer_contact_id
     """
     clauses, params = [], []
     if status in EQUIPMENT_STATUS_VALUES:
@@ -572,10 +587,13 @@ def list_equipment(status=None, custodian_type=None, contact_id=None,
         clauses.append("e.custodian_contact_id = ?")
         params.append(contact_id)
     if search:
+        # P5-ROBA: the registry is also searched by the customer the device
+        # is reserved for/sold to (the Excel KUPAC column).
         clauses.append("(e.name_snapshot LIKE ? OR e.serial_number LIKE ? "
-                       "OR p.name LIKE ?)")
+                       "OR p.name LIKE ? OR cu.display_name LIKE ? "
+                       "OR e.customer_name LIKE ?)")
         pattern = f"%{search}%"
-        params += [pattern, pattern, pattern]
+        params += [pattern, pattern, pattern, pattern, pattern]
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
     sql += " ORDER BY e.id DESC;"
@@ -615,6 +633,12 @@ def transition_equipment(equipment_id, custodian_type, custodian_contact_id=None
     """
     if custodian_type not in CUSTODIAN_TYPES:
         return False, "Nepoznat čuvar (custodian_type)."
+    if custodian_type == "supplier":
+        # A supplier-custody device is an ORDER, not a physical movement: it
+        # has never been in our warehouse, so it must not write a ledger row.
+        # Ordering/receiving lives in device_service (the device table).
+        return False, ("Čuvar 'supplier' se menja kroz tabelu uređaja "
+                       "(Naruči / Stiglo), ne kroz promenu čuvara.")
     if custodian_type == "customer" and not custodian_contact_id:
         return False, "Čuvar 'customer' zahteva kontakt iz imenika."
     equipment = get_equipment(equipment_id)
@@ -627,7 +651,7 @@ def transition_equipment(equipment_id, custodian_type, custodian_contact_id=None
         status = _DEFAULT_STATUS_BY_CUSTODIAN[custodian_type]
     if status not in EQUIPMENT_STATUS_VALUES:
         return False, "Nepoznat status opreme."
-    if custodian_type in ("warehouse", "scrap"):
+    if custodian_type in ("warehouse", "supplier", "scrap"):
         custodian_contact_id = None
 
     conn = get_db()
@@ -814,7 +838,7 @@ def coverage_rows():
 # ---------------------------------------------------------------------------
 
 def create_shortfall(equipment_id, part_product_id=None, part_name=None,
-                     taken_at=None, po_ref=None, note=None):
+                     taken_at=None, note=None):
     """Record 'device A owes a part' (delovi skinuti sa uređaja A).
     Returns (ok, id-or-message). part_product_id NULL = temp part
     (part_name then required)."""
@@ -832,12 +856,12 @@ def create_shortfall(equipment_id, part_product_id=None, part_name=None,
     cur.execute(
         """
         INSERT INTO equipment_shortfalls (equipment_id, part_product_id,
-                                          part_name, taken_at, po_ref,
+                                          part_name, taken_at,
                                           closed_at, note)
-        VALUES (?, ?, ?, ?, ?, NULL, ?);
+        VALUES (?, ?, ?, ?, NULL, ?);
         """,
         (equipment_id, part_product_id, resolved_name.strip(),
-         taken_at or _today(), (po_ref or "").strip() or None, note),
+         taken_at or _today(), note),
     )
     shortfall_id = cur.lastrowid
     conn.commit()

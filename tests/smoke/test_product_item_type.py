@@ -221,3 +221,79 @@ def test_edit_product_with_invalid_item_type_shows_error_not_500():
         assert "Vrsta stavke je obavezna" in r.data.decode()
     # the product is untouched
     assert _product_row_by_name("Edit Invalid ItemType Product")["item_type"] == "proizvod"
+
+
+# ---------- P5-ROBA follow-up (2026-12-10): software / part / additional equipment ----------
+
+@pytest.mark.parametrize("item_type", ["softver", "deo", "dodatna_oprema"])
+def test_new_item_types_roundtrip(item_type):
+    """The user asked for three more catalog types next to product/service."""
+    client = login_client(app.test_client(), "pricing")
+    name = f"Novi tip {item_type}"
+    resp = _create_product(client, name, item_type=item_type)
+    assert resp.status_code == 200
+    row = _product_row_by_name(name)
+    assert row is not None and row["item_type"] == item_type
+
+
+def test_new_item_types_are_filterable():
+    client = login_client(app.test_client(), "pricing")
+    _create_product(client, "Filter Deo Product", item_type="deo")
+    _create_product(client, "Filter Softver Product", item_type="softver")
+    html = client.get("/pricing/products?item_type=deo").data.decode()
+    assert "Filter Deo Product" in html
+    assert "Filter Softver Product" not in html
+
+
+def test_form_renders_all_item_types():
+    from qp_crm.shared.schema import ITEM_TYPE_VALUES
+    client = login_client(app.test_client(), "pricing")
+    html = client.get("/pricing/products/add").data.decode()
+    for value in ITEM_TYPE_VALUES:
+        assert f'value="{value}"' in html, value
+
+
+def test_invalid_item_type_rejected():
+    client = login_client(app.test_client(), "pricing")
+    resp = _create_product(client, "Nepostojeći tip", item_type="materijal")
+    assert resp.status_code == 200
+    assert "Vrsta stavke je obavezna" in resp.data.decode()
+    assert _product_row_by_name("Nepostojeći tip") is None
+
+
+def test_api_accepts_new_item_type_and_rejects_unknown():
+    client = login_client(app.test_client(), "pricing")
+    ok = client.post("/api/v1/products",
+                     json={"name": "API Deo Product", "item_type": "deo"})
+    assert ok.status_code in (200, 201), ok.get_data(as_text=True)
+    bad = client.post("/api/v1/products",
+                      json={"name": "API Bad Type", "item_type": "materijal"})
+    assert bad.status_code == 400
+    assert "deo" in bad.get_json()["error"]
+
+
+def _checked_types(html):
+    """The item types whose checkbox carries `checked` in the filter bar."""
+    import re
+    return {match.group(1) for match in re.finditer(
+        r'<input type="checkbox" name="item_type" value="([\w]+)"\s*checked',
+        html)}
+
+
+def test_item_type_checkboxes_default_to_all_and_multi_select():
+    """User request 2026-12-10: checkboxes (not a single select) choose which
+    item types are listed; EVERYTHING is ticked by default."""
+    from qp_crm.shared.schema import ITEM_TYPE_VALUES
+    client = login_client(app.test_client(), "pricing")
+
+    html = client.get("/pricing/products").data.decode()
+    assert _checked_types(html) == set(ITEM_TYPE_VALUES)
+
+    html = client.get(
+        "/pricing/products?item_type=usluga&item_type=deo&item_type_filter=1"
+    ).data.decode()
+    assert _checked_types(html) == {"usluga", "deo"}
+
+    # unticking every box means "no type filter" -> back to everything
+    html = client.get("/pricing/products?item_type_filter=1").data.decode()
+    assert _checked_types(html) == set(ITEM_TYPE_VALUES)

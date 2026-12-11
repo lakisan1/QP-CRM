@@ -7,8 +7,6 @@ products get a plain amount. 'Zabeleži i dodaj još' re-posts the form
 keeping direction/reason/contact so a delivery of five lines is five
 quick submissions.
 """
-import json
-
 from flask import flash, redirect, render_template, request, session, url_for
 
 from ..app import bp
@@ -38,10 +36,8 @@ OUTTAKE_REASON_LABELS = {
 
 @bp.route("/intake", methods=("GET", "POST"))
 def intake():
-    # Ceo katalog u picker-u (user request 2026-09-27: 'svi uređaji iz
-    # cenovnika' kao u Oprema registru); nepraćeni proizvodi se unose
-    # kao količina (service tretira untracked kao qty u formama).
-    products = wh.catalog_products()
+    # P5-ROBA: the product picker is an AJAX search (see the template) --
+    # rendering the whole catalog into the page does not survive ~10k rows.
     if request.method == "POST":
         direction = request.form.get("direction", "in")
         product_id = request.form.get("product_id", type=int)
@@ -92,8 +88,20 @@ def intake():
                                             direction=direction,
                                             reason=reason or "",
                                             contact=contact_id or ""))
-                return redirect(url_for("warehouse.stock_list"))
+                return redirect(url_for("warehouse.index"))
             flash(result, "error")
+
+    # A quantity row in the device table links here with ?product_id=... so
+    # the operator does not re-pick the product (user request 2026-12-10).
+    preselected_product = None
+    preset_id = request.args.get("product_id", type=int)
+    if preset_id:
+        row = wh.get_product(preset_id)
+        if row is not None:
+            regime = ("qty" if row["tracking_regime"] == "untracked"
+                      else row["tracking_regime"])
+            preselected_product = {"id": row["id"], "name": row["name"],
+                                   "effective_regime": regime}
 
     # "Zabeleži i dodaj još": carried over via query args so the operator
     # keeps direction/reason/contact without re-picking them.
@@ -102,11 +110,6 @@ def intake():
     keep_contact = request.args.get("contact", type=int)
     return render_template(
         "warehouse/intake.html",
-        products=products,
-        products_payload=json.dumps(
-            [{"id": p["id"], "name": p["name"],
-              "regime": p["effective_regime"]} for p in products],
-            ensure_ascii=False),
         reasons_in=INTAKE_REASONS,
         reasons_out=OUTTAKE_REASONS,
         reason_labels=MOVEMENT_REASON_LABELS,
@@ -115,6 +118,7 @@ def intake():
         selected_direction=keep_direction,
         selected_reason=keep_reason,
         selected_contact=keep_contact,
+        preselected_product=preselected_product,
     )
 
 
@@ -150,37 +154,3 @@ def serial_lookup():
         "where": where,
         "since": row["since_date"],
     })
-
-
-@bp.route("/stock")
-def stock_list():
-    """One list for the warehouse operator (P5-UI rework A2).
-
-    Per tracked product: current on-hand (ledger balance for qty, live
-    instance count for serialized) + the latest ledger entries underneath.
-    Everything a magacioner needs: 'what do we have, what moved last' —
-    no reservations, no orders, no debts (those live with the commercial
-    side: coverage + orders apps).
-    """
-    search = (request.args.get("search") or "").strip()
-    from qp_crm.shared.schema import EQUIPMENT_STATUS_LABELS
-    rows = []
-    for product in wh.tracked_products():
-        if search and search.lower() not in product["name"].lower():
-            continue
-        entry = dict(product)
-        entry["status_labels"] = EQUIPMENT_STATUS_LABELS
-        if product["tracking_regime"] == "qty":
-            entry["on_hand"] = wh.qty_on_hand(product["id"])
-            entry["machines"] = []
-            entry["latest"] = wh.list_movements(product_id=product["id"], limit=5)
-        else:
-            entry["on_hand"] = None
-            entry["machines"] = [dict(m) for m in wh.equipment_for_product(product["id"])]
-            entry["latest"] = wh.list_movements(product_id=product["id"], limit=5)
-        rows.append(entry)
-    return render_template(
-        "warehouse/stock_list.html",
-        rows=rows,
-        search=search,
-    )

@@ -134,7 +134,7 @@
             {% endif %}
             <div>
                 <span class="label">{{ _('Item type')|default('Vrsta stavke') }}</span>
-                <span class="value">{{ _('Service')|default('Usluga') if product.item_type == 'usluga' else _('Physical product')|default('Fizički proizvod') }}</span>
+                <span class="value">{{ _(item_type_labels.get(product.item_type or 'proizvod', product.item_type)) }}</span>
             </div>
             {% if product.website_url %}
             <div>

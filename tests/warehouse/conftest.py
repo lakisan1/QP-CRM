@@ -27,6 +27,9 @@ _CLEANUP_ORDER = (
     "equipment",
     "product_aliases",
     "products",
+    # contact_locations reference contacts; deleting the contacts without
+    # them fails the FK check and rolls the whole cleanup back.
+    "contact_locations",
     "contacts",
 )
 

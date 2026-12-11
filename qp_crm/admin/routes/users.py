@@ -20,12 +20,14 @@ from qp_crm.shared.auth import (
     MODULE_CHOICES,
     admin_reset_user_password,
     change_user_role,
+    clean_display_name,
     confirm_current_password,
     create_user,
     get_user_by_id,
     get_user_modules,
     list_users as list_users_rows,
     set_user_active,
+    set_user_display_name,
     set_user_modules,
 )
 
@@ -79,6 +81,7 @@ def create_user_action():
         request.form.get("confirm_password") or "",
         request.form.get("role") or "staff",
         modules=request.form.getlist("modules"),
+        display_name=request.form.get("display_name"),
     )
     if ok:
         flash(f"User '{result}' created. They must change the password on first login.", "success")
@@ -107,10 +110,22 @@ def save_user_action(user_id):
     errors = []
     notes = []
 
+    # Presentation label (2026-12-10): editable for EVERY row, including your
+    # own. The login key (username) stays immutable -- that is what makes the
+    # rename propagate through history without rewriting attribution.
+    if "display_name" in request.form:
+        new_display = clean_display_name(request.form.get("display_name"))
+        if (target["display_name"] or "") != new_display:
+            ok, result = set_user_display_name(acting_id, user_id, new_display)
+            if ok:
+                notes.append("display name updated")
+            else:
+                errors.append(result)
+
     if user_id == acting_id:
-        # Saving YOUR OWN row: password change only (the service guards
-        # block self-deactivation/self-demotion, and admin grant rows are
-        # meaningless), so skip the other fields entirely.
+        # Saving YOUR OWN row: display name (handled above) + password only.
+        # The service guards block self-deactivation/self-demotion, and admin
+        # grant rows are meaningless, so skip the other fields entirely.
         new_password = request.form.get("new_password") or ""
         if new_password:
             ok, error = admin_reset_user_password(acting_id, user_id, new_password)
@@ -118,8 +133,8 @@ def save_user_action(user_id):
                 notes.append("your password was updated")
             else:
                 errors.append(error)
-        else:
-            notes.append("nothing to change (enter a new password to change your own)")
+        elif not notes:
+            notes.append("nothing to change (enter a new password or display name to change your own)")
     else:
         desired_active = request.form.get("active") == "1"
         if desired_active != bool(target["is_active"]):

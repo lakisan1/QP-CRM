@@ -8,6 +8,16 @@ from flask import g, has_request_context
 from .config import DATABASE
 
 
+# Letters that NFD does NOT decompose into an ASCII base ("đ" is a single
+# code point, not d + combining mark), so casefold+NFD alone would leave a
+# Serbian/Croatian "đ" in the key and make "djakovo" miss "Đakovo".
+# "đ" maps to TWO characters ("dj"), because that is how the letter is typed
+# on a keyboard without it and how it appears in imported Excel/CSV data.
+_TRANSLIT = str.maketrans({
+    "đ": "dj", "ł": "l", "ø": "o", "æ": "ae", "œ": "oe", "ð": "d", "þ": "th",
+})
+
+
 def _sql_norm(value):
     """SQLite scalar 'norm()' — the fuzzy-search key (2026-09-24 user
     request): casefold + strip diacritics (ć->c, š->s) + punctuation
@@ -18,7 +28,7 @@ def _sql_norm(value):
     """
     if value is None:
         return ""
-    s = " ".join(str(value).split()).casefold()
+    s = " ".join(str(value).split()).casefold().translate(_TRANSLIT)
     s = "".join(c for c in unicodedata.normalize("NFD", s)
                 if unicodedata.category(c) != "Mn")
     s = re.sub(r"[^\w\s@+]", "", s)

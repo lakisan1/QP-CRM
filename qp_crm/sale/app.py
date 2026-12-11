@@ -8,6 +8,7 @@ import markdown
 from qp_crm.shared.config import STATIC_DIR, IMAGE_DIR
 from qp_crm.shared.db import get_db
 from qp_crm.shared.utils import format_amount
+from qp_crm.shared.schema import ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_VALUES
 from qp_crm.shared.web import get_theme, register_product_image, require_module
 
 # ---------------------------------------------------------------------------
@@ -33,7 +34,9 @@ bp.before_request(require_module("sale"))
 def inject_helpers():
     return dict(
         format_amount=format_amount,
-        theme=get_theme()
+        theme=get_theme(),
+        item_types=ITEM_TYPES,
+        item_type_labels=ITEM_TYPE_LABELS,
     )
 
 # Legacy per-app URLs (same pattern as pricing/offer/rent): the unified
@@ -140,7 +143,7 @@ def list_sale():
         if search_term:
             where_clauses.append("p.name LIKE ?")
             params.append(f"%{search_term}%")
-        if item_type_filter in ("proizvod", "usluga"):
+        if item_type_filter in ITEM_TYPE_VALUES:
             where_clauses.append("p.item_type = ?")
             params.append(item_type_filter)
 

@@ -8,7 +8,7 @@ from datetime import date
 from flask import redirect, render_template, request, session, url_for
 
 from qp_crm.shared.config import IMAGE_DIR
-from qp_crm.shared.schema import TRACKING_REGIMES
+from qp_crm.shared.schema import ITEM_TYPE_VALUES, TRACKING_REGIMES
 from qp_crm.shared.utils import _, get_current_language
 
 from ..app import (
@@ -72,6 +72,7 @@ def list_products():
         session.pop("products_filter_category", None)
         session.pop("products_filter_search", None)
         session.pop("products_filter_item_type", None)
+        session.pop("products_filter_item_types", None)
         session.pop("products_filter_tracking", None)
         return redirect(url_for("pricing.list_products"))
 
@@ -94,11 +95,25 @@ def list_products():
     else:
         session["products_filter_search"] = search_term
 
-    item_type_filter = request.args.get("item_type")
-    if item_type_filter is None:
-        item_type_filter = session.get("products_filter_item_type", "")
+    # Item types are MULTI-select checkboxes (user request 2026-12-10):
+    # nothing ticked means "show everything" (the default). The hidden
+    # item_type_filter=1 marker tells a real submission (possibly with every
+    # box unticked) apart from a fresh visit, where the session decides.
+    requested_types = [t for t in request.args.getlist("item_type")
+                       if t in ITEM_TYPE_VALUES]
+    if request.args.get("item_type_filter") == "1":
+        item_type_selected = requested_types or list(ITEM_TYPE_VALUES)
+        session["products_filter_item_types"] = item_type_selected
+    elif requested_types:
+        item_type_selected = requested_types
+        session["products_filter_item_types"] = item_type_selected
     else:
-        session["products_filter_item_type"] = item_type_filter
+        item_type_selected = session.get("products_filter_item_types",
+                                         list(ITEM_TYPE_VALUES))
+    # canonical order, never empty
+    item_type_selected = [t for t in ITEM_TYPE_VALUES if t in item_type_selected]
+    if not item_type_selected:
+        item_type_selected = list(ITEM_TYPE_VALUES)
 
     tracking_filter = request.args.get("tracking_regime")
     if tracking_filter is None:
@@ -150,9 +165,10 @@ def list_products():
         # search by name (case-insensitive-ish)
         where_clauses.append("p.name LIKE ?")
         params.append(f"%{search_term}%")
-    if item_type_filter in ("proizvod", "usluga"):
-        where_clauses.append("p.item_type = ?")
-        params.append(item_type_filter)
+    if set(item_type_selected) != set(ITEM_TYPE_VALUES):
+        where_clauses.append(
+            "p.item_type IN (" + ",".join("?" * len(item_type_selected)) + ")")
+        params.extend(item_type_selected)
     if tracking_filter in TRACKING_REGIMES:
         where_clauses.append("p.tracking_regime = ?")
         params.append(tracking_filter)
@@ -216,7 +232,7 @@ def list_products():
         brand_options=brand_options,
         category_options=category_options,
         search_term=search_term,
-        item_type_filter=item_type_filter,
+        item_type_selected=item_type_selected,
         tracking_filter=tracking_filter,
         sort_option=sort_option,
         current_page=page,
@@ -491,6 +507,13 @@ def add_product():
     conn = get_db()
     cur = conn.cursor()
 
+    # Optional return target (2026-12-10): the Magacin "Dodaj proizvod"
+    # shortcut sends the user here with ?return_to=/warehouse/devices/new?...;
+    # after saving we go back there with the new product preselected.
+    return_to = request.values.get("return_to") or ""
+    if not (return_to.startswith("/") and not return_to.startswith("//")):
+        return_to = ""
+
     if request.method == "POST":
         lang = get_current_language()
         name = (request.form.get("name") or "").strip()
@@ -515,7 +538,7 @@ def add_product():
         categories = [row["category"] for row in cat_rows]
         brand_options = [row["name"] for row in brand_rows]
 
-        if item_type not in ("proizvod", "usluga"):
+        if item_type not in ITEM_TYPE_VALUES:
             conn.close()
             return render_template(
                 "pricing/product_form.html",
@@ -613,6 +636,10 @@ def add_product():
         conn.commit()
         conn.close()
 
+        if return_to:
+            separator = "&" if "?" in return_to else "?"
+            return redirect(f"{return_to}{separator}product_id={new_product_id}")
+
         # Check which button was clicked
         action = request.form.get("action")
         if action == "save_add_price":
@@ -676,7 +703,7 @@ def edit_product(product_id):
         min_stock = _optional_float(request.form.get("min_stock"))
         unit_base = _optional_text(request.form.get("unit_base"))
         pack_size = _optional_float(request.form.get("pack_size"))
-        if item_type not in ("proizvod", "usluga"):
+        if item_type not in ITEM_TYPE_VALUES:
             # The error re-render needs the form's dropdowns. They used to be
             # loaded far below, in the duplicate-name branch, so this path
             # raised UnboundLocalError (a 500) instead of showing the

@@ -16,6 +16,7 @@ from qp_crm.shared.db import get_db
 from qp_crm.shared.auth import log_api_call, resolve_api_identity
 from qp_crm.shared.config import IMAGE_DIR
 from qp_crm.shared.web import save_product_image, download_image_from_url
+from qp_crm.shared.schema import ITEM_TYPE_VALUES
 
 from PIL import Image
 import requests as http_requests
@@ -298,8 +299,10 @@ def create_product():
         manufacturer_url = (data.get("manufacturer_url") or "").strip() or None
         product_code = (data.get("product_code") or "").strip() or None
         item_type = (data.get("item_type") or "").strip()
-        if item_type not in ("proizvod", "usluga"):
-            return jsonify({"success": False, "error": "item_type is required: 'proizvod' or 'usluga'."}), 400
+        if item_type not in ITEM_TYPE_VALUES:
+            return jsonify({"success": False, "error":
+                            "item_type is required: one of "
+                            + ", ".join(ITEM_TYPE_VALUES) + "."}), 400
         photo_url_field = (data.get("photo_url") or "").strip()
         photo_file = None
     else:
@@ -311,8 +314,10 @@ def create_product():
         manufacturer_url = (request.form.get("manufacturer_url") or "").strip() or None
         product_code = (request.form.get("product_code") or "").strip() or None
         item_type = (request.form.get("item_type") or "").strip()
-        if item_type not in ("proizvod", "usluga"):
-            return jsonify({"success": False, "error": "item_type is required: 'proizvod' or 'usluga'."}), 400
+        if item_type not in ITEM_TYPE_VALUES:
+            return jsonify({"success": False, "error":
+                            "item_type is required: one of "
+                            + ", ".join(ITEM_TYPE_VALUES) + "."}), 400
         photo_url_field = (request.form.get("photo_url") or "").strip()
         photo_file = request.files.get("photo")
 
@@ -431,9 +436,11 @@ def update_product(product_id):
     # product_code: absent -> keep current; present -> empty string clears it
     final_product_code = (product_code.strip() or None) if product_code is not None else product["product_code"]
     # item_type: absent -> keep current; present -> must be a valid choice
-    if item_type is not None and item_type not in ("proizvod", "usluga"):
+    if item_type is not None and item_type not in ITEM_TYPE_VALUES:
         conn.close()
-        return jsonify({"success": False, "error": "item_type must be 'proizvod' or 'usluga'."}), 400
+        return jsonify({"success": False, "error":
+                        "item_type must be one of "
+                        + ", ".join(ITEM_TYPE_VALUES) + "."}), 400
     final_item_type = item_type if item_type is not None else product["item_type"]
 
     # Handle photo

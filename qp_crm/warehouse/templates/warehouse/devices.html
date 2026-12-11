@@ -1,0 +1,225 @@
+{% extends "warehouse/base.html" %}
+{% block title %}Tabela uređaja — Magacin{% endblock %}
+
+{% block content %}
+{# ONE pager component for every list in the app (templates/_pager.html),
+   fed with this page's filter-preserving URLs. #}
+{% from '_pager.html' import pager %}
+{% set prev_url = url_for('warehouse.index', page=page - 1, status=selected_status, brand=selected_brand, category=selected_category, q=search or None, all=('1' if include_delivered else None), customer=customer_id) %}
+{% set next_url = url_for('warehouse.index', page=page + 1, status=selected_status, brand=selected_brand, category=selected_category, q=search or None, all=('1' if include_delivered else None), customer=customer_id) %}
+<h1>Tabela uređaja</h1>
+
+<div class="stat-chips" style="margin-bottom: 10px;">
+    <a class="stat-chip {{ 'active' if not selected_status and not include_delivered }}"
+       href="{{ url_for('warehouse.index') }}">Aktivni <span class="n">{{ stats['active'] }}</span></a>
+    <a class="stat-chip {{ 'active' if selected_status == 'to_order' }}"
+       href="{{ url_for('warehouse.index', status='to_order') }}">Treba naručiti <span class="n">{{ stats['to_order'] }}</span></a>
+    <a class="stat-chip {{ 'active' if selected_status == 'ordered' }}"
+       href="{{ url_for('warehouse.index', status='ordered') }}">Naručeno <span class="n">{{ stats['ordered'] }}</span></a>
+    <a class="stat-chip {{ 'active' if selected_status == 'in_stock' }}"
+       href="{{ url_for('warehouse.index', status='in_stock') }}">U magacinu <span class="n">{{ stats['in_stock'] }}</span></a>
+</div>
+<div class="stat-chips">
+    <a class="stat-chip {{ 'active' if selected_status == 'delivered' }}"
+       href="{{ url_for('warehouse.index', status='delivered') }}">Isporučeno <span class="n">{{ stats['delivered'] }}</span></a>
+    <a class="stat-chip {{ 'active' if selected_status == 'scrapped' }}"
+       href="{{ url_for('warehouse.index', status='scrapped') }}">Rashodovano <span class="n">{{ stats['scrapped'] }}</span></a>
+    {# "Sve" replaces the old combined delivered+scrapped chip: it searches
+       EVERYTHING (active + delivered + scrapped) in one view. #}
+    <a class="stat-chip {{ 'active' if include_delivered and not selected_status }}"
+       href="{{ url_for('warehouse.index', all='1') }}">Sve <span class="n">{{ stats['total'] }}</span></a>
+</div>
+
+<div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;">
+        <form method="get" action="{{ url_for('warehouse.index') }}" class="filter-row"
+              style="gap:12px;align-items:flex-end;flex:1;">
+            <label style="display:flex;flex-direction:column;">
+                <span style="margin-bottom:6px;font-size:13px;font-weight:500;">Brend:</span>
+                <select name="brand" style="margin-bottom:0;">
+                    <option value="">Svi</option>
+                    {% for b in filter_options['brands'] %}
+                    <option value="{{ b }}" {{ 'selected' if selected_brand == b }}>{{ b }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label style="display:flex;flex-direction:column;">
+                <span style="margin-bottom:6px;font-size:13px;font-weight:500;">Kategorija:</span>
+                <select name="category" style="margin-bottom:0;">
+                    <option value="">Sve</option>
+                    {% for c in filter_options['categories'] %}
+                    <option value="{{ c }}" {{ 'selected' if selected_category == c }}>{{ c }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label style="display:flex;flex-direction:column;">
+                <span style="margin-bottom:6px;font-size:13px;font-weight:500;">Pretraga (naziv / S/N / kupac):</span>
+                <input type="text" name="q" value="{{ search }}" style="margin-bottom:0;min-width:220px;">
+            </label>
+            {% if selected_status %}<input type="hidden" name="status" value="{{ selected_status }}">{% endif %}
+            <button type="submit" class="btn btn-primary" style="margin-bottom:0;">Filtriraj</button>
+            <a href="{{ url_for('warehouse.index') }}" class="btn btn-secondary" style="margin-bottom:0;">Reset</a>
+        </form>
+        <a href="{{ url_for('warehouse.device_new') }}" class="btn btn-success">+ Novi uređaj</a>
+    </div>
+</div>
+
+{{ pager(page, total_pages, prev_url, next_url) }}
+
+{% if brands %}
+{% for b in brands %}
+<div class="brand-panel">
+    <div class="brand-panel-head">
+        <h2 class="brand-title">{{ b['brand'] }}</h2>
+        <span class="brand-counts">
+            {{ b['count'] }} uređaja
+            {% if b['in_stock'] %} · {{ b['in_stock'] }} u magacinu{% endif %}
+            {% if b['ordered'] %} · {{ b['ordered'] }} naručeno{% endif %}
+            {% if b['to_order'] %} · {{ b['to_order'] }} treba naručiti{% endif %}
+            {% if b['loaned'] %} · {{ b['loaned'] }} kod kupca{% endif %}
+            <span class="device-muted">· {{ b['categories']|length }} kat.</span>
+        </span>
+    </div>
+
+    <table class="device-table">
+        <thead>
+            <tr>
+                <th style="min-width:120px;">Serijski broj</th>
+                <th>Status</th>
+                <th style="min-width:170px;">Kupac</th>
+                <th>Plaćanje</th>
+                <th>Naručeno</th>
+                <th>Očekivano</th>
+                <th>Stiglo</th>
+                <th>Isporučeno</th>
+                <th>Lokacija</th>
+                <th style="min-width:160px;">Komentar</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for cat in b['categories'] %}
+            <tr class="category-row">
+                <td colspan="10">
+                    <span class="category-name">{{ cat['category'] }}</span>
+                    <span class="category-count">
+                        {{ cat['count'] }} uređaja
+                        {% if cat['in_stock'] %} · {{ cat['in_stock'] }} u magacinu{% endif %}
+                        {% if cat['ordered'] %} · {{ cat['ordered'] }} naručeno{% endif %}
+                        {% if cat['to_order'] %} · {{ cat['to_order'] }} treba naručiti{% endif %}
+                    </span>
+                </td>
+            </tr>
+            {% for g in cat['groups'] %}
+            {# Product band (user request 2026-12-10): each product gets its own
+               sub-heading with an accent bar, so the boundary between two
+               products inside one category is obvious, and the device rows
+               below no longer repeat the model name. #}
+            <tr class="product-row">
+                <td colspan="10">
+                    <div class="product-row-inner">
+                        <span class="product-name">
+                            {% if g['product_id'] %}
+                            <a class="model-add" title="Dodaj još jedan: {{ g['product'] }}"
+                               href="{{ url_for('warehouse.device_new', product_id=g['product_id']) }}">+</a>
+                            {% endif %}
+                            {% if g['is_qty'] and g['product_id'] %}
+                            {# The action column is gone; for a quantity product the
+                               product name itself opens its Ulaz/Izlaz screen. #}
+                            <a href="{{ url_for('warehouse.intake', product_id=g['product_id']) }}"
+                               title="Ulaz/Izlaz" style="color:inherit;">{{ g['product'] }}</a>
+                            {% else %}
+                            {{ g['product'] }}
+                            {% endif %}
+                        </span>
+                        <span class="product-count">
+                            {% if g['is_qty'] %}
+                            količinski · {{ g['qty']['on_hand_text'] }} {{ g['qty']['unit'] }}
+                            {% if g['qty']['min_stock'] is not none %} · min. {{ g['qty']['min_text'] }}{% endif %}
+                            {% else %}
+                            {{ g['count'] }} uređaja
+                            {% if g['in_stock'] %} · {{ g['in_stock'] }} u magacinu{% endif %}
+                            {% if g['ordered'] %} · {{ g['ordered'] }} naručeno{% endif %}
+                            {% if g['to_order'] %} · {{ g['to_order'] }} treba naručiti{% endif %}
+                            {% if g['loaned'] %} · {{ g['loaned'] }} kod kupca{% endif %}
+                            {% endif %}
+                        </span>
+                    </div>
+                </td>
+            </tr>
+            {% if g['is_qty'] %}
+            {# Quantity-tracked product (parts/fluids): ONE row, no serial
+               number, the on-hand quantity and the min-stock flag. Same
+               table, deliberately different look (user request 2026-12-10). #}
+            <tr class="device-row qty-row">
+                <td><span class="device-muted">— (količinski)</span></td>
+                <td>
+                    {% if g['qty']['is_low'] %}
+                    <span class="badge badge-qty-low">Ispod minimuma: {{ g['qty']['on_hand_text'] }} {{ g['qty']['unit'] }} (min. {{ g['qty']['min_text'] }} {{ g['qty']['unit'] }})</span>
+                    {% elif g['qty']['on_hand'] > 0 %}
+                    <span class="badge badge-in_stock">Na stanju: {{ g['qty']['on_hand_text'] }} {{ g['qty']['unit'] }}</span>
+                    {% else %}
+                    <span class="badge badge-scrapped">Nema na stanju</span>
+                    {% endif %}
+                </td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+                <td>—</td>
+                <td class="device-muted">
+                    {% if g['qty']['min_stock'] is not none %}min. {{ g['qty']['min_text'] }} {{ g['qty']['unit'] }}{% endif %}
+                </td>
+            </tr>
+            {% else %}
+            {% for d in g['devices'] %}
+            <tr class="device-row">
+                <td>
+                    <a href="{{ url_for('warehouse.equipment_detail', equipment_id=d['id']) }}">
+                        {% if d['serial_number'] %}
+                        <span class="device-serial">{{ d['serial_number'] }}</span>
+                        {% else %}<span class="device-muted">bez S/N</span>{% endif %}
+                    </a>
+                </td>
+                <td><span class="badge badge-{{ d['status'] }}">{{ d['status_label'] }}</span></td>
+                <td>{{ d['customer_label'] or '—' }}</td>
+                <td>
+                    <span class="badge badge-payment-{{ d['payment_status'] or 'unpaid' }}">{{ d['payment_label'] }}</span>
+                </td>
+                <td>{{ format_date(d['ordered_at']) if d['ordered_at'] else '—' }}</td>
+                <td>{{ format_date(d['expected_at']) if d['expected_at'] else '—' }}</td>
+                <td>
+                    {% if d['arrived_at'] %}
+                    <span title="{{ d['arrived_at'] }}">{{ d['arrived_at'][:10] }}</span>
+                    <span class="device-muted">{{ d['arrived_at'][11:16] }}</span>
+                    {% else %}—{% endif %}
+                </td>
+                <td>
+                    {% if d['delivered_at'] %}
+                    <span title="{{ d['delivered_at'] }}">{{ d['delivered_at'][:10] }}</span>
+                    <span class="device-muted">{{ d['delivered_at'][11:16] }}</span>
+                    {% else %}—{% endif %}
+                </td>
+                <td>{{ d['location'] or ('Magacin' if d['custodian_type'] == 'warehouse' else '—') }}</td>
+                <td class="device-muted">{{ d['notes'] or '' }}</td>
+            </tr>
+            {% endfor %}
+            {% endif %}
+            {% endfor %}
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endfor %}
+{% else %}
+<div class="card">
+    <div class="device-empty">
+        <p>Nema uređaja za izabrani filter.</p>
+        <p><a class="btn btn-success" href="{{ url_for('warehouse.device_new') }}">+ Dodaj prvi uređaj</a></p>
+    </div>
+</div>
+{% endif %}
+
+{{ pager(page, total_pages, prev_url, next_url) }}
+{% endblock %}

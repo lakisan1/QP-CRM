@@ -177,7 +177,8 @@ def list_user_api_keys():
     cur = conn.cursor()
     cur.execute(
         """
-        SELECT k.id, k.user_id, u.username, k.key_prefix, k.label, k.is_active,
+        SELECT k.id, k.user_id, COALESCE(u.display_name, u.username) AS username,
+               k.key_prefix, k.label, k.is_active,
                k.created_at, k.last_used
         FROM api_keys k LEFT JOIN users u ON u.id = k.user_id
         ORDER BY k.id DESC;
@@ -494,6 +495,18 @@ LEGACY_PASSWORD_KEYS = (
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,32}$")
 MIN_PASSWORD_LEN = 8
+DISPLAY_NAME_MAX = 100
+
+
+def clean_display_name(value):
+    """Normalise a user-visible label; empty means "use username".
+
+    Deliberately permissive (spaces, diacritics, punctuation) because this is
+    a presentation label, not a login key: it may be "Zorica Petrović".
+    Length is validated by the callers so an over-long value is an error,
+    never a silent truncation.
+    """
+    return " ".join((value or "").split())
 
 
 def confirm_current_password(user_id, password):
@@ -542,8 +555,7 @@ def count_active_admins():
 # on the next boot (users.modules_set stores the last seed version seen).
 # ----------
 
-MODULE_CHOICES = ("pricing", "offer", "rent", "sale", "contacts", "warehouse",
-                  "orders")
+MODULE_CHOICES = ("pricing", "offer", "rent", "sale", "contacts", "warehouse")
 
 # v1: the original pricing/offer/rent rollout. v2: sale joined the
 # per-user list (it was public before and every staff account could open
@@ -553,12 +565,11 @@ MODULE_CHOICES = ("pricing", "offer", "rent", "sale", "contacts", "warehouse",
 # for 'deals' are inert and simply never appear again).
 # v4: contacts joined (P5-pre shared directory) -- same exactly-once grant.
 # v5: warehouse joined (P5 stock & equipment) -- same exactly-once grant.
-# v6: orders joined (P5-UI rework batch B: purchase orders, the commercial
-# side) -- same exactly-once grant. NOTE: v6 seeding grants orders to
-# EXISTING staff accounts automatically (the exactly-once rule); revoke
-# per-user from Admin -> Users if an account shouldn't see it.
+# v6: orders/Komercijala briefly joined, then the whole module was deleted
+# 2026-12-11; leftover 'orders' grants are removed on boot and the version
+# stays 6 so already-materialized accounts are not re-seeded.
 MODULE_INTRODUCED = {"pricing": 1, "offer": 1, "rent": 1, "sale": 2,
-                     "contacts": 4, "warehouse": 5, "orders": 6}
+                     "contacts": 4, "warehouse": 5}
 CURRENT_MODULE_VERSION = 6
 
 
@@ -650,13 +661,16 @@ def seed_default_user_modules(cur):
                     (CURRENT_MODULE_VERSION, uid))
 
 
-def create_user(username, password, confirm_password, role="staff", modules=None):
+def create_user(username, password, confirm_password, role="staff", modules=None,
+                display_name=None):
     """Create an account. Returns (ok, error_message_or_username).
 
     New staff accounts must change their password on first login, exactly
     like the migrated ones. `modules` lists the app grants for staff
     (default: all MODULE_CHOICES, matching the migrated accounts); admins
     bypass module gates entirely, so the list is ignored for them.
+    `display_name` is optional and presentation-only; NULL falls back to the
+    username in every UI.
     """
     username = (username or "").strip()
     if not USERNAME_RE.match(username or ""):
@@ -669,6 +683,10 @@ def create_user(username, password, confirm_password, role="staff", modules=None
         return False, "Passwords did not match."
     clean_modules = sorted({m for m in (modules if modules is not None else MODULE_CHOICES)
                             if m in MODULE_CHOICES})
+    display_name = clean_display_name(display_name)
+    if len(display_name) > DISPLAY_NAME_MAX:
+        return False, f"Display name must be at most {DISPLAY_NAME_MAX} characters."
+    display_name = display_name or None
 
     conn = get_db()
     cur = conn.cursor()
@@ -676,8 +694,9 @@ def create_user(username, password, confirm_password, role="staff", modules=None
         cur.execute(
             """
             INSERT INTO users (username, password_hash, role, is_active,
-                               must_change_password, created_at, modules_set)
-            VALUES (?, ?, ?, 1, 0, ?, ?);
+                               must_change_password, created_at, modules_set,
+                               display_name)
+            VALUES (?, ?, ?, 1, 0, ?, ?, ?);
             """,
             (
                 username,
@@ -685,6 +704,7 @@ def create_user(username, password, confirm_password, role="staff", modules=None
                 role,
                 _utcnow_iso(),
                 CURRENT_MODULE_VERSION,
+                display_name,
             ),
         )
         user_id = cur.lastrowid
@@ -726,6 +746,46 @@ def set_user_active(acting_user_id, target_user_id, active):
     conn.commit()
     conn.close()
     return True, None
+
+
+def set_user_display_name(acting_user_id, target_user_id, display_name):
+    """Rename the UI label of an account (never the login key).
+
+    Returns (ok, None) when nothing changed, (ok, new_label) when it did,
+    or (False, error). `username` stays immutable on purpose: sessions, API
+    keys and the audit trail are keyed by it, so only the presentation label
+    moves. The users table is excluded from the automatic audit triggers
+    (last_login churn), so a rename writes its audit row explicitly.
+    """
+    display_name = clean_display_name(display_name)
+    if len(display_name) > DISPLAY_NAME_MAX:
+        return False, f"Display name must be at most {DISPLAY_NAME_MAX} characters."
+    display_name = display_name or None
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT id, username, display_name FROM users WHERE id = ?;",
+                (target_user_id,))
+    target = cur.fetchone()
+    if target is None:
+        conn.close()
+        return False, "User not found."
+    if (target["display_name"] or None) == display_name:
+        conn.close()
+        return True, None
+    cur.execute("UPDATE users SET display_name = ? WHERE id = ?;",
+                (display_name, target_user_id))
+    cur.execute(
+        """
+        INSERT INTO audit_log (table_name, row_id, action, user_id, username,
+                               source, record_label, ts)
+        VALUES ('users', ?, 'updated', audit_user_id(), audit_username(),
+                audit_source(), ?, audit_now());
+        """,
+        (target_user_id, display_name or target["username"]),
+    )
+    conn.commit()
+    conn.close()
+    return True, display_name or target["username"]
 
 
 def change_user_role(acting_user_id, target_user_id, role):
@@ -796,3 +856,62 @@ def scrub_legacy_password_keys(cur):
         "DELETE FROM global_settings WHERE key = ?;",
         [(key,) for key in LEGACY_PASSWORD_KEYS],
     )
+
+
+# ----------
+# Per-user interface scale ("UI zoom", user request 2026-12-10).
+# The user asked for what Ctrl+ does in the browser, but remembered on the
+# ACCOUNT: older colleagues enlarge the interface once and keep it on every
+# page and after logout, while another person on the same machine keeps their
+# own value. 1.0 = 100%. Stored in users.ui_scale; main.py reads it into
+# flask.g and injects `html { zoom: <value> }` into every HTML response.
+# ----------
+
+UI_SCALE_MIN = 0.75
+UI_SCALE_MAX = 2.0
+UI_SCALE_DEFAULT = 1.0
+# The +/- buttons walk this ladder (same idea as browser zoom levels): one
+# click = one step, never an arbitrary percentage.
+UI_SCALE_STEPS = (0.75, 0.90, 1.0, 1.10, 1.25, 1.50, 1.75, 2.0)
+
+
+def clamp_ui_scale(value, default=UI_SCALE_DEFAULT):
+    """Coerce anything the form/cookie carries into a safe zoom factor."""
+    try:
+        scale = float(value)
+    except (TypeError, ValueError):
+        return default
+    if scale > 10:
+        # a percentage slipped through (150 instead of 1.5)
+        scale = scale / 100.0
+    return max(UI_SCALE_MIN, min(UI_SCALE_MAX, round(scale, 2)))
+
+
+def get_ui_scale(user_id):
+    """The saved zoom of one user (1.0 when the account is unknown)."""
+    if not user_id:
+        return UI_SCALE_DEFAULT
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT ui_scale FROM users WHERE id = ?;", (user_id,)).fetchone()
+        if row is None or row["ui_scale"] is None:
+            return UI_SCALE_DEFAULT
+        return clamp_ui_scale(row["ui_scale"])
+    finally:
+        conn.close()
+
+
+def set_ui_scale(user_id, value):
+    """Persist the zoom for one user. Returns (ok, saved-scale)."""
+    if not user_id:
+        return False, UI_SCALE_DEFAULT
+    scale = clamp_ui_scale(value)
+    conn = get_db()
+    try:
+        conn.execute("UPDATE users SET ui_scale = ? WHERE id = ?;",
+                     (scale, user_id))
+        conn.commit()
+        return True, scale
+    finally:
+        conn.close()

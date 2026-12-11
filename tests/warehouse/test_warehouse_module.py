@@ -105,7 +105,10 @@ def _new_contact(name):
 # ---------------------------------------------------------------------------
 
 def _staff_without_warehouse(client):
-    """A staff user with all modules EXCEPT warehouse (the 403 fixture)."""
+    """A staff user WITHOUT the warehouse grant (the 403 fixture).
+
+    The Komercijala/orders module was deleted 2026-12-11; "warehouse" is the
+    only grant that opens the Magacin app now."""
     login_client(client, "rent")
     from qp_crm.shared.auth import get_user_modules, set_user_modules
     uid = _user_id("rent")
@@ -115,35 +118,35 @@ def _staff_without_warehouse(client):
 
 def test_staff_without_grant_gets_403(client):
     _staff_without_warehouse(client)
-    assert client.get("/warehouse/equipment").status_code == 403
+    assert client.get("/warehouse/").status_code == 403
 
 
 def test_staff_with_grant_sees_pages(client):
     login_client(client, "rent")
     _grant_warehouse("rent")
-    # P5-UI rework: reservations/coverage moved to the Komercijala app —
-    # the warehouse operator sees Stanje, Ulaz/Izlaz and Oprema only.
-    for path in ("/warehouse/equipment", "/warehouse/equipment/new",
-                 "/warehouse/stock", "/warehouse/intake"):
+    # 2026-12-10: the Oprema list and the legacy "Nova mašina" form are gone;
+    # the operator works from the device table, Ulaz/Izlaz and Stanje.
+    for path in ("/warehouse/", "/warehouse/intake"):
         assert client.get(path).status_code == 200, path
 
 
-def test_module_root_redirects_to_equipment(client):
-    # /warehouse/ is the landing app-card target; it must not 404.
+def test_module_root_is_device_table(client):
+    # P5-ROBA: /warehouse/ is the DEVICE TABLE (Excel replacement), not a
+    # redirect; the landing app-card still lands on a working page.
     login_client(client, "rent")
     _grant_warehouse("rent")
     r = client.get("/warehouse/")
-    assert r.status_code == 302
-    assert r.headers["Location"].endswith("/warehouse/equipment")
+    assert r.status_code == 200
+    assert "Tabela uređaja" in r.get_data(as_text=True)
 
 
 def test_admin_bypasses_grant(client):
     _admin(client)
-    assert client.get("/warehouse/equipment").status_code == 200
+    assert client.get("/warehouse/").status_code == 200
 
 
 def test_anonymous_redirects_to_login(client):
-    r = client.get("/warehouse/equipment")
+    r = client.get("/warehouse/")
     assert r.status_code == 302 and "/login" in r.headers["Location"]
 
 
@@ -151,82 +154,56 @@ def test_anonymous_redirects_to_login(client):
 # equipment
 # ---------------------------------------------------------------------------
 
-def test_register_equipment_with_catalog_product(client):
-    _admin(client)
+def test_register_equipment_with_catalog_product():
+    """The service behind Ulaz/Izlaz (the legacy HTTP form is gone)."""
+    from qp_crm.services import warehouse_service as wh
     pid = _new_product("Dizalica P5T")
-    tok = csrf_token_for(client)
-    r = client.post("/warehouse/equipment/new", data={
-        "_csrf_token": tok,
-        "product_id": str(pid),
-        "serial_number": "SN-001",
-        "custodian_type": "warehouse",
-        "status": "in_stock",
-    })
-    assert r.status_code == 302
-    conn = get_db()
-    row = conn.execute(
-        "SELECT * FROM equipment WHERE serial_number = 'SN-001';").fetchone()
-    conn.close()
-    assert row is not None
+    ok, eid = wh.register_equipment(product_id=pid, serial_number="SN-001",
+                                    custodian_type="warehouse",
+                                    status="in_stock")
+    assert ok, eid
+    row = _scalar("SELECT * FROM equipment WHERE id = ?;", (eid,))
     assert row["product_id"] == pid
     assert row["name_snapshot"] == "Dizalica P5T"  # resolved from catalog
     assert row["custodian_type"] == "warehouse"
 
 
-def test_register_temp_equipment_without_catalog(client):
-    _admin(client)
-    tok = csrf_token_for(client)
-    client.post("/warehouse/equipment/new", data={
-        "_csrf_token": tok,
-        "name_snapshot": "Ad-hoc kolica",
-        "custodian_type": "warehouse",
-    })
-    conn = get_db()
-    row = conn.execute(
-        "SELECT * FROM equipment WHERE name_snapshot = 'Ad-hoc kolica';").fetchone()
-    conn.close()
-    assert row is not None and row["product_id"] is None
+def test_register_temp_equipment_without_catalog():
+    from qp_crm.services import warehouse_service as wh
+    ok, eid = wh.register_equipment(name_snapshot="Ad-hoc kolica",
+                                    custodian_type="warehouse")
+    assert ok, eid
+    row = _scalar("SELECT * FROM equipment WHERE id = ?;", (eid,))
+    assert row["product_id"] is None
 
 
-def test_transition_writes_evidence_movement(client):
-    _admin(client)
+def test_transition_writes_evidence_movement():
+    from qp_crm.services import warehouse_service as wh
     pid = _new_product("PTI lanac P5T")
     cust = _new_contact("Kupac Transition DOO")
-    tok = csrf_token_for(client)
-    client.post("/warehouse/equipment/new", data={
-        "_csrf_token": tok, "product_id": str(pid),
-        "serial_number": "SN-TR", "custodian_type": "warehouse"})
-    eid = _scalar(
-        "SELECT id FROM equipment WHERE serial_number='SN-TR';")["id"]
-    r = client.post(f"/warehouse/equipment/{eid}/transition", data={
-        "_csrf_token": tok, "custodian_type": "customer",
-        "custodian_contact_id": str(cust), "status": "loaned",
-        "note": "posuđen firmi XYZ"})
-    assert r.status_code == 302
-    conn = get_db()
-    eq = conn.execute(
-        "SELECT * FROM equipment WHERE id = ?;", (eid,)).fetchone()
-    mv = conn.execute(
-        "SELECT * FROM stock_movements WHERE equipment_id = ? ORDER BY id DESC LIMIT 1;",
-        (eid,)).fetchone()
-    conn.close()
+    ok, eid = wh.register_equipment(product_id=pid, serial_number="SN-TR",
+                                    custodian_type="warehouse")
+    assert ok, eid
+    ok, mid = wh.transition_equipment(eid, custodian_type="customer",
+                                      custodian_contact_id=cust,
+                                      status="loaned",
+                                      note="posuđen firmi XYZ")
+    assert ok, mid
+    eq = _scalar("SELECT * FROM equipment WHERE id = ?;", (eid,))
+    mv = _scalar("SELECT * FROM stock_movements WHERE equipment_id = ? "
+                 "ORDER BY id DESC LIMIT 1;", (eid,))
     assert eq["custodian_type"] == "customer" and eq["status"] == "loaned"
     assert mv["direction"] == "out" and mv["reason"] == "loan"
 
 
-def test_scrapped_cannot_return_to_circulation(client):
-    _admin(client)
-    tok = csrf_token_for(client)
-    client.post("/warehouse/equipment/new", data={
-        "_csrf_token": tok, "name_snapshot": "Staro kolo",
-        "custodian_type": "warehouse"})
-    eid = _scalar(
-        "SELECT id FROM equipment WHERE name_snapshot='Staro kolo';")["id"]
-    client.post(f"/warehouse/equipment/{eid}/transition", data={
-        "_csrf_token": tok, "custodian_type": "scrap"})
-    r = client.post(f"/warehouse/equipment/{eid}/transition", data={
-        "_csrf_token": tok, "custodian_type": "warehouse"})
-    assert r.status_code == 302  # redirect back with the flash error
+def test_scrapped_cannot_return_to_circulation():
+    from qp_crm.services import warehouse_service as wh
+    ok, eid = wh.register_equipment(name_snapshot="Staro kolo",
+                                    custodian_type="warehouse")
+    assert ok, eid
+    assert wh.transition_equipment(eid, custodian_type="scrap")[0]
+    ok, message = wh.transition_equipment(eid, custodian_type="warehouse")
+    assert not ok
     eq = _scalar("SELECT custodian_type FROM equipment WHERE id = ?;", (eid,))
     assert eq["custodian_type"] == "scrap"
 
@@ -267,19 +244,6 @@ def test_stocktake_adjustment_requires_note():
     ok, message = wh.record_movement(product_id=pid, qty=2, direction="out",
                                      reason="stocktake_adjustment")
     assert not ok and "napomenu" in message.lower() or "napomena" in message.lower()
-
-
-def test_movement_form_roundtrip(client):
-    _admin(client)
-    pid = _new_product("Ulje 1L", regime="qty")
-    tok = csrf_token_for(client)
-    r = client.post("/warehouse/movements/new", data={
-        "_csrf_token": tok, "product_id": str(pid), "qty": "12",
-        "direction": "in", "reason": "purchase_in"})
-    assert r.status_code == 302
-    assert _scalar(
-        "SELECT COUNT(*) AS c FROM stock_movements WHERE product_id = ?;",
-        (pid,))["c"] == 1
 
 
 # ---------------------------------------------------------------------------
@@ -331,7 +295,7 @@ def test_shortfall_create_and_close():
     from qp_crm.services import warehouse_service as wh
     ok, eid = wh.register_equipment(name_snapshot="Mašina D")
     assert ok
-    ok, sid = wh.create_shortfall(eid, part_name="Ležaj 6204", po_ref="PO-1")
+    ok, sid = wh.create_shortfall(eid, part_name="Ležaj 6204")
     assert ok
     assert wh.open_shortfall_count(eid) == 1
     ok, _ = wh.close_shortfall(sid)
@@ -510,16 +474,6 @@ def wh_register(pid, serial):
         product_id=pid, serial_number=serial)
 
 
-def test_stock_list_shows_both_regimes(client):
-    login_client(client, "rent")
-    _grant_warehouse("rent")
-    pid_q = _new_product("Stanje qty", regime="qty")
-    _new_product("Stanje ser", regime="serialized")
-    r = client.get("/warehouse/stock")
-    assert r.status_code == 200
-    assert "Stanje qty" in r.get_data(as_text=True)
-
-
 def test_zabelezi_i_dodaj_jos_keeps_context(client):
     login_client(client, "rent")
     _grant_warehouse("rent")
@@ -615,13 +569,22 @@ def test_outtake_form_shows_four_reasons_only(client):
 
 
 def test_intake_picker_lists_whole_catalog(client):
-    """Picker na Ulaz/Izlaz sadrži CEO katalog (i nepraćene proizvode),
-    kao Oprema registar — user request 2026-09-27."""
-    from qp_crm.services import warehouse_service as wh
+    """Ulaz/Izlaz finder covers the WHOLE catalog (incl. untracked).
+
+    P5-ROBA: the page no longer embeds the catalog -- the picker fetches it
+    from /warehouse/api/products (the catalog is heading for ~10k rows), so
+    the assertion moved to that endpoint and to the page being lean.
+    """
     login_client(client, "admin", DEFAULT_PASSWORDS["admin"])
     _grant_warehouse("admin")
     _new_product("Praćeni Picker", regime="qty")
     _new_product("Nepraćeni Picker")  # untracked
     html = client.get("/warehouse/intake").get_data(as_text=True)
-    assert "Praćeni Picker" in html and "Nepraćeni Picker" in html
-    assert wh.catalog_products()  # sanity: non-empty
+    assert "product-picker" in html
+    assert "Praćeni Picker" not in html and "Nepraćeni Picker" not in html
+    for term in ("Praćeni Picker", "Nepraćeni Picker"):
+        payload = client.get(f"/warehouse/api/products?q={term}").get_json()
+        assert any(item["name"] == term for item in payload["items"]), term
+    # untracked products arrive as an effective qty regime for the form
+    untracked = client.get("/warehouse/api/products?q=Nepraćeni Picker").get_json()
+    assert any(i["effective_regime"] == "qty" for i in untracked["items"])

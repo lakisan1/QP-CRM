@@ -37,7 +37,8 @@
         <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: -8px;">
             One account list for the whole stack (pricing / offer / rent / admin share one login).
             Users are deactivated, never deleted. Sensitive actions require your own password.
-            Deactivated accounts are listed separately at the bottom of the page.
+            The <strong>display name</strong> is what the UI shows everywhere (history included);
+            the username stays the stable login key. Deactivated accounts are listed separately at the bottom of the page.
         </p>
 
         {% with messages = get_flashed_messages(with_categories=true) %}
@@ -56,9 +57,14 @@
                   style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <div style="flex: 1; min-width: 150px;">
-                    <label>Username</label>
+                    <label>Username (login)</label>
                     <input type="text" name="username" required pattern="[a-zA-Z0-9._-]{3,32}"
                            title="3-32 characters: letters, digits, dot, underscore, hyphen">
+                </div>
+                <div style="flex: 1; min-width: 150px;">
+                    <label>Display name (optional)</label>
+                    <input type="text" name="display_name" maxlength="100"
+                           placeholder="npr. Zorica Petrović">
                 </div>
                 <div style="flex: 1; min-width: 150px;">
                     <label>Password (min. 8)</label>
@@ -122,8 +128,10 @@
                     {% for user in section.rows %}
                     <tr {% if not user.is_active %}class="user-row-inactive"{% endif %}>
                         <td>
-                            <strong>{{ user.username }}</strong>{% if user.id == current_user_id %} <small style="color: var(--text-muted);">(you)</small>{% endif %}{% if not user.is_active %} <span class="inactive-badge">deactivated</span>{% endif %}<br>
-                            <small style="color: var(--text-muted);">{{ user.role }}</small>
+                            <strong>{{ user.display_name or user.username }}</strong>{% if user.id == current_user_id %} <small style="color: var(--text-muted);">(you)</small>{% endif %}{% if not user.is_active %} <span class="inactive-badge">deactivated</span>{% endif %}<br>
+                            <small style="color: var(--text-muted);">
+                                @{{ user.username }} &middot; {{ user.role }}
+                            </small>
                             {# One form per user row (OWN ROW INCLUDED — the own-row
                                Save button + password fields in the last cell join
                                this form via the HTML5 form= attribute; without the
@@ -136,7 +144,16 @@
                                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                                 {% if user.role == 'staff' %}<input type="hidden" name="has_modules" value="1">{% endif %}
                                 <input type="hidden" name="has_contact_link" value="1">
+                                <input type="hidden" name="has_display_name" value="1">
                             </form>
+                            <div style="margin-top: 6px;">
+                                <label style="font-weight: normal; font-size: .8rem; color: var(--text-muted);">Ime za prikaz
+                                    <input type="text" name="display_name" value="{{ user.display_name or '' }}"
+                                           maxlength="100" placeholder="{{ user.username }}"
+                                           form="user-form-{{ user.id }}"
+                                           style="width: 170px; margin-bottom: 0;">
+                                </label>
+                            </div>
                         </td>
                         <td>
                             {% if user.role == 'admin' %}
@@ -202,10 +219,10 @@
                                 <button type="submit" class="btn btn-primary" form="user-form-{{ user.id }}">Save user</button>
                             </div>
                             {% else %}
-                            {# own row: change YOUR OWN password (apps/active/role do not apply to yourself) #}
+                            {# own row: change YOUR OWN display name / password (apps/active/role do not apply to yourself) #}
                             <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                                <input type="password" name="new_password" placeholder="New password" form="user-form-{{ user.id }}"
-                                       minlength="8" required style="width: 150px;" autocomplete="new-password">
+                                <input type="password" name="new_password" placeholder="New password (optional)" form="user-form-{{ user.id }}"
+                                       minlength="8" style="width: 150px;" autocomplete="new-password">
                                 <input type="password" name="current_password" placeholder="Your password" required form="user-form-{{ user.id }}"
                                        style="width: 140px;" autocomplete="current-password">
                                 <button type="submit" class="btn btn-primary" form="user-form-{{ user.id }}">Save</button>

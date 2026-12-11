@@ -18,9 +18,7 @@
 
     <label>
         Proizvod (katalog)
-        <select name="product_id" id="product-picker" class="searchable-select" style="width:100%;">
-            <option value="">— izaberi proizvod —</option>
-        </select>
+        <select name="product_id" id="product-picker" style="width:100%;"></select>
     </label>
 
     <label>
@@ -70,12 +68,14 @@
     <div style="grid-column:1/3;display:flex;gap:10px;">
         <button type="submit" name="again" value="0" class="btn btn-success">Zabeleži</button>
         <button type="submit" name="again" value="1" class="btn btn-primary">Zabeleži i dodaj još</button>
-        <a href="{{ url_for('warehouse.stock_list') }}" class="btn btn-secondary">Otkaži</a>
+        <a href="{{ url_for('warehouse.index') }}" class="btn btn-secondary">Otkaži</a>
     </div>
 </form>
 
 <script>
-    const PRODUCTS = {{ products_payload|safe }};
+    // P5-ROBA: the catalog is fetched on demand (search API), not embedded --
+    // it is expected to reach ~10k rows.
+    const PRODUCT_ITEMS = {};
     const REASONS = {
         in: {{ reasons_in|tojson }},
         out: {{ reasons_out|tojson }}
@@ -84,14 +84,43 @@
     let regime = null;
     let serialCount = 0;
 
+    const PRESELECTED = {{ (preselected_product or none)|tojson }};
     const productPicker = document.getElementById('product-picker');
-    PRODUCTS.forEach(p => {
-        const opt = document.createElement('option');
-        opt.value = p.id;
-        opt.textContent = p.name + (p.regime === 'serialized' ? '  [serijski br.]' : '  [količina]');
-        opt.dataset.regime = p.regime;
-        productPicker.appendChild(opt);
+    const productTom = new TomSelect(productPicker, {
+        valueField: 'id',
+        labelField: 'name',
+        searchField: ['name', 'brand', 'category'],
+        preload: true,
+        maxOptions: 30,
+        load: function (query, callback) {
+            fetch('{{ url_for("warehouse.api_products") }}?limit=30&q=' + encodeURIComponent(query || ''))
+                .then(r => r.ok ? r.json() : {items: []})
+                .then(json => {
+                    (json.items || []).forEach(item => { PRODUCT_ITEMS[item.id] = item; });
+                    callback(json.items || []);
+                })
+                .catch(() => callback());
+        },
+        render: {
+            option: function (item, escape) {
+                const tag = item.effective_regime === 'serialized' ? 'serijski br.' : 'količina';
+                return '<div><strong>' + escape(item.name) + '</strong>'
+                    + '<div class="device-muted">' + escape(item.brand || '') + ' · '
+                    + escape(item.category || '') + ' · ' + tag + '</div></div>';
+            },
+            item: function (item, escape) { return '<div>' + escape(item.name) + '</div>'; }
+        }
     });
+
+    // Coming from a quantity row in the table: the product is already chosen.
+    if (PRESELECTED) {
+        PRODUCT_ITEMS[PRESELECTED.id] = PRESELECTED;
+        productTom.addOption({ id: PRESELECTED.id, name: PRESELECTED.name,
+                               effective_regime: PRESELECTED.effective_regime });
+        productTom.setValue(String(PRESELECTED.id));
+        regime = PRESELECTED.effective_regime;
+        refreshSections();
+    }
 
     function fillReasons(dir) {
         const sel = document.getElementById('reason');
@@ -138,7 +167,7 @@
 
     function checkSerial(input) {
         const sn = input.value.trim();
-        const known = PRODUCTS.find(p => p.id == productPicker.value);
+        const known = PRODUCT_ITEMS[productPicker.value];
         if (!sn || !known) { hideHint(input); return; }
         // known-serial lookup via the equipment list endpoint
         fetch('/warehouse/api/serial-lookup?product_id=' + productPicker.value + '&serial=' + encodeURIComponent(sn), {
@@ -169,8 +198,8 @@
     }
 
     productPicker.addEventListener('change', () => {
-        const opt = productPicker.selectedOptions[0];
-        regime = opt ? opt.dataset.regime : null;
+        const item = PRODUCT_ITEMS[productPicker.value];
+        regime = item ? item.effective_regime : null;
         refreshSections();
     });
 

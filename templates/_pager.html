@@ -1,0 +1,28 @@
+{# ─────────────────────────────────────────────────────────────────────────────
+   ONE pagination component for every list in the app (user request
+   2026-12-10: "treba da dele css html ako je moguće").
+
+   Usage:
+       {% from '_pager.html' import pager %}
+       {{ pager(current_page, total_pages, prev_url, next_url) }}
+
+   prev_url / next_url are built by the caller with url_for (each list keeps
+   its own filters), so this macro stays pure markup. `info` overrides the
+   middle text ("Page X of Y" by default), `prev_label`/`next_label` let the
+   Serbian lists keep their wording while sharing the same structure and CSS.
+
+   Buttons appear only when there is somewhere to go -- exactly like the
+   pricing product list these were unified with.
+   ───────────────────────────────────────────────────────────────────────── #}
+{% macro pager(page, total_pages, prev_url=None, next_url=None, info=None,
+               prev_label='« Previous', next_label='Next »') -%}
+<div class="app-pager">
+    {% if page > 1 and prev_url %}
+    <a href="{{ prev_url }}" class="btn btn-secondary">{{ prev_label }}</a>
+    {% endif %}
+    <span class="app-pager-info">{{ info or ('Page ' ~ page ~ ' of ' ~ total_pages) }}</span>
+    {% if page < total_pages and next_url %}
+    <a href="{{ next_url }}" class="btn btn-secondary">{{ next_label }}</a>
+    {% endif %}
+</div>
+{%- endmacro %}

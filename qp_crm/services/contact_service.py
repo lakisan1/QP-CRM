@@ -531,7 +531,8 @@ def user_link_choices():
     cur = conn.cursor()
     cur.execute(
         """
-        SELECT u.id, u.username, c.id AS contact_id, c.display_name AS contact_name
+        SELECT u.id, COALESCE(u.display_name, u.username) AS username,
+               c.id AS contact_id, c.display_name AS contact_name
         FROM users u
         LEFT JOIN contacts c ON c.user_id = u.id
         WHERE u.is_active = 1

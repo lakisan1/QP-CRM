@@ -63,7 +63,8 @@ def create_pricing_tables(cur):
             website_url TEXT,        -- optional link to the product's web page
             manufacturer_url TEXT,   -- optional link to the manufacturer's page
             product_code TEXT,       -- optional external ID / catalogue code (offer-invisible)
-            item_type TEXT NOT NULL DEFAULT 'proizvod',  -- 'proizvod' | 'usluga'
+            item_type TEXT NOT NULL DEFAULT 'proizvod',  -- ITEM_TYPES: proizvod|usluga|
+                                     -- softver|deo|dodatna_oprema
             tracking_regime TEXT NOT NULL DEFAULT 'untracked',
                                      -- 'untracked' | 'qty' | 'serialized' (P5, blueprint §3;
                                      -- untracked = catalog-only, no stock ledger)
@@ -433,7 +434,10 @@ def create_users_table(cur):
             is_active INTEGER NOT NULL DEFAULT 1,
             must_change_password INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
-            last_login TEXT
+            last_login TEXT,
+            ui_scale REAL NOT NULL DEFAULT 1.0
+                                     -- per-user interface zoom (1.0 = 100%);
+                                     -- /settings/ writes it, main.py applies it
         );
     """)
 
@@ -516,13 +520,33 @@ def add_column_if_missing(cur, table, column_ddl):
 def migrate_users(cur):
     """Auth-side idempotent migrations (post-Phase-3 evolution).
 
+    ui_scale (2026-12-10): per-user interface zoom, like browser Ctrl+ but
+    remembered on the account so it survives logout/other machines.
+    """
+    add_column_if_missing(cur, "users", "ui_scale REAL NOT NULL DEFAULT 1.0")
+    _migrate_users_rest(cur)
+
+
+def _migrate_users_rest(cur):
+    """The pre-existing users migrations (kept separate so the ui_scale ALTER
+    above reads as its own step).
+
     users.modules_set marks that a user's module grants have been
     MATERIALIZED once (either by the one-time all-modules default seed or by
     an explicit admin save in the Users UI). Without the marker, a user
     whose grants the admin deliberately emptied would be re-granted all
     modules on the next boot.
+
+    display_name (2026-12-10): a renameable UI label, separate from the
+    stable login key (`username`). NULL means "use username". Keeping the
+    login key immutable is what lets a rename propagate through history:
+    every reference is either a users.id FK or a known username lookup.
     """
     add_column_if_missing(cur, "users", "modules_set INTEGER NOT NULL DEFAULT 0")
+    add_column_if_missing(cur, "users", "display_name TEXT")
+    # Komercijala/orders module deleted 2026-12-11: drop its stale grants so
+    # no orphan value survives in Admin -> Users or the seed logic.
+    cur.execute("DELETE FROM user_modules WHERE module = 'orders';")
 
 
 def migrate_pricing(cur):
@@ -886,16 +910,48 @@ def backfill_rent_clients_into_contacts(cur):
 # Adapted from blueprint §3 + amendments 2/5/6 with the 2026-09-25 user
 # answers: NO deal links anywhere (the /deals spine was removed 2026-09-16;
 # reservations use a free-text for_whom), custodian counterparty is the
-# contacts directory (contact_locations sites resolve through it), fleet
-# vehicles and purchase_orders are deferred (po_ref is free text for v1).
+# contacts directory (contact_locations sites resolve through it). The
+# Komercijala/purchase-order module was removed 2026-12-11 (its tables and
+# the shortfall PO-reference column are dropped on boot).
 
 # Fixed closed sets (extend only by migration — same discipline as
 # CONTACT_KINDS/CONTACT_ROLES, blueprint §5):
+
+# What a catalog row IS (products.item_type). 'proizvod'/'usluga' were the
+# original pair; the user asked (2026-12-10) for software, spare parts and
+# additional equipment so a machine, a part, a licence and an accessory are
+# distinguishable inside the ONE shared catalog. Values are stable keys (the
+# API writes them); the labels are i18n keys the UI passes through _().
+ITEM_TYPES = (
+    ("proizvod",       "Physical product"),
+    ("usluga",         "Service"),
+    ("softver",        "Software"),
+    ("deo",            "Part"),
+    ("dodatna_oprema", "Additional equipment"),
+)
+ITEM_TYPE_VALUES = tuple(value for value, _label in ITEM_TYPES)
+ITEM_TYPE_LABELS = dict(ITEM_TYPES)
+
 TRACKING_REGIMES = ("untracked", "qty", "serialized")
 
-CUSTODIAN_TYPES = ("warehouse", "customer", "scrap")
+# P5-ROBA (2026-12-10): 'supplier' is a custodian for devices that are not
+# ours yet -- ordered from a supplier, still waiting to be manufactured/
+# shipped. It is NOT a physical location: a supplier-custody device is never
+# counted as warehouse stock and never appears in the ledger until it is
+# received. This is the Excel "poruč." (ordered) column made explicit.
+CUSTODIAN_TYPES = ("warehouse", "customer", "supplier", "scrap")
 
+# Lifecycle of ONE device row (the Excel "UREDJAJI" table, rebuilt):
+#   to_order  -- committed/planned, not yet ordered from the supplier
+#   ordered   -- ordered, waiting for arrival (has ordered_at/expected_at)
+#   in_stock  -- physically in our warehouse (arrived_at set)
+#   delivered -- handed to the customer (delivered_at set); LEAVES the active
+#                table and stays reachable through the registry/history
+#   loaned / test_demo / in_service -- temporarily with a customer/service
+#   scrapped  -- terminal write-off
 EQUIPMENT_STATUSES = (
+    ("to_order",   "Treba naručiti"),
+    ("ordered",    "Naručeno"),
     ("in_stock",   "U magacinu"),
     ("delivered",  "Isporučen"),
     ("loaned",     "Posuđen"),
@@ -916,22 +972,23 @@ MOVEMENT_REASONS = (
     ("service_in",           "Prihvat na servis"),
     ("scrap",                "Rashod"),
     ("stocktake_adjustment", "Popis / korekcija"),
+    ("transfer",             "Premeštanje"),
 )
 MOVEMENT_REASON_VALUES = tuple(value for value, _label in MOVEMENT_REASONS)
 MOVEMENT_REASON_LABELS = dict(MOVEMENT_REASONS)
 
-# Purchase-order statuses (P5-UI rework batch B). Transitions are
-# service-gated: ordered → partially/received/cancelled; partially →
-# received/cancelled; received/cancelled are terminal (no reopen —
-# mistakes get a new PO).
-ORDER_STATUSES = (
-    ("ordered",    "Naručeno"),
-    ("partially",  "Delimično primljeno"),
-    ("received",   "Primljeno"),
-    ("cancelled",  "Otkazano"),
+# Payment state of a device commitment (Excel "plać." column): the customer
+# either owes everything, paid a deposit ("kapara" / "del. plaćeno"), or paid
+# in full. Deliberately NOT an amount — the finance software is the legal
+# truth for money; the device table only needs the three states so the
+# commercialist can see at a glance which machines are unpaid.
+PAYMENT_STATUSES = (
+    ("unpaid",  "Neplaćeno"),
+    ("deposit", "Kapara"),
+    ("paid",    "Plaćeno"),
 )
-ORDER_STATUS_VALUES = tuple(value for value, _label in ORDER_STATUSES)
-ORDER_STATUS_LABELS = dict(ORDER_STATUSES)
+PAYMENT_STATUS_VALUES = tuple(value for value, _label in PAYMENT_STATUSES)
+PAYMENT_STATUS_LABELS = dict(PAYMENT_STATUSES)
 
 
 def create_warehouse_tables(cur):
@@ -953,6 +1010,16 @@ def create_warehouse_tables(cur):
     # Serialized instances (lifts, PTI lanes, testers): ONE row per physical
     # machine, forever. custodian_type='warehouse' + status='in_stock' IS the
     # warehouse count (derived, no separate qty ledger for serialized goods).
+    #
+    # P5-ROBA (2026-12-10): the Excel device table lives here. A device row is
+    # the WHOLE story from "treba naručiti" through delivery, so the columns
+    # below split into three groups:
+    #   * ordered lifecycle  -- ordered_at, expected_at
+    #   * physical events    -- arrived_at (exact time in), delivered_at (exact
+    #                           time handed to the customer)
+    #   * commercial promise -- customer_contact_id / customer_name (who it is
+    #                           for), payment_status (unpaid/deposit/paid),
+    #                           location (which warehouse / van it sits in)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS equipment (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -963,19 +1030,66 @@ def create_warehouse_tables(cur):
             serial_number TEXT,
                                      -- free text; duplicates allowed (visible in UI)
             custodian_type TEXT NOT NULL DEFAULT 'warehouse',
-                                     -- warehouse | customer | scrap
+                                     -- warehouse | customer | supplier | scrap
             custodian_contact_id INTEGER REFERENCES contacts(id),
                                      -- set when custodian_type='customer'
             since_date TEXT NOT NULL,-- custody "since when" (the machine page's headline fact)
             status TEXT NOT NULL DEFAULT 'in_stock',
-                                     -- in_stock|delivered|loaned|test_demo|in_service|scrapped
+                                     -- to_order|ordered|in_stock|delivered|loaned|
+                                     -- test_demo|in_service|scrapped
             expected_return_at TEXT, -- loan/test reminder hooks (P7 reads this)
             notes TEXT,
+            created_at TEXT,
+            -- P5-ROBA: the commercial promise (Excel KUPAC / plać. columns).
+            -- customer_name is the free-text snapshot for imported/one-off
+            -- customers that were not matched to the Imenik; customer_contact_id
+            -- is the live link when it exists. Both are kept: the snapshot
+            -- survives a contact rename and no import row is ever lost.
+            customer_contact_id INTEGER REFERENCES contacts(id),
+            contact_location_id INTEGER,
+                                     -- the customer's site: 0 = their main
+                                     -- address (virtual, resolved live from
+                                     -- contacts), otherwise contact_locations(id).
+                                     -- No FK on purpose: id 0 is not a row.
+            customer_name TEXT,
+            payment_status TEXT NOT NULL DEFAULT 'unpaid',
+                                     -- unpaid | deposit | paid
+            -- P5-ROBA: the ordered lifecycle (Excel "poruč." + isporuka notes).
+            -- ordered_at/expected_at are DATE strings (YYYY-MM-DD);
+            -- arrived_at/delivered_at are UTC timestamps (exact time the
+            -- device entered the warehouse / left for the customer).
+            -- The supplier is deliberately NOT stored: brand already
+            -- identifies it for our catalogue (user decision 2026-12-11).
+            ordered_at TEXT,
+            expected_at TEXT,
+            arrived_at TEXT,
+            delivered_at TEXT,
+            location TEXT,         -- SNAPSHOT: warehouse name or the customer
+                                     -- site as written at delivery time
+            warehouse_id INTEGER REFERENCES warehouses(id)
+                                     -- LIVE link for an in-stock device. The
+                                     -- display still uses `location`, but a
+                                     -- warehouse rename updates it through
+                                     -- this id (never by matching free text).
+        );
+    """)
+    # Our own warehouses / vans (user request 2026-12-10): the pick list for
+    # "in stock" locations. Managed ONLY in Admin -> Magacini.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS warehouses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            is_active INTEGER NOT NULL DEFAULT 1,
             created_at TEXT
         );
     """)
+
     cur.execute("CREATE INDEX IF NOT EXISTS idx_equipment_product ON equipment(product_id);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_equipment_custodian ON equipment(custodian_contact_id);")
+    # P5-ROBA indexes (status/customer/serial + products brand-category-name)
+    # are created in migrate_warehouse, AFTER the guarded ALTERs that add the
+    # columns on legacy DBs -- creating them here would fail on a live DB
+    # whose equipment table predates the device-table columns.
 
     # The single movement ledger. direction='in' adds stock, 'out' removes;
     # contact_id is the counterparty (supplier on purchase_in, customer on
@@ -997,7 +1111,13 @@ def create_warehouse_tables(cur):
                                      -- counterparty (supplier/customer), NULL for internal
             note TEXT,
             moved_at TEXT NOT NULL,
-            moved_by INTEGER REFERENCES users(id)
+            moved_by INTEGER REFERENCES users(id),
+            warehouse_id INTEGER REFERENCES warehouses(id),
+                                     -- warehouse this event belongs to (destination
+                                     -- on in/return/transfer, source on warehouse out)
+            warehouse_name_snapshot TEXT
+                                     -- name as written into `note`; the history
+                                     -- view swaps it for the CURRENT name via id
         );
     """)
     cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id);")
@@ -1021,8 +1141,8 @@ def create_warehouse_tables(cur):
     cur.execute("CREATE INDEX IF NOT EXISTS idx_reservations_product ON reservations(product_id);")
 
     # Donor parts = DEBTS, not inventory (amendment 5b): device A owes a part
-    # that was taken to fix something else. po_ref is free text in v1 (POs
-    # are a deferred batch); closed_at set = debt settled.
+    # that was taken to fix something else. closed_at = debt settled. The old
+    # PO-reference column is gone with the purchase-order module.
     cur.execute("""
         CREATE TABLE IF NOT EXISTS equipment_shortfalls (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1030,61 +1150,142 @@ def create_warehouse_tables(cur):
             part_product_id INTEGER REFERENCES products(id),
             part_name TEXT NOT NULL,
             taken_at TEXT NOT NULL,
-            po_ref TEXT,
             closed_at TEXT,
             note TEXT
         );
     """)
     cur.execute("CREATE INDEX IF NOT EXISTS idx_shortfalls_equipment ON equipment_shortfalls(equipment_id);")
 
-def create_order_tables(cur):
-    """purchase_orders + po_lines (P5-UI rework batch B). Split from
-    create_warehouse_tables because the orders module owns this DDL;
-    both run in the shared boot sequence (wsgi.py) so one boot covers
-    both apps. All CREATEs IF NOT EXISTS — idempotent."""
-    # Purchase orders (user request 2026-09-27): the commercial side
-    # orders; the warehouse receives. Supplier free text in v1 (open
-    # question #12). Statuses are a closed set (ORDER_STATUSES); receiving
-    # a line appends the inbound ledger movement and auto-closes any
-    # shortfall linked to that line (po_ref fills with the PO number).
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS purchase_orders (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            po_number TEXT UNIQUE,
-                                     -- PO-YYYY-NNN (global counter, like invoices)
-            supplier_name TEXT NOT NULL,
-            ordered_at TEXT NOT NULL,
-            expected_at TEXT,
-            status TEXT NOT NULL DEFAULT 'ordered',
-                                     -- ordered|partially|received|cancelled
-            note TEXT,
-            created_by INTEGER REFERENCES users(id),
-            created_at TEXT
-        );
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS po_lines (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            po_id INTEGER NOT NULL REFERENCES purchase_orders(id),
-            product_id INTEGER REFERENCES products(id),
-                                     -- NULL = temp line (name_snapshot then required)
-            name_snapshot TEXT,
-            qty REAL NOT NULL,
-            shortfall_id INTEGER REFERENCES equipment_shortfalls(id),
-                                     -- this line REPLACES the missing part
-            received_at TEXT,        -- NULL until the line arrives
-            received_qty REAL
-        );
-    """)
-    cur.execute("CREATE INDEX IF NOT EXISTS idx_po_lines_po ON po_lines(po_id);")
+def _backfill_warehouse_links(cur):
+    """Link legacy text locations/notes to warehouses.id (idempotent).
+
+    Before this batch the only warehouse reference was the NAME copied into
+    equipment.location / stock_movements.note. We match those strings to the
+    seeded rows once, so an existing live DB gets working ids without a
+    manual migration step. Matching is exact for the current location and
+    longest-name-first for notes ("Magacin 10" wins over "Magacin 1").
+    """
+    tables = {row[0] for row in cur.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table';").fetchall()}
+    if not {"equipment", "stock_movements", "warehouses"} <= tables:
+        return
+    cur.execute(
+        """
+        UPDATE equipment
+        SET warehouse_id = (SELECT w.id FROM warehouses w
+                            WHERE w.name = equipment.location)
+        WHERE warehouse_id IS NULL
+          AND custodian_type = 'warehouse'
+          AND location IS NOT NULL
+          AND EXISTS (SELECT 1 FROM warehouses w
+                      WHERE w.name = equipment.location);
+        """
+    )
+    rows = cur.execute(
+        "SELECT id, note FROM stock_movements "
+        "WHERE warehouse_id IS NULL AND note IS NOT NULL;"
+    ).fetchall()
+    if not rows:
+        return
+    names = cur.execute(
+        "SELECT id, name FROM warehouses ORDER BY LENGTH(name) DESC, id;"
+    ).fetchall()
+    for row in rows:
+        for warehouse in names:
+            if warehouse["name"] and warehouse["name"] in row["note"]:
+                cur.execute(
+                    "UPDATE stock_movements "
+                    "SET warehouse_id = ?, warehouse_name_snapshot = ? "
+                    "WHERE id = ?;",
+                    (warehouse["id"], warehouse["name"], row["id"]),
+                )
+                break
 
 
 def migrate_warehouse(cur):
     """Warehouse-side idempotent migrations. All CREATEs are IF NOT EXISTS
     and every column is born in its canonical CREATE, so this is only the
     P5 schema cleanup: the retired rent_equipment orphan table is dropped
-    from legacy DBs (fresh ones never had it — R-T8, 2026-09-24)."""
+    from legacy DBs (fresh ones never had it — R-T8, 2026-09-24).
+
+    P5-ROBA (2026-12-10): the equipment table grew the device-table columns
+    (order/payment/customer/timestamps). Legacy DBs get them through the
+    guarded ALTERs below; fresh DBs already have them from the CREATE.
+    Both paths are idempotent, so this runs on every boot.
+    """
     cur.execute("DROP TABLE IF EXISTS rent_equipment;")
+
+    # The Komercijala/purchase-order module was deleted; drop its orphan
+    # tables instead of leaving them in every database (child first).
+    cur.execute("DROP TABLE IF EXISTS po_lines;")
+    cur.execute("DROP TABLE IF EXISTS purchase_orders;")
+
+    for column_ddl in (
+        "contact_location_id INTEGER",
+        "customer_contact_id INTEGER REFERENCES contacts(id)",
+        "customer_name TEXT",
+        "payment_status TEXT NOT NULL DEFAULT 'unpaid'",
+        "ordered_at TEXT",
+        "expected_at TEXT",
+        "arrived_at TEXT",
+        "delivered_at TEXT",
+        "location TEXT",
+        "warehouse_id INTEGER REFERENCES warehouses(id)",
+    ):
+        add_column_if_missing(cur, "equipment", column_ddl)
+
+    # Supplier dropped (user decision 2026-12-11: the brand already
+    # identifies the supplier for our catalogue). DROP COLUMN needs SQLite
+    # 3.35+; the runtime ships 3.45, and no trigger/index references it.
+    if "order_supplier" in {row[1] for row in cur.execute(
+            "PRAGMA table_info(equipment);").fetchall()}:
+        cur.execute("ALTER TABLE equipment DROP COLUMN order_supplier;")
+    # Same for the dead PO reference on shortfall debts.
+    if "po_ref" in {row[1] for row in cur.execute(
+            "PRAGMA table_info(equipment_shortfalls);").fetchall()}:
+        cur.execute("ALTER TABLE equipment_shortfalls DROP COLUMN po_ref;")
+
+    # Movement -> warehouse links (2026-12-10): the note keeps the name that
+    # was written at the event, while warehouse_id + snapshot let the history
+    # view substitute the CURRENT name after a rename. No snapshot rewriting.
+    add_column_if_missing(cur, "stock_movements",
+                          "warehouse_id INTEGER REFERENCES warehouses(id)")
+    add_column_if_missing(cur, "stock_movements", "warehouse_name_snapshot TEXT")
+
+    # Indexes are what keeps the device table + registry fast once the catalog
+    # grows to ~10k. Guarded by table existence: migration also runs on legacy
+    # DBs that predate the warehouse module entirely (tests pin that path).
+    tables = {row[0] for row in cur.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table';").fetchall()}
+    if "equipment" in tables:
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_equipment_status ON equipment(status);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_equipment_customer ON equipment(customer_contact_id);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_equipment_serial ON equipment(serial_number);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_equipment_contact_location "
+                    "ON equipment(contact_location_id);")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_equipment_warehouse "
+                    "ON equipment(warehouse_id);")
+    if "stock_movements" in tables:
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_movements_warehouse "
+                    "ON stock_movements(warehouse_id);")
+    if "products" in tables:
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_products_brand_category ON products(brand, category, name);")
+
+    # Warehouse pick list (Admin -> Magacini). Created here as well so a live
+    # DB that predates the table gets it on boot; the seed is idempotent.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS warehouses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT
+        );
+    """)
+    for name in ("Magacin 1", "Magacin 2", "Magacin 3", "Kombi"):
+        cur.execute(
+            "INSERT OR IGNORE INTO warehouses (name, is_active, created_at) "
+            "VALUES (?, 1, NULL);", (name,))
+    _backfill_warehouse_links(cur)
 
 
 # ---------------------------------------------------------------------------
@@ -1146,7 +1347,7 @@ def _quote_ident(name):
 # labelled automatically with zero extra mapping.
 AUDIT_LABEL_COLUMNS = (
     "name", "offer_number", "contract_number", "display_name", "name_snapshot",
-    "item_name", "alias", "po_number", "for_whom", "part_name", "category",
+    "item_name", "alias", "for_whom", "part_name", "category",
     "serial_number", "username", "slug",
 )
 

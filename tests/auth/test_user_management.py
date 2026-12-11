@@ -453,3 +453,57 @@ def test_self_service_change_password_page_is_removed():
     })
     assert resp.status_code == 404
     assert check_password("offer", DEFAULT_PASSWORDS["offer"])  # unchanged
+
+
+# --------------------------------------------------------------- display name
+
+def test_admin_sets_display_name_without_changing_login(admin):
+    """Rename = display label only. The login username and every users.id
+    reference stay untouched, while Users + Istorija izmena show the new
+    label immediately."""
+    from qp_crm.shared.auth import create_user, get_db
+
+    def _drop():
+        conn = get_db()
+        uid = conn.execute("SELECT id FROM users WHERE username = 'display_demo';").fetchone()
+        if uid:
+            conn.execute("DELETE FROM audit_log WHERE table_name = 'users' AND row_id = ?;",
+                         (uid["id"],))
+            conn.execute("DELETE FROM user_modules WHERE user_id = ?;", (uid["id"],))
+            conn.execute("DELETE FROM users WHERE id = ?;", (uid["id"],))
+        conn.commit()
+        conn.close()
+
+    _drop()
+    ok, err = create_user("display_demo", "Display-Pass-1", "Display-Pass-1",
+                          "staff", display_name="Demo Ime")
+    assert ok, err
+    uid = _uid("display_demo")
+    try:
+        body = admin.get("/admin/users").data.decode()
+        assert "Demo Ime" in body
+        assert "@display_demo" in body
+
+        resp = _post(admin, f"/admin/users/{uid}/save", {
+            "display_name": "Novo Ime", "has_display_name": "1",
+            "modules": list(MODULE_CHOICES), "has_modules": "1",
+            "active": "1", "role": "staff",
+            "current_password": DEFAULT_PASSWORDS["admin"],
+        })
+        assert resp.status_code == 302
+
+        conn = get_db()
+        try:
+            row = conn.execute(
+                "SELECT username, display_name FROM users WHERE id = ?;", (uid,)
+            ).fetchone()
+        finally:
+            conn.close()
+        assert row["username"] == "display_demo"  # login key unchanged
+        assert row["display_name"] == "Novo Ime"
+
+        # History resolves the CURRENT label through users.id.
+        audit = admin.get(f"/admin/audit?user_id={uid}").data.decode()
+        assert "Novo Ime" in audit
+    finally:
+        _drop()

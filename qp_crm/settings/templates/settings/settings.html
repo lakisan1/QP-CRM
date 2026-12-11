@@ -19,9 +19,6 @@
     <div style="padding: 20px;">
         <h1>{{ _('Settings') }}</h1>
         <div class="card" style="max-width: 600px;">
-            <p style="margin-bottom: 20px; color: var(--text-muted);">
-                {{ _('Settings are stored only on this device (cookies) and do not affect other devices.') }}
-            </p>
             <form method="post">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                 <!-- Date format is NOT settable here any more (audit M4): the
@@ -42,6 +39,27 @@
                     <button type="submit" class="btn btn-primary">{{ _('Save') }}</button>
                     <a href="/" class="btn btn-secondary" style="text-decoration: none;">{{ _('Cancel') }}</a>
                 </div>
+            </form>
+        </div>
+
+        <!-- Interface scale (user request 2026-12-10): the equivalent of the
+             browser's Ctrl+ zoom, saved per ACCOUNT (users.ui_scale).
+             Minus on the left, plus on the right, the current value between
+             them. Deliberately NOT a slider: dragging one while the layout
+             is zooming moves the handle under the cursor, which feels broken.
+             Each click posts the neighbouring step of UI_SCALE_STEPS and the
+             server re-renders the page at that zoom. -->
+        <div class="card" style="max-width: 600px;">
+            <h2 style="margin-top: 0;">{{ _('Interface size') }}</h2>
+            <form method="post" class="ui-scale-form">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
+                <button type="submit" name="ui_scale" value="{{ prev_percent or '' }}"
+                    class="btn btn-secondary ui-scale-btn" {% if prev_percent is none %}disabled{% endif %}
+                    title="Smanji">−</button>
+                <span class="ui-scale-value">{{ current_scale_percent }}%</span>
+                <button type="submit" name="ui_scale" value="{{ next_percent or '' }}"
+                    class="btn btn-secondary ui-scale-btn" {% if next_percent is none %}disabled{% endif %}
+                    title="Povećaj">+</button>
             </form>
         </div>
 

@@ -40,8 +40,9 @@
                     <select name="item_type" class="searchable-select" onchange="this.form.submit()"
                         style="margin-bottom: 0;">
                         <option value="">-- {{ _('all')|default('sve') }} --</option>
-                        <option value="proizvod" {% if item_type_filter=='proizvod' %}selected{% endif %}>{{ _('Physical product')|default('Fizički proizvod') }}</option>
-                        <option value="usluga" {% if item_type_filter=='usluga' %}selected{% endif %}>{{ _('Service')|default('Usluga') }}</option>
+                        {% for value, label in item_types %}
+                        <option value="{{ value }}" {% if item_type_filter == value %}selected{% endif %}>{{ _(label) }}</option>
+                        {% endfor %}
                     </select>
                 </div>
             </label>
@@ -99,8 +100,8 @@
                 <a href="{{ url_for('sale.view_product', product_id=p.id) }}"
                     style="text-decoration: none; color: var(--accent-primary, #3498db); font-weight: 500;">{{ p.name
                     }}</a>
-                {% if p.item_type == 'usluga' %}
-                <span style="font-size: 11px; background: #8e44ad; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Service')|default('Usluga') }}</span>
+                {% if p.item_type and p.item_type != 'proizvod' %}
+                <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
                 {% endif %}
             </td>
             <td>{{ p.category }}</td>
@@ -120,18 +121,9 @@
     </table>
 </div>
 
-<!-- Pagination Controls -->
-<div style="margin-top: 20px; display: flex; justify-content: center; gap: 10px;">
-    {% if current_page > 1 %}
-    <a href="{{ url_for('sale.list_sale', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option) }}"
-        class="btn btn-secondary">&laquo; Previous</a>
-    {% endif %}
-
-    <span style="padding: 10px; font-weight: 500;">Page {{ current_page }} of {{ total_pages }}</span>
-
-    {% if current_page < total_pages %} <a
-        href="{{ url_for('sale.list_sale', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option) }}"
-        class="btn btn-secondary">Next &raquo;</a>
-        {% endif %}
-</div>
+{# Shared pager (templates/_pager.html). #}
+{% from '_pager.html' import pager %}
+{{ pager(current_page, total_pages,
+         url_for('sale.list_sale', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option),
+         url_for('sale.list_sale', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option)) }}
 {% endblock %}

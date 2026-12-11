@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="sr" data-theme="{{ theme|default('dark') }}">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Magacini - Admin</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+
+<body>
+    {% set active = 'warehouses' %}{% include 'admin/_nav.html' %}
+
+    <div class="container" style="max-width: 900px;">
+        <h1>Magacini</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        {% for category, message in messages %}
+        <div class="alert alert-{{ 'success' if category == 'success' else 'error' }}"
+             style="padding:10px;border-radius:6px;margin-bottom:10px;background:{{ '#2ecc71' if category == 'success' else '#e74c3c' }};color:#fff;">
+            {{ message }}
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        <p style="color: var(--text-muted);">
+            Šifarnik lokacija za „U magacinu“ uređaje. Deaktiviran magacin se više ne
+            nudi pri prijemu, ali uređaji koji su u njemu zadržavaju svoju lokaciju.
+            Preimenovanje menja samo naziv: uređaji i istorija ostaju vezani za isti
+            magacin (ID), pa se novo ime prikazuje svuda — i u starim kretanjima.
+            Dodavanje i izmene su dostupni samo administratorima.
+        </p>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">Dodaj magacin</h3>
+            <form method="post" action="{{ url_for('admin.add_warehouse') }}"
+                  style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <label style="flex:1;min-width:220px;">
+                    Naziv
+                    <input type="text" name="name" required placeholder="npr. Magacin 4, Kombi 2"
+                           style="width:100%;margin-bottom:0;">
+                </label>
+                <button type="submit" class="btn btn-success" style="margin-bottom:0;">Dodaj</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <table class="larg-table">
+                <thead>
+                    <tr><th>Naziv</th><th>Uređaja trenutno</th><th>Status</th><th>Preimenuj</th><th></th></tr>
+                </thead>
+                <tbody>
+                    {% for w in warehouses %}
+                    <tr>
+                        <td><strong>{{ w['name'] }}</strong></td>
+                        <td>{{ device_counts.get(w['name'], 0) }}</td>
+                        <td>
+                            {% if w['is_active'] %}
+                            <span style="color:#2ecc71;font-weight:600;">Aktivan</span>
+                            {% else %}
+                            <span style="color:var(--text-muted);">Deaktiviran</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <form method="post"
+                                  action="{{ url_for('admin.rename_warehouse', warehouse_id=w['id']) }}"
+                                  style="margin:0;display:flex;gap:6px;align-items:center;">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                <input type="text" name="name" value="{{ w['name'] }}" required maxlength="100"
+                                       style="width:150px;margin-bottom:0;">
+                                <button type="submit" class="btn btn-secondary btn-xs">Preimenuj</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form method="post"
+                                  action="{{ url_for('admin.toggle_warehouse', warehouse_id=w['id']) }}"
+                                  style="margin:0;"
+                                  onsubmit="return confirm('{{ 'Deaktivirati' if w['is_active'] else 'Aktivirati' }} magacin {{ w['name'] }}?');">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-secondary btn-xs">
+                                    {{ 'Deaktiviraj' if w['is_active'] else 'Aktiviraj' }}
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="5" style="color:var(--text-muted);">Nema magacina.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</body>
+
+</html>

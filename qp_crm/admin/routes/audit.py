@@ -39,9 +39,8 @@ TABLE_LABELS = {
     "stock_movements": "Promet magacina",
     "reservations": "Rezervacije",
     "equipment_shortfalls": "Manjkovi opreme",
-    "purchase_orders": "Narudžbenice",
-    "po_lines": "Stavke narudžbenice",
     "brands": "Brendovi",
+    "users": "Korisnici",
     "category_pricing_defaults": "Podrazumevane cene kategorija",
     "text_presets": "Tekstualni preset-i",
     "pdf_templates": "PDF šabloni",
@@ -127,6 +126,11 @@ def audit_log_page():
     ).fetchall()
 
     users = [dict(u) for u in list_users()]
+    users_by_id = {u["id"]: u for u in users}
+    users_by_username = {u["username"]: u for u in users}
+    warehouses_by_id = {
+        r["id"]: r["name"] for r in cur.execute("SELECT id, name FROM warehouses;")
+    }
     tables = [
         r[0] for r in cur.execute(
             "SELECT DISTINCT table_name FROM audit_log ORDER BY table_name;"
@@ -134,8 +138,25 @@ def audit_log_page():
     ]
     conn.close()
 
+    def _display_name(user):
+        return user["display_name"] or user["username"]
+
     entries = []
     for r in rows:
+        # Attribution follows the CURRENT display name: a rename must not make
+        # old history look like another person did it. username is the stable
+        # fallback for rows without a user_id (imports/system).
+        actor = users_by_id.get(r["user_id"]) if r["user_id"] is not None else None
+        if actor is None and r["username"]:
+            actor = users_by_username.get(r["username"])
+        username = _display_name(actor) if actor else (r["username"] or "sistem")
+
+        label = r["record_label"]
+        if r["table_name"] == "users" and r["row_id"] in users_by_id:
+            label = _display_name(users_by_id[r["row_id"]])
+        elif r["table_name"] == "warehouses" and r["row_id"] in warehouses_by_id:
+            label = warehouses_by_id[r["row_id"]]
+
         entries.append({
             "id": r["id"],
             "table_name": r["table_name"],
@@ -143,10 +164,10 @@ def audit_log_page():
             "row_id": r["row_id"],
             "action": r["action"],
             "action_label": ACTION_LABELS.get(r["action"], r["action"]),
-            "username": r["username"] or "sistem",
+            "username": username,
             "source": r["source"],
             "source_label": SOURCE_LABELS.get(r["source"], r["source"]),
-            "record_label": r["record_label"],
+            "record_label": label,
             "ts_local": _fmt_local(r["ts"]),
         })
 
