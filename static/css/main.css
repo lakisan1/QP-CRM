@@ -1519,3 +1519,179 @@ label > .device-muted {
 .musterija-details[open] > summary {
     margin-bottom: 10px;
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Offer form phase A (2026-12-13): section checklist, customer card,
+   sticky save bar, sticky totals, inline validation, sticky add panel.
+   ───────────────────────────────────────────────────────────────────────── */
+.offer-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: -6px 0 18px;
+}
+
+.offer-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 14px 5px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-card);
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    transition: border-color .15s ease, color .15s ease;
+}
+
+.offer-step .n {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--bg-input);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.offer-step:hover {
+    border-color: var(--accent-primary);
+    color: var(--text-main);
+    text-decoration: none;
+}
+
+.offer-step.done {
+    color: var(--text-main);
+    border-color: var(--accent-success);
+}
+
+.offer-step.done .n {
+    background-color: var(--accent-success);
+    color: #fff;
+}
+
+/* The collapsible summary IS the customer card. */
+.musterija-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    cursor: pointer;
+}
+
+.ms-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 2px;
+}
+
+.ms-name {
+    font-weight: 700;
+    font-size: 16px;
+    color: var(--text-main);
+}
+
+.ms-meta,
+.ms-contact {
+    font-size: 12px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ms-edit {
+    flex-shrink: 0;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border-color);
+    color: var(--accent-primary);
+    font-size: 12px;
+}
+
+.musterija-details[open] .musterija-summary {
+    margin-bottom: 12px;
+}
+
+/* Sticky save bar */
+.offer-save-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+    padding: 10px 24px;
+    background-color: var(--bg-card);
+    border-top: 1px solid var(--border-color);
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18);
+}
+
+body:has(.offer-save-bar) {
+    padding-bottom: 84px;
+}
+
+.save-state {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.save-state.dirty {
+    color: var(--accent-warning);
+}
+
+.save-state.saved {
+    color: var(--accent-success);
+}
+
+/* Totals stay visible while the items list scrolls. */
+.offer-totals {
+    position: sticky;
+    bottom: 84px;
+    z-index: 4;
+}
+
+.field-invalid {
+    border-color: var(--accent-danger) !important;
+    box-shadow: 0 0 0 2px rgba(231, 76, 60, 0.25);
+}
+
+/* The add-item panel sticks on desktop only (it stacks below 1200px). */
+@media (min-width: 1200px) {
+    .offer-items-form {
+        position: sticky;
+        top: 12px;
+        align-self: start;
+        max-height: calc(100vh - 24px);
+        overflow-y: auto;
+        padding-right: 4px;
+    }
+}
+
+@media (max-width: 700px) {
+    .offer-save-bar {
+        padding: 8px 12px;
+    }
+
+    .offer-steps {
+        margin-bottom: 12px;
+    }
+
+    .offer-step {
+        font-size: 12px;
+    }
+
+    .offer-totals {
+        bottom: 72px;
+    }
+}

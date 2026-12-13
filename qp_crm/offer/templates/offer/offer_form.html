@@ -2,16 +2,29 @@
 {% block content %}
 <h1>{% if offer and offer.id %}Izmeni ponudu{% else %}New offer{% endif %}</h1>
 
+{% set step_musterija = selected_contact_id or (offer and offer.client_name) %}
+{% set step_info = offer and offer.offer_number %}
+{% set step_payment = offer and offer.payment_terms %}
+{% set step_delivery = offer and offer.delivery_terms %}
+{% set step_items = items is defined and items|length > 0 %}
+<nav class="offer-steps" aria-label="Koraci ponude">
+    <a href="#musterija-card" class="offer-step {{ 'done' if step_musterija }}" data-step="musterija"><span class="n">1</span>Musterija</a>
+    <a href="#section-info" class="offer-step {{ 'done' if step_info }}"><span class="n">2</span>Ponuda</a>
+    <a href="#section-payment" class="offer-step {{ 'done' if step_payment }}"><span class="n">3</span>Plaćanje</a>
+    <a href="#section-delivery" class="offer-step {{ 'done' if step_delivery }}"><span class="n">4</span>Isporuka</a>
+    <a href="#section-items" class="offer-step {{ 'done' if step_items }}"><span class="n">5</span>Artikli</a>
+</nav>
+
 {# ── Musterija-first (P5-unification): step 1 sits ABOVE the form grid, so
    picking/creating the musterija is literally the first thing on the page.
    The directory (Imenik) is the ONLY place a new musterija is created;
    the whole form stays dimmed until a party is picked, so nobody fills
    everything and loses it by navigating away to create the musterija. #}
 <div class="card" id="musterija-card">
-    <h2 style="margin-top:0;">1. Musterija <small style="color: var(--text-muted);">(prvo izaberite ili dodajte musteriju)</small></h2>
+    <h2 style="margin-top:0;">1. Musterija</h2>
     <div id="musterija-step" style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
         <p style="margin: 0; flex: 1; min-width: 260px;">
-            <label>Izaberi iz imenika <small>(firme i fizička lica — zajednička baza)</small>:<br>
+            <label>Izaberi iz imenika:<br>
                 <select name="picked_party_ref" id="contact-select" class="searchable-select long-input">
                     <option value="">-- izaberi musteriju --</option>
                     {% for contact_id, label in party_choices %}
@@ -22,10 +35,16 @@
         </p>
         <a href="{{ url_for('contacts.new_contact', return_to=request.path) }}" class="btn btn-success" id="btn-new-musterija" style="margin-bottom: 1px;">+ Dodaj novu musteriju</a>
     </div>
-    <small id="musterija-hint" style="display: block; margin-top: 8px; color: var(--text-muted);">Prvo izaberite postojeću musteriju ili je dodajte u Imenik — preostala polja se automatski popune.</small>
                 <div id="musterija-rest" style="display: none;">
                     <details class="musterija-details">
-                        <summary>Podaci musterije (izmeni)</summary>
+                        <summary class="musterija-summary">
+                            <span class="ms-main">
+                                <span class="ms-name" id="ms-name">{{ offer.client_name if offer else 'Musterija' }}</span>
+                                <span class="ms-meta" id="ms-meta">{% if offer and offer.client_pib %}PIB {{ offer.client_pib }}{% endif %}{% if offer and offer.client_mb %}{% if offer.client_pib %} · {% endif %}MB {{ offer.client_mb }}{% endif %}</span>
+                                <span class="ms-contact" id="ms-contact">{% if offer %}{{ offer.client_address or '' }}{% if offer.client_email %}{% if offer.client_address %} · {% endif %}{{ offer.client_email }}{% endif %}{% endif %}</span>
+                            </span>
+                            <span class="ms-edit">Izmeni</span>
+                        </summary>
                 <p>
                     <label>Naziv musterije:<br>
                         <input form="offer-header-form" type="text" name="client_name" required class="long-input"
@@ -52,7 +71,6 @@
                         <select form="offer-header-form" name="picked_site_ref" id="site-select" class="long-input">
                             <option value="">-- glavna adresa musterije --</option>
                         </select>
-                        <small id="site-hint" style="color: var(--text-muted);">Lokacije se pune kad izaberete musteriju; prazno = glavna adresa iz imenika.</small>
                     </label>
                 </p>
                 <p>
@@ -123,7 +141,7 @@
 
         <div class="grid-3-col" id="offer-grid">
             <!-- Col 1: Offer Info & Client Info -->
-            <div class="offer-section">
+            <div class="offer-section" id="section-info">
                 <h2>2. Informacije o ponudi</h2>
                 <p>
                     <label>Broj / ime ponude:<br>
@@ -148,7 +166,7 @@
             </div>
 
             <!-- Col 2: Payment Info -->
-            <div class="offer-section">
+            <div class="offer-section" id="section-payment">
                 <h2>3. Informacije o placanju</h2>
                 <p>
                     <label>Valuta:<br>
@@ -217,7 +235,7 @@
             </div>
 
             <!-- Col 3: Delivery Info & Notes -->
-            <div class="offer-section">
+            <div class="offer-section" id="section-delivery">
                 <h2>4. Informacije o isporuci</h2>
                 <p>
                     <label>Uslovi isporuke:<br>
@@ -280,7 +298,7 @@
 </div>
 
 {% if offer and offer.id %}
-<div class="grid-2-col-asymmetric" style="margin-top: 30px;">
+<div class="grid-2-col-asymmetric" id="section-items" style="margin-top: 30px;">
     <!-- LEFT: Add item form -->
     <div class="offer-items-form">
         <div class="card">
@@ -453,7 +471,7 @@
             </tbody>
         </table>
 
-        <div class="card" style="margin-left: auto; max-width: 400px; padding: 15px; box-shadow: none;">
+        <div class="card offer-totals" style="margin-left: auto; max-width: 400px; padding: 15px; box-shadow: none;">
             <!-- Flat nested card -->
             <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
                 <span>SUMA:</span>
@@ -507,6 +525,11 @@
 {% endif %}
 </div>
 
+<div class="offer-save-bar" id="offer-save-bar" data-saved="{{ '1' if request.args.get('saved') == '1' else '0' }}">
+    <span class="save-state" id="save-state"></span>
+    <button type="submit" form="offer-header-form" class="btn btn-success">Sačuvaj ponudu</button>
+</div>
+
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         // --- Unsaved Changes Tracking ---
@@ -514,26 +537,59 @@
         const form = document.querySelector('form[action="update_header"]') || document.querySelector('form'); // Fallback to first form if action not explicit
         // Changed selector to use ID
         const pdfButton = document.getElementById('btn-print-pdf');
+        const saveState = document.getElementById('save-state');
+        let savedTimer = null;
+
+        function updateSaveState(dirty, justSaved) {
+            if (!saveState) return;
+            if (savedTimer) { clearTimeout(savedTimer); savedTimer = null; }
+            saveState.classList.remove('dirty', 'saved');
+            if (justSaved) {
+                saveState.textContent = 'Sačuvano ✓';
+                saveState.classList.add('saved');
+                savedTimer = setTimeout(function () {
+                    saveState.textContent = '';
+                    saveState.classList.remove('saved');
+                }, 3000);
+            } else if (dirty) {
+                saveState.textContent = '● Nesačuvane izmene';
+                saveState.classList.add('dirty');
+            } else {
+                saveState.textContent = '';
+            }
+        }
 
         // Function to mark changes
         function markAsChanged(e) {
             hasUnsavedChanges = true;
+            updateSaveState(true);
         }
 
-        // 1. Monitor all inputs in the main form
-        if (form) {
-            form.querySelectorAll('input, select, textarea').forEach(el => {
-                // Exclude hidden inputs if necessary, but usually we want them too if they affect data
-                // We use 'input' for text/number fields and 'change' for selects/checkboxes/radios
-                el.addEventListener('input', markAsChanged);
-                el.addEventListener('change', markAsChanged);
-            });
+        // 1. Monitor the header controls. The customer snapshot fields live
+        // OUTSIDE the form (they carry form="offer-header-form"), so they are
+        // selected explicitly.
+        const headerControls = document.querySelectorAll(
+            '#offer-header-form input, #offer-header-form select, #offer-header-form textarea, [form="offer-header-form"]');
+        headerControls.forEach(el => {
+            el.addEventListener('input', markAsChanged);
+            el.addEventListener('change', markAsChanged);
+        });
 
+        if (form) {
             // If the form is submitted (saved), reset the flag
             form.addEventListener('submit', function () {
                 hasUnsavedChanges = false;
+                updateSaveState(false, false);
             });
         }
+
+        // Leaving the page with unsaved changes asks first.
+        window.addEventListener('beforeunload', function (e) {
+            if (hasUnsavedChanges) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
 
         // 2. Intercept PDF Button Click
         if (pdfButton) {
@@ -594,6 +650,7 @@
                             "Greška pri snimanju zaglavlja ponude.");
                     }
                     hasUnsavedChanges = false;
+                    updateSaveState(false, true);
                     return true;
                 })
             );
@@ -692,6 +749,7 @@
                 element: descTextarea,
                 status: false,
                 spellChecker: false,
+                minHeight: "80px",
                 toolbar: ["bold", "italic", "heading", "|", "quote", "unordered-list", "ordered-list", "|", "link", "preview"]
             });
         }
@@ -868,7 +926,6 @@
         if (contactSelect) {
             const musterijaRest = document.getElementById('musterija-rest');
             const mainCard = document.getElementById('offer-main-card');
-            const hint = document.getElementById('musterija-hint');
             // Gating is a NEW-offer wizard step ("pick the customer first").
             // An EXISTING offer is never gated: its name/date/notes must stay
             // editable even when the row carries no directory link yet
@@ -876,21 +933,55 @@
             // whole header, including the offer name, is pointer-events:none
             // and cannot be saved at all (user report 2026-11-04).
             const existingOffer = Boolean(mainCard && mainCard.dataset.existingOffer === '1');
+
+            function readHeaderField(name) {
+                const el = document.getElementsByName(name)[0];
+                return el ? (el.value || '').trim() : '';
+            }
+
+            // The collapsible summary is the customer CARD: name, PIB/MB and
+            // address/contact lines update live from the snapshot fields.
+            function updateMusterijaCard() {
+                const nameEl = document.getElementById('ms-name');
+                const metaEl = document.getElementById('ms-meta');
+                const contactEl = document.getElementById('ms-contact');
+                if (!nameEl) return;
+                nameEl.textContent = readHeaderField('client_name') || 'Musterija';
+                const pib = readHeaderField('client_pib');
+                const mb = readHeaderField('client_mb');
+                metaEl.textContent = [
+                    pib ? 'PIB ' + pib : '',
+                    mb ? 'MB ' + mb : ''
+                ].filter(Boolean).join(' · ');
+                const contact = [
+                    readHeaderField('client_address'),
+                    [readHeaderField('client_email'), readHeaderField('client_phone')]
+                        .filter(Boolean).join(' · ')
+                ].filter(Boolean).join(' · ');
+                contactEl.textContent = contact;
+            }
+
+            function syncMusterijaStep() {
+                const step = document.querySelector('.offer-step[data-step="musterija"]');
+                if (!step) return;
+                const picked = Boolean(contactSelect.value) || Boolean(readHeaderField('client_name'));
+                step.classList.toggle('done', picked);
+            }
+
+            ['client_name', 'client_pib', 'client_mb', 'client_address',
+             'client_email', 'client_phone'].forEach(function (name) {
+                const el = document.getElementsByName(name)[0];
+                if (el) el.addEventListener('input', updateMusterijaCard);
+            });
+
             const applyGate = () => {
                 const picked = existingOffer || Boolean(contactSelect.value);
                 if (musterijaRest) musterijaRest.style.display = picked ? '' : 'none';
                 if (mainCard) { mainCard.style.opacity = picked ? '1' : '0.35';
                                 mainCard.style.pointerEvents = picked ? 'auto' : 'none';
                                 mainCard.style.filter = picked ? 'none' : 'grayscale(0.6)'; }
-                if (hint) {
-                    if (existingOffer && !contactSelect.value) {
-                        hint.textContent = 'Ponuda je sačuvana sa slobodno unetom mušterijom. Polja možete menjati; izborom musterije iz Imenika povezujete ponudu sa imenikom.';
-                    } else {
-                        hint.textContent = picked
-                            ? 'Musterija izabrana — polja ispod su popunjena iz Imenika (možete ih izmeniti, snimak se čuva uz dokument).'
-                            : 'Prvo izaberite postojeću musteriju ili je dodajte u Imenik — preostala polja se automatski popune.';
-                    }
-                }
+                updateMusterijaCard();
+                syncMusterijaStep();
             };
             applyGate();
             contactSelect.addEventListener('change', function () {
@@ -945,12 +1036,7 @@
                         });
                         siteSelect.value = '';
                     }
-                    const siteHint = document.getElementById('site-hint');
-                    if (siteHint) {
-                        siteHint.textContent = (d.sites || []).length > 1
-                            ? 'Musterija ima više objekata — izaberite lokaciju; prazno = glavna adresa.'
-                            : 'Lokacije se pune kad izaberete musteriju; prazno = glavna adresa iz imenika.';
-                    }
+                    updateMusterijaCard();
                 });
             });
 
@@ -984,13 +1070,24 @@
             }
         }
 
-        // Customer fields live in a collapsible under step 1. Native
-        // validation cannot focus a required control inside a CLOSED
-        // <details>, so open it when one of them is invalid.
-        document.querySelectorAll('details.musterija-details [required]').forEach(function (el) {
+        // Inline validation (user request 2026-12-13): outline the first
+        // invalid field and scroll to it; fields inside the closed customer
+        // collapsible are opened so the browser can focus them.
+        let firstInvalidHandled = false;
+        document.querySelectorAll('[required]').forEach(function (el) {
             el.addEventListener('invalid', function () {
+                el.classList.add('field-invalid');
                 const details = el.closest('details');
                 if (details) details.open = true;
+                if (!firstInvalidHandled) {
+                    firstInvalidHandled = true;
+                    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                }
+            });
+            ['input', 'change'].forEach(function (evt) {
+                el.addEventListener(evt, function () {
+                    el.classList.remove('field-invalid');
+                });
             });
         });
 
@@ -1055,6 +1152,13 @@
                     window.location.href = mailtoLink;
                 }, 500);
             });
+        }
+
+        // After a normal save the route redirects with ?saved=1: flash the
+        // green tick in the sticky bar for a few seconds.
+        const saveBar = document.getElementById('offer-save-bar');
+        if (saveBar && saveBar.dataset.saved === '1') {
+            updateSaveState(false, true);
         }
 
         // --- Template confirmation ---

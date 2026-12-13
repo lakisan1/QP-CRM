@@ -13,9 +13,10 @@ def test_customer_data_is_a_collapsible_under_step_one():
 
     assert html.count('id="musterija-rest"') == 1
     assert '<details class="musterija-details">' in html
-    assert "Podaci musterije (izmeni)" in html
+    assert 'class="musterija-summary"' in html
+    assert 'id="ms-name"' in html
     # it sits ABOVE the offer info section, right under step 1
-    assert html.index("Podaci musterije (izmeni)") < html.index("2. Informacije o ponudi")
+    assert html.index('class="musterija-summary"') < html.index("2. Informacije o ponudi")
     # the old inline heading in column 1 is gone
     assert "<h2 style=\"margin-top:20px;\">Musterija</h2>" not in html
 

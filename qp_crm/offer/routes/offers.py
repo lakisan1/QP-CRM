@@ -444,7 +444,8 @@ def new_offer():
         conn.commit()
         conn.close()
 
-        return redirect(url_for("offer.edit_offer", offer_id=offer_id))
+        return redirect(url_for("offer.edit_offer", offer_id=offer_id,
+                                saved=1))
 
     # GET
     conn = get_db()
@@ -686,7 +687,8 @@ def edit_offer(offer_id):
 
             # IMPORTANT: redirect to GET so we reload fresh offer + items
             conn.close()
-            return redirect(url_for("offer.edit_offer", offer_id=offer_id))
+            return redirect(url_for("offer.edit_offer", offer_id=offer_id,
+                                    saved=1))
 
         elif action == "create_temp_product":
             # Quick-create a minimal product with TEMP brand/category
