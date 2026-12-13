@@ -178,18 +178,23 @@
                             value="{% if offer and offer.discount_percent is not none %}{{ (offer.discount_percent * 100) | round(2) }}{% endif %}">
                     </label>
                 </p>
-                <p>
-                    <label>Specijalni popust % (globalni):<br>
-                        <input type="number" step="any" name="special_discount_percent"
-                            value="{% if offer and offer.special_discount_percent is not none %}{{ (offer.special_discount_percent * 100) | round(2) }}{% endif %}">
-                    </label>
-                </p>
-                <p>
-                    <label>Treći popust % (globalni):<br>
-                        <input type="number" step="any" name="third_discount_percent"
-                            value="{% if offer and offer.third_discount_percent is not none %}{{ (offer.third_discount_percent * 100) | round(2) }}{% endif %}">
-                    </label>
-                </p>
+                <details class="extra-discounts"
+                    {% if offer and ((offer.special_discount_percent or 0) > 0 or (offer.third_discount_percent or 0) > 0) %}open{% endif %}>
+                    <summary>
+                        Dodatni popusti
+                        <span class="extra-discounts-values" id="extra-discount-values">{% if offer and offer.special_discount_percent %}Specijalni {{ ((offer.special_discount_percent or 0) * 100) | round(2) }}%{% endif %}{% if offer and offer.third_discount_percent %}{% if offer.special_discount_percent %} · {% endif %}Treći {{ ((offer.third_discount_percent or 0) * 100) | round(2) }}%{% endif %}</span>
+                    </summary>
+                    <div class="extra-discounts-grid">
+                        <label>Specijalni popust % (globalni)
+                            <input type="number" step="any" name="special_discount_percent"
+                                value="{% if offer and offer.special_discount_percent is not none %}{{ (offer.special_discount_percent * 100) | round(2) }}{% endif %}">
+                        </label>
+                        <label>Treći popust % (globalni)
+                            <input type="number" step="any" name="third_discount_percent"
+                                value="{% if offer and offer.third_discount_percent is not none %}{{ (offer.third_discount_percent * 100) | round(2) }}{% endif %}">
+                        </label>
+                    </div>
+                </details>
                 <p>
                     <label>PDV % :<br>
                         <input type="number" step="any" name="vat_percent"
@@ -1093,6 +1098,23 @@
                 }
             });
         }
+
+        // Additional (rare) discounts: keep the summary line in sync so a
+        // set value stays visible even with the panel collapsed.
+        const extraDiscountValues = document.getElementById('extra-discount-values');
+        const specialDiscountInput = document.querySelector('input[name="special_discount_percent"]');
+        const thirdDiscountInput = document.querySelector('input[name="third_discount_percent"]');
+        function syncExtraDiscountValues() {
+            if (!extraDiscountValues) return;
+            const parts = [];
+            const special = parseFloat(specialDiscountInput ? specialDiscountInput.value : '');
+            const third = parseFloat(thirdDiscountInput ? thirdDiscountInput.value : '');
+            if (special > 0) parts.push('Specijalni ' + special + '%');
+            if (third > 0) parts.push('Treći ' + third + '%');
+            extraDiscountValues.textContent = parts.length ? parts.join(' · ') : '';
+        }
+        if (specialDiscountInput) specialDiscountInput.addEventListener('input', syncExtraDiscountValues);
+        if (thirdDiscountInput) thirdDiscountInput.addEventListener('input', syncExtraDiscountValues);
 
         // --- Print and Send logic ---
         const btnPrintSend = document.getElementById('btn-print-send');

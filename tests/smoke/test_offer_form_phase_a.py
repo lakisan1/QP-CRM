@@ -74,3 +74,29 @@ def test_offer_info_is_its_own_card_like_step_one():
     # the form grid now holds only the payment/delivery columns
     assert 'class="offer-two-col" id="offer-grid"' in html
     assert 'class="grid-3-col" id="offer-grid"' not in html
+
+
+def test_rare_discounts_are_visible_but_secondary():
+    import re
+    client = login_client(app.test_client(), "admin")
+    new_html = client.get("/offer/offers/new").get_data(as_text=True)
+    assert 'class="extra-discounts"' in new_html
+    assert "Dodatni popusti" in new_html
+    assert 'name="special_discount_percent"' in new_html
+    assert 'name="third_discount_percent"' in new_html
+    # collapsed by default on a new offer
+    assert not re.search(r'class="extra-discounts"\s+open', new_html)
+
+    offer_id = _make_offer()
+    conn = get_db()
+    try:
+        conn.execute("""UPDATE offers SET special_discount_percent = 0.05,
+                        third_discount_percent = 0.02 WHERE id = ?""", (offer_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    html = client.get(f"/offer/offers/{offer_id}/edit").get_data(as_text=True)
+    # open (and summarised) when a rare discount is actually applied
+    assert re.search(r'class="extra-discounts"\s+open', html)
+    assert "Specijalni 5.0%" in html or "Specijalni 5%" in html
+    assert "Treći 2.0%" in html or "Treći 2%" in html

@@ -1897,3 +1897,41 @@ body:has(.offer-save-bar) {
         grid-template-columns: 1fr;
     }
 }
+
+/* Rare global discounts live in an indented sub-panel (user request
+   2026-12-13): visible, but clearly secondary to the main discount/VAT. */
+.extra-discounts {
+    margin: 0 0 16px 14px;
+    padding-left: 12px;
+    border-left: 2px solid var(--border-color);
+}
+
+.extra-discounts > summary {
+    cursor: pointer;
+    color: var(--accent-primary);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 2px 0;
+}
+
+.extra-discounts-values {
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.extra-discounts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 10px;
+}
+
+.extra-discounts-grid input {
+    margin-bottom: 0;
+}
+
+@media (max-width: 700px) {
+    .extra-discounts-grid {
+        grid-template-columns: 1fr;
+    }
+}
