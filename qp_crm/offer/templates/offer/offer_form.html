@@ -1230,11 +1230,11 @@
         const itemsTableCard = document.querySelector('.offer-items-table-section');
         const addBar = document.getElementById('offer-add-bar');
         function syncFloatingTotals() {
-            const card = document.querySelector('.offer-totals');
-            if (!card || !itemsTableCard) return;
+            const wrap = document.getElementById('offer-totals-wrap');
+            if (!wrap || !itemsTableCard) return;
             const limit = addBar ? addBar.getBoundingClientRect().bottom : 0;
             const show = itemsTableCard.getBoundingClientRect().top < limit;
-            card.classList.toggle('is-floating', show);
+            wrap.classList.toggle('is-floating', show);
         }
         window.addEventListener('scroll', syncFloatingTotals, { passive: true });
         window.addEventListener('resize', syncFloatingTotals);

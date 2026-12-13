@@ -1603,27 +1603,33 @@ body:has(.offer-save-bar) {
     color: var(--accent-success);
 }
 
-/* Totals float only once the items table has scrolled under the sticky
-   Artikli bar (user request 2026-12-13), so the card never sits beneath it. */
-.offer-totals.is-floating {
-    position: fixed;
-    right: 24px;
+/* Totals appear only once the items table has scrolled under the sticky
+   Artikli bar. The WRAPPER is sticky (not the card, and never fixed): it
+   always keeps its space in the flow, so the page height never changes and
+   the browser cannot clamp the scroll position ("jumps back up"). Visibility
+   is toggled; the card inside is replaced by auto-save refresh. */
+#offer-totals-wrap {
+    position: sticky;
     bottom: 92px;
-    width: 340px;
-    max-width: calc(100vw - 48px);
-    max-height: calc(100vh - 250px);
-    overflow-y: auto;
-    margin: 0;
     z-index: 45;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    display: flex;
+    justify-content: flex-end;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
 }
 
-@media (max-width: 700px) {
-    .offer-totals.is-floating {
-        right: 12px;
-        bottom: 84px;
-        width: 280px;
-    }
+#offer-totals-wrap.is-floating {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+#offer-totals-wrap.is-floating .offer-totals {
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    max-height: calc(100vh - 250px);
+    overflow-y: auto;
 }
 
 .field-invalid {
