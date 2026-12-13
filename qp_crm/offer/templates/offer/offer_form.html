@@ -588,8 +588,9 @@
         if (cenovnikBtn) {
             cenovnikBtn.addEventListener('click', async function (e) {
                 e.preventDefault();
-                // Open the tab inside the click gesture (popup-blocker safe),
-                // then point it at the PDF once pending changes are saved.
+                // The tab is opened inside the click gesture (popup-blocker
+                // safe), but the PDF is fetched HERE so the spinner stays up
+                // for the whole generation time; the tab then shows the blob.
                 const printWindow = window.open('about:blank', '_blank');
                 if (!(await saveBeforePrintIfNeeded())) {
                     if (printWindow) printWindow.close();
@@ -597,8 +598,19 @@
                 }
                 showPdfLoading();
                 try {
-                    if (printWindow) printWindow.location.href = this.href;
-                    else window.open(this.href, '_blank');
+                    const response = await fetch(this.href);
+                    if (!response.ok) throw new Error("HTTP " + response.status);
+                    const blob = await response.blob();
+                    const url = URL.createObjectURL(blob);
+                    if (printWindow && !printWindow.closed) {
+                        printWindow.location.href = url;
+                    } else {
+                        window.open(url, '_blank');
+                    }
+                    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+                } catch (err) {
+                    console.error(err);
+                    alert("Greška pri pripremi cenovnika.");
                 } finally {
                     hidePdfLoading();
                 }
