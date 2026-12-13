@@ -1841,7 +1841,9 @@ body:has(.offer-save-bar) {
 
 .offer-add-extra-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    /* Name override and description stack vertically (user request
+       2026-12-14), one under the other, not side by side. */
+    grid-template-columns: 1fr;
     gap: 12px;
     margin-top: 10px;
 }
