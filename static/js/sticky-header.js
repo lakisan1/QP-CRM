@@ -8,7 +8,9 @@
     function sync() {
         var nav = document.querySelector('nav');
         var height = nav ? nav.getBoundingClientRect().height : 0;
-        document.documentElement.style.setProperty('--app-header-offset', height + 'px');
+        // The header sticks 8px from the top, so elements below it must
+        // start after the gap + the header height.
+        document.documentElement.style.setProperty('--app-header-offset', (height + 8) + 'px');
     }
 
     if (document.readyState === 'loading') {

@@ -94,7 +94,8 @@ nav,
 
 nav {
     position: sticky;
-    top: 0;
+    /* A few pixels of breathing room from the very top (user request). */
+    top: 8px;
     z-index: 60;
     background-color: var(--nav-bg);
     padding: 12px 24px;
@@ -751,7 +752,7 @@ td img {
 
 .device-table th {
     position: sticky;
-    top: var(--app-header-offset, 0px);
+    top: var(--app-header-offset, 8px);
     background-color: var(--table-header-bg);
     color: var(--text-muted);
     text-align: left;
