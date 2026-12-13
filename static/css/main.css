@@ -2006,8 +2006,9 @@ body:has(.offer-save-bar) {
 /* Up/down move buttons next to the drag handle (user request 2026-12-14). */
 .move-controls {
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: 1px;
 }
 
 .move-btn {
@@ -2015,9 +2016,10 @@ body:has(.offer-save-bar) {
     border: none;
     box-shadow: none;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 14px;
     line-height: 1;
-    padding: 4px 5px;
+    padding: 3px 7px;
+    min-height: 0;
     border-radius: 4px;
     cursor: pointer;
 }
@@ -2035,5 +2037,6 @@ body:has(.offer-save-bar) {
 .drag-handle {
     color: var(--text-muted);
     cursor: grab;
-    padding: 0 2px;
+    padding: 0;
+    line-height: 1;
 }
