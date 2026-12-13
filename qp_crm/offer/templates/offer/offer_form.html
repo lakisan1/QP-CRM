@@ -497,7 +497,7 @@
         </div>
     </div>
     {% endif %}
-    <button type="submit" form="offer-header-form" class="btn btn-success">Sačuvaj ponudu</button>
+    <button type="submit" form="offer-header-form" class="btn btn-success" id="btn-save-offer">Sačuvaj ponudu</button>
 </div>
 
 <script>
@@ -967,12 +967,28 @@
                 if (el) el.addEventListener('input', updateMusterijaCard);
             });
 
+            const infoCard = document.getElementById('section-info');
+            const itemsSection = document.getElementById('section-items');
+            const saveOfferBtn = document.getElementById('btn-save-offer');
+
+            function setLocked(el, locked) {
+                if (!el) return;
+                el.style.opacity = locked ? '0.35' : '1';
+                el.style.pointerEvents = locked ? 'none' : 'auto';
+                el.style.filter = locked ? 'grayscale(0.6)' : 'none';
+            }
+
+            // Progressive unlock (user request 2026-12-13):
+            //   no customer        -> only step 1 (save disabled)
+            //   customer picked    -> step 2 (offer number/date) unlocks too
+            //   offer already saved -> everything unlocks
             const applyGate = () => {
                 const picked = existingOffer || Boolean(contactSelect.value);
                 if (musterijaRest) musterijaRest.style.display = picked ? '' : 'none';
-                if (mainCard) { mainCard.style.opacity = picked ? '1' : '0.35';
-                                mainCard.style.pointerEvents = picked ? 'auto' : 'none';
-                                mainCard.style.filter = picked ? 'none' : 'grayscale(0.6)'; }
+                setLocked(infoCard, !picked);
+                setLocked(mainCard, !existingOffer);
+                setLocked(itemsSection, !existingOffer);
+                if (saveOfferBtn) saveOfferBtn.disabled = !picked;
                 updateMusterijaCard();
             };
             applyGate();

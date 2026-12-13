@@ -100,3 +100,17 @@ def test_rare_discounts_are_visible_but_secondary():
     assert re.search(r'class="extra-discounts"\s+open', html)
     assert "Specijalni 5.0%" in html or "Specijalni 5%" in html
     assert "Treći 2.0%" in html or "Treći 2%" in html
+
+
+def test_progressive_unlock_hooks_are_present():
+    client = login_client(app.test_client(), "admin")
+    new_html = client.get("/offer/offers/new").get_data(as_text=True)
+    # new offer: the gate can lock step 2 and disable the save button
+    assert 'data-existing-offer="0"' in new_html
+    assert 'id="btn-save-offer"' in new_html
+    assert 'id="section-info"' in new_html
+
+    offer_id = _make_offer()
+    edit_html = client.get(f"/offer/offers/{offer_id}/edit").get_data(as_text=True)
+    # existing offer: everything is unlocked from the start
+    assert 'data-existing-offer="1"' in edit_html
