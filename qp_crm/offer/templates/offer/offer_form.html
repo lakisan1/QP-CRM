@@ -464,6 +464,7 @@
         let hasUnsavedChanges = false;
         let saveInFlight = false;
         let saveQueued = false;
+        let savePromise = null;
         const form = document.querySelector('form[action="update_header"]') || document.querySelector('form'); // Fallback to first form if action not explicit
         const mainCardEl = document.getElementById('offer-main-card');
         const isExistingOffer = Boolean(mainCardEl && mainCardEl.dataset.existingOffer === '1');
@@ -632,19 +633,22 @@
         }
 
         async function runAutoSave() {
-            if (saveInFlight) { saveQueued = true; return; }
-            if (!isExistingOffer || !hasUnsavedChanges) return;
+            if (saveInFlight) { saveQueued = true; return savePromise; }
+            if (!isExistingOffer || !hasUnsavedChanges) return null;
             saveInFlight = true;
             showSavingState();
-            try {
-                await saveHeaderQuietly();
-                await refreshTotals();
-            } catch (err) {
-                showSaveError(err.message || "Greška pri snimanju ponude.");
-            } finally {
-                saveInFlight = false;
-                if (saveQueued) { saveQueued = false; runAutoSave(); }
-            }
+            savePromise = (async function () {
+                try {
+                    await saveHeaderQuietly();
+                    await refreshTotals();
+                } catch (err) {
+                    showSaveError(err.message || "Greška pri snimanju ponude.");
+                } finally {
+                    saveInFlight = false;
+                    if (saveQueued) { saveQueued = false; runAutoSave(); }
+                }
+            })();
+            return savePromise;
         }
 
         function scheduleAutoSave() {
@@ -657,6 +661,12 @@
         // header first and only then prints; Cancel ABORTS the print
         // entirely (nothing is printed, nothing is ignored).
         async function saveBeforePrintIfNeeded() {
+            // Clicking a print button blurs the focused field, which starts
+            // an auto-save; wait for it so printing never prompts for a save
+            // that is already running.
+            while (saveInFlight && savePromise) {
+                try { await savePromise; } catch (err) { /* handled in run */ }
+            }
             if (!hasUnsavedChanges) return true;
             const save = confirm("Imate nesačuvane izmene. Sačuvati ih pre štampe?");
             if (!save) return false;
