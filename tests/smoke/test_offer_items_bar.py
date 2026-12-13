@@ -43,6 +43,9 @@ def test_items_bar_is_above_a_full_width_table():
     # brand/category live inside the Filters popover
     assert 'class="filter-popover"' in html
     assert 'name="brand"' in html and 'name="category"' in html
+    # the Filters control sits above the product picker, not in the corner
+    assert 'class="offer-add-filter-row"' in html
+    assert html.index("offer-add-filter-row") < html.index('id="product_select"')
     # order: add bar -> table card -> totals
     assert html.index("offer-add-bar") < html.index("offer-items-table-section")
     assert html.index("offer-items-table-section") < html.index("offer-totals")

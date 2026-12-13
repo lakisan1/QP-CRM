@@ -1793,10 +1793,21 @@ body:has(.offer-save-bar) {
     display: grid;
     /* Product picker on its own full-width row (user request 2026-12-14);
        quantity, price and the add button sit below it. */
-    grid-template-columns: 90px 130px auto;
+    grid-template-columns: 90px 130px max-content;
     gap: 10px;
     align-items: end;
     justify-content: start;
+}
+
+.offer-add-main > button {
+    width: auto;
+    justify-self: start;
+}
+
+.offer-add-filter-row {
+    display: flex;
+    justify-content: flex-start;
+    margin-bottom: 10px;
 }
 
 .offer-add-search {
@@ -1850,7 +1861,7 @@ body:has(.offer-save-bar) {
 
 @media (max-width: 1200px) {
     .offer-add-main {
-        grid-template-columns: 90px 130px auto;
+        grid-template-columns: 90px 130px max-content;
     }
 }
 
