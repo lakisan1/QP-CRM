@@ -39,6 +39,9 @@ def test_new_offer_page_has_checklist_card_and_save_bar():
     assert 'class="offer-save-bar"' in html
     assert "Sačuvaj ponudu" in html
     assert 'form="offer-header-form"' in html
+    # the old in-form action row is gone: one save button only
+    assert "Sacuvaj podatke" not in html
+    assert html.count("Sačuvaj ponudu") == 1
     # no explanatory hint paragraphs any more
     assert "musterija-hint" not in html
     assert "site-hint" not in html
@@ -52,3 +55,11 @@ def test_edit_page_card_steps_and_saved_tick():
     assert 'data-saved="1"' in html            # saved tick armed
     # all five steps are complete for this fully-filled offer
     assert html.count('class="offer-step done"') == 5
+    # all actions live in the footer: Print Cenovnik, Print PDF (+ caret)
+    # and the "Print and send" sub-option inside the PDF menu
+    assert 'id="btn-print-no-totals"' in html
+    assert 'id="btn-print-more"' in html
+    pdf_idx = html.index('id="btn-print-pdf"')
+    menu_idx = html.index('id="print-menu-items"')
+    send_idx = html.index('id="btn-print-send"')
+    assert pdf_idx < menu_idx < send_idx

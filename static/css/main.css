@@ -1695,3 +1695,64 @@ body:has(.offer-save-bar) {
         bottom: 72px;
     }
 }
+
+/* Footer action bar: Print PDF split button with the rare "Print and send"
+   as a sub-option (user request 2026-12-13). */
+.print-split {
+    position: relative;
+    display: inline-flex;
+}
+
+.print-split .print-main {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.print-split .print-caret {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    padding-left: 10px;
+    padding-right: 10px;
+    border-left: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.print-menu-items {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    min-width: 190px;
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    z-index: 60;
+}
+
+.print-menu-items[hidden] {
+    display: none;
+}
+
+.print-menu-items button {
+    text-align: left;
+    padding: 9px 12px;
+    border-radius: 6px;
+    background: none;
+    border: none;
+    color: var(--text-main);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.print-menu-items button:hover {
+    background-color: var(--bg-input);
+}
+
+@media (max-width: 700px) {
+    .offer-save-bar {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+}

@@ -279,21 +279,6 @@
             </div>
         </div>
 
-        <div class="form-actions"
-            style="margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 20px; display: flex; gap: 15px;">
-            <button type="submit" class="btn btn-success">Sacuvaj podatke</button>
-            {% if offer and offer.id %}
-            <a href="{{ url_for('offer.offer_pdf', offer_id=offer.id) }}" id="btn-print-pdf" class="btn btn-primary"
-                target="_blank">Print
-                PDF</a>
-            <a href="{{ url_for('offer.offer_pdf_cenovnik', offer_id=offer.id) }}"
-                id="btn-print-no-totals" class="btn btn-warning" target="_blank">Print Cenovnik</a>
-            <button type="button" id="btn-print-send" class="btn btn-secondary" style="margin-left: 10px;"
-                data-email-subject="{{ email_offer_subject or '' }}"
-                data-email-body="{{ email_offer_body or '' }}">Print and
-                send</button>
-            {% endif %}
-        </div>
     </form>
 </div>
 
@@ -527,6 +512,21 @@
 
 <div class="offer-save-bar" id="offer-save-bar" data-saved="{{ '1' if request.args.get('saved') == '1' else '0' }}">
     <span class="save-state" id="save-state"></span>
+    {% if offer and offer.id %}
+    <a href="{{ url_for('offer.offer_pdf_cenovnik', offer_id=offer.id) }}"
+        id="btn-print-no-totals" class="btn btn-warning" target="_blank">Print Cenovnik</a>
+    <div class="print-split">
+        <a href="{{ url_for('offer.offer_pdf', offer_id=offer.id) }}" id="btn-print-pdf"
+            class="btn btn-primary print-main" target="_blank">Print PDF</a>
+        <button type="button" class="btn btn-primary print-caret" id="btn-print-more"
+            aria-label="Više opcija štampe">▾</button>
+        <div class="print-menu-items" id="print-menu-items" hidden>
+            <button type="button" id="btn-print-send"
+                data-email-subject="{{ email_offer_subject or '' }}"
+                data-email-body="{{ email_offer_body or '' }}">Print and send</button>
+        </div>
+    </div>
+    {% endif %}
     <button type="submit" form="offer-header-form" class="btn btn-success">Sačuvaj ponudu</button>
 </div>
 
@@ -1091,11 +1091,28 @@
             });
         });
 
+        // Print split button: the caret opens the sub-option menu above the
+        // footer bar; outside clicks close it.
+        const printMore = document.getElementById('btn-print-more');
+        const printMenu = document.getElementById('print-menu-items');
+        if (printMore && printMenu) {
+            printMore.addEventListener('click', function (e) {
+                e.stopPropagation();
+                printMenu.hidden = !printMenu.hidden;
+            });
+            document.addEventListener('click', function (e) {
+                if (!printMenu.hidden && !e.target.closest('.print-split')) {
+                    printMenu.hidden = true;
+                }
+            });
+        }
+
         // --- Print and Send logic ---
         const btnPrintSend = document.getElementById('btn-print-send');
         if (btnPrintSend) {
             btnPrintSend.addEventListener('click', async function () {
                 if (!(await saveBeforePrintIfNeeded())) return;
+                if (printMenu) printMenu.hidden = true;
 
                 // 1. Get client email
                 const emailInput = document.querySelector('input[name="client_email"]');
