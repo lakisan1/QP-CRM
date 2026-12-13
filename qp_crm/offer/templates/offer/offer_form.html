@@ -1233,7 +1233,9 @@
             const wrap = document.getElementById('offer-totals-wrap');
             if (!wrap || !itemsTableCard) return;
             const limit = addBar ? addBar.getBoundingClientRect().bottom : 0;
-            const show = itemsTableCard.getBoundingClientRect().top < limit;
+            // Appear a bit earlier (user request 2026-12-13): once the table
+            // is ~280px away from sliding under the Artikli bar.
+            const show = itemsTableCard.getBoundingClientRect().top < (limit + 280);
             wrap.classList.toggle('is-floating', show);
         }
         window.addEventListener('scroll', syncFloatingTotals, { passive: true });
