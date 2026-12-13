@@ -128,3 +128,11 @@ def test_totals_card_endpoint_for_live_refresh():
     assert "data-total-gross" in body
     page = client.get(f"/offer/offers/{offer_id}/edit").get_data(as_text=True)
     assert f'data-totals-url="/offer/offers/{offer_id}/totals-card"' in page
+
+
+def test_pdf_loading_overlay_is_present():
+    client = login_client(app.test_client(), "admin")
+    offer_id = _make_offer()
+    html = client.get(f"/offer/offers/{offer_id}/edit").get_data(as_text=True)
+    assert 'id="pdf-loading"' in html
+    assert "Priprema PDF-a" in html

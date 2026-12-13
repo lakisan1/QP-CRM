@@ -1960,3 +1960,45 @@ body:has(.offer-save-bar) {
     justify-content: flex-end;
     margin-top: 16px;
 }
+
+/* PDF preparation overlay (user request 2026-12-14): generating the PDF can
+   take a few seconds; show a spinner instead of a frozen screen. */
+.pdf-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.pdf-loading[hidden] {
+    display: none;
+}
+
+.pdf-loading-box {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background-color: var(--bg-card);
+    color: var(--text-main);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    padding: 18px 24px;
+    font-weight: 600;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.pdf-spinner {
+    width: 22px;
+    height: 22px;
+    border: 3px solid var(--border-color);
+    border-top-color: var(--accent-primary);
+    border-radius: 50%;
+    animation: pdf-spin 0.8s linear infinite;
+}
+
+@keyframes pdf-spin {
+    to { transform: rotate(360deg); }
+}

@@ -458,6 +458,13 @@
 </div>
 {% endif %}
 
+<div id="pdf-loading" class="pdf-loading" hidden role="status" aria-live="polite">
+    <div class="pdf-loading-box">
+        <span class="pdf-spinner"></span>
+        <span>Priprema PDF-a…</span>
+    </div>
+</div>
+
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         // --- Unsaved Changes Tracking ---
@@ -550,6 +557,10 @@
             }
         });
 
+        const pdfLoading = document.getElementById('pdf-loading');
+        function showPdfLoading() { if (pdfLoading) pdfLoading.hidden = false; }
+        function hidePdfLoading() { if (pdfLoading) pdfLoading.hidden = true; }
+
         // 2. Print PDF: save if needed, then DOWNLOAD the file. Where
         // possible the browser's Save-As picker asks for the location
         // (pdf_utils.js uses the File System Access API, available only in
@@ -560,7 +571,15 @@
                 if (!(await saveBeforePrintIfNeeded())) return;
                 const offerNumberInput = document.querySelector('input[name="offer_number"]');
                 const offerNumber = offerNumberInput ? offerNumberInput.value : "Preview";
-                downloadPdfWithPrompt(this.href, `${offerNumber}.pdf`);
+                showPdfLoading();
+                try {
+                    await downloadPdfWithPrompt(this.href, `${offerNumber}.pdf`);
+                } catch (err) {
+                    console.error(err);
+                    alert("Greška pri pripremi PDF-a.");
+                } finally {
+                    hidePdfLoading();
+                }
             });
         }
 
@@ -569,8 +588,20 @@
         if (cenovnikBtn) {
             cenovnikBtn.addEventListener('click', async function (e) {
                 e.preventDefault();
-                if (!(await saveBeforePrintIfNeeded())) return;
-                window.open(this.href, '_blank');
+                // Open the tab inside the click gesture (popup-blocker safe),
+                // then point it at the PDF once pending changes are saved.
+                const printWindow = window.open('about:blank', '_blank');
+                if (!(await saveBeforePrintIfNeeded())) {
+                    if (printWindow) printWindow.close();
+                    return;
+                }
+                showPdfLoading();
+                try {
+                    if (printWindow) printWindow.location.href = this.href;
+                    else window.open(this.href, '_blank');
+                } finally {
+                    hidePdfLoading();
+                }
             });
         }
 
@@ -1221,7 +1252,12 @@
                 // The pdfButton has the href to the pdf generation route
                 const pdfBtn = document.getElementById('btn-print-pdf');
                 if (pdfBtn) {
-                    await downloadPdfWithPrompt(pdfBtn.href, filename);
+                    showPdfLoading();
+                    try {
+                        await downloadPdfWithPrompt(pdfBtn.href, filename);
+                    } finally {
+                        hidePdfLoading();
+                    }
                 }
 
                 // 7. Navigate to mailto (opens default email client)
