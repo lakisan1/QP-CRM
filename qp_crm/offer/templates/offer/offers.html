@@ -3,34 +3,37 @@
 
 {% block content %}
 <style>
+    /* Segmented switch styled with the app's theme variables (the old
+       --card-bg did not exist, so it rendered transparent, and the white
+       hover was wrong in the light theme). Pills match the rest of the UI. */
     .tabs-container {
         display: flex;
-        background: var(--card-bg);
-        border-radius: 8px;
-        padding: 5px;
+        gap: 4px;
+        background-color: var(--bg-input);
+        border-radius: 999px;
+        padding: 4px;
         border: 1px solid var(--border-color);
     }
 
     .tab-item {
-        padding: 8px 16px;
+        padding: 7px 16px;
         text-decoration: none;
-        border-radius: 6px;
+        border-radius: 999px;
         font-weight: 500;
-        transition: all 0.2s;
+        font-size: 14px;
+        color: var(--text-muted);
+        transition: background-color .15s ease, color .15s ease;
     }
 
     .tab-item.active {
-        color: white;
-        background: var(--accent-primary);
-    }
-
-    .tab-item:not(.active) {
-        color: var(--text-muted);
+        color: #fff;
+        background-color: var(--accent-primary);
     }
 
     .tab-item:not(.active):hover {
-        background: rgba(255, 255, 255, 0.05);
+        background-color: var(--table-hover);
         color: var(--text-main);
+        text-decoration: none;
     }
 </style>
 <h1>Pregled ponuda</h1>
