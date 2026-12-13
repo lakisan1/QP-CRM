@@ -8,7 +8,7 @@ from datetime import date
 from flask import redirect, render_template, request, session, url_for
 
 from qp_crm.shared.config import IMAGE_DIR
-from qp_crm.shared.schema import ITEM_TYPE_VALUES, TRACKING_REGIMES
+from qp_crm.shared.schema import ITEM_TYPE_VALUES, TRACKING_BY_ITEM_TYPE
 from qp_crm.shared.utils import _, get_current_language
 
 from ..app import (
@@ -42,14 +42,15 @@ def _optional_text(form_value):
     """Form value -> stripped text, or None when empty."""
     return (form_value or "").strip() or None
 
-def _tracking_regime(form_value):
-    """Whitelist the regime against TRACKING_REGIMES.
+def _tracking_for_item_type(item_type):
+    """The stock tracking implied by what the catalog row IS.
 
-    Empty or garbage input falls back to 'untracked' (the default for the
-    whole existing catalog) -- it is never an error and never a 500.
+    The form no longer has a regime selector (user request 2026-12-11):
+    proizvod -> serialized, deo/dodatna_oprema -> qty, usluga/softver ->
+    untracked. Editing the item type is also how a wrongly classified row is
+    fixed.
     """
-    regime = (form_value or "").strip()
-    return regime if regime in TRACKING_REGIMES else "untracked"
+    return TRACKING_BY_ITEM_TYPE.get(item_type, "untracked")
 
 # ---------- PRODUCTS ----------
 
@@ -115,18 +116,6 @@ def list_products():
     if not item_type_selected:
         item_type_selected = list(ITEM_TYPE_VALUES)
 
-    tracking_filter = request.args.get("tracking_regime")
-    if tracking_filter is None:
-        tracking_filter = session.get("products_filter_tracking", "")
-    else:
-        session["products_filter_tracking"] = tracking_filter
-
-    sort_option = request.args.get("sort")
-    if sort_option is None:
-        sort_option = session.get("products_sort_option", "name_asc") # Default sort
-    else:
-        session["products_sort_option"] = sort_option
-
     page = request.args.get("page", 1, type=int)
 
     conn = get_db()
@@ -169,10 +158,6 @@ def list_products():
         where_clauses.append(
             "p.item_type IN (" + ",".join("?" * len(item_type_selected)) + ")")
         params.extend(item_type_selected)
-    if tracking_filter in TRACKING_REGIMES:
-        where_clauses.append("p.tracking_regime = ?")
-        params.append(tracking_filter)
-
     if where_clauses:
         where_stmt = " WHERE " + " AND ".join(where_clauses)
         count_query += where_stmt
@@ -185,18 +170,9 @@ def list_products():
     import math
     total_pages = math.ceil(total_count / items_per_page) if total_count > 0 else 1
 
-    # Sorting Logic
-    if sort_option == "name_asc":
-        query += " ORDER BY p.name ASC"
-    elif sort_option == "name_desc":
-        query += " ORDER BY p.name DESC"
-    elif sort_option == "price_asc":
-        query += " ORDER BY COALESCE(pr.final_price, 0) ASC"
-    elif sort_option == "price_desc":
-        query += " ORDER BY COALESCE(pr.final_price, 0) DESC"
-    else:
-        # Fallback
-        query += " ORDER BY p.name ASC"
+    # One canonical order (the sort dropdown was removed on user request
+    # 2026-12-11 -- it was never used).
+    query += " ORDER BY p.name ASC"
 
     query += f" LIMIT {items_per_page} OFFSET {offset};"
 
@@ -233,8 +209,6 @@ def list_products():
         category_options=category_options,
         search_term=search_term,
         item_type_selected=item_type_selected,
-        tracking_filter=tracking_filter,
-        sort_option=sort_option,
         current_page=page,
         total_pages=total_pages,
         total_count=total_count
@@ -524,7 +498,7 @@ def add_product():
         manufacturer_url = (request.form.get("manufacturer_url") or "").strip() or None
         product_code = (request.form.get("product_code") or "").strip() or None
         item_type = request.form.get("item_type") or ""
-        tracking_regime = _tracking_regime(request.form.get("tracking_regime"))
+        tracking_regime = _tracking_for_item_type(item_type)
         min_stock = _optional_float(request.form.get("min_stock"))
         unit_base = _optional_text(request.form.get("unit_base"))
         pack_size = _optional_float(request.form.get("pack_size"))
@@ -553,6 +527,40 @@ def add_product():
                     "unit_base": unit_base, "pack_size": pack_size,
                 },
                 error="Vrsta stavke je obavezna: fizički proizvod ili usluga."
+            )
+
+        if not category:
+            conn.close()
+            return render_template(
+                "pricing/product_form.html",
+                categories=categories,
+                brand_options=brand_options,
+                product={
+                    "name": name, "description": description, "category": category,
+                    "brand": brand, "website_url": website_url,
+                    "manufacturer_url": manufacturer_url, "product_code": product_code,
+                    "item_type": item_type, "id": None,
+                    "tracking_regime": tracking_regime, "min_stock": min_stock,
+                    "unit_base": unit_base, "pack_size": pack_size,
+                },
+                error="Kategorija je obavezna."
+            )
+
+        if not brand:
+            conn.close()
+            return render_template(
+                "pricing/product_form.html",
+                categories=categories,
+                brand_options=brand_options,
+                product={
+                    "name": name, "description": description, "category": category,
+                    "brand": brand, "website_url": website_url,
+                    "manufacturer_url": manufacturer_url, "product_code": product_code,
+                    "item_type": item_type, "id": None,
+                    "tracking_regime": tracking_regime, "min_stock": min_stock,
+                    "unit_base": unit_base, "pack_size": pack_size,
+                },
+                error="Brend je obavezan."
             )
 
         # 1) check duplicate name
@@ -699,7 +707,7 @@ def edit_product(product_id):
         manufacturer_url = (request.form.get("manufacturer_url") or "").strip() or None
         product_code = (request.form.get("product_code") or "").strip() or None
         item_type = request.form.get("item_type") or ""
-        tracking_regime = _tracking_regime(request.form.get("tracking_regime"))
+        tracking_regime = _tracking_for_item_type(item_type)
         min_stock = _optional_float(request.form.get("min_stock"))
         unit_base = _optional_text(request.form.get("unit_base"))
         pack_size = _optional_float(request.form.get("pack_size"))
@@ -728,6 +736,42 @@ def edit_product(product_id):
                 brand_options=brand_options,
                 product=product_dict,
                 error="Vrsta stavke je obavezna: fizički proizvod ili usluga."
+            )
+
+        if not category:
+            product_dict = dict(product)
+            product_dict.update({
+                "name": name, "description": description, "category": category,
+                "brand": brand, "website_url": website_url,
+                "manufacturer_url": manufacturer_url, "product_code": product_code,
+                "item_type": item_type,
+                "tracking_regime": tracking_regime, "min_stock": min_stock,
+                "unit_base": unit_base, "pack_size": pack_size,
+            })
+            return render_template(
+                "pricing/product_form.html",
+                categories=categories,
+                brand_options=brand_options,
+                product=product_dict,
+                error="Kategorija je obavezna."
+            )
+
+        if not brand:
+            product_dict = dict(product)
+            product_dict.update({
+                "name": name, "description": description, "category": category,
+                "brand": brand, "website_url": website_url,
+                "manufacturer_url": manufacturer_url, "product_code": product_code,
+                "item_type": item_type,
+                "tracking_regime": tracking_regime, "min_stock": min_stock,
+                "unit_base": unit_base, "pack_size": pack_size,
+            })
+            return render_template(
+                "pricing/product_form.html",
+                categories=categories,
+                brand_options=brand_options,
+                product=product_dict,
+                error="Brend je obavezan."
             )
 
         # check duplicate name (but ignore this product's own id)

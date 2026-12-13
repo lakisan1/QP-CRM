@@ -16,7 +16,7 @@ from qp_crm.shared.db import get_db
 from qp_crm.shared.auth import log_api_call, resolve_api_identity
 from qp_crm.shared.config import IMAGE_DIR
 from qp_crm.shared.web import save_product_image, download_image_from_url
-from qp_crm.shared.schema import ITEM_TYPE_VALUES
+from qp_crm.shared.schema import ITEM_TYPE_VALUES, TRACKING_BY_ITEM_TYPE
 
 from PIL import Image
 import requests as http_requests
@@ -352,12 +352,17 @@ def create_product():
         conn.close()
         return jsonify({"success": False, "error": str(e)}), 400
 
+    # Tracking follows the item type (2026-12-11): proizvod = serialized,
+    # deo/dodatna_oprema = qty, usluga/softver = untracked.
+    tracking_regime = TRACKING_BY_ITEM_TYPE.get(item_type, "untracked")
     cur.execute("""
         INSERT INTO products (name, description, category, brand, photo_path,
-                              website_url, manufacturer_url, product_code, item_type)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                              website_url, manufacturer_url, product_code, item_type,
+                              tracking_regime)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     """, (name, description, category, brand, photo_path,
-          website_url, manufacturer_url, product_code, item_type))
+          website_url, manufacturer_url, product_code, item_type,
+          tracking_regime))
     new_id = cur.lastrowid
     conn.commit()
     conn.close()
@@ -494,13 +499,16 @@ def update_product(product_id):
         conn.close()
         return jsonify({"success": False, "error": str(e)}), 400
 
+    final_tracking_regime = TRACKING_BY_ITEM_TYPE.get(final_item_type, "untracked")
     cur.execute("""
         UPDATE products
         SET name = ?, description = ?, category = ?, brand = ?, photo_path = ?,
-            website_url = ?, manufacturer_url = ?, product_code = ?, item_type = ?
+            website_url = ?, manufacturer_url = ?, product_code = ?, item_type = ?,
+            tracking_regime = ?
         WHERE id = ?;
     """, (final_name, final_description, final_category, final_brand, photo_path,
-          final_website_url, final_manufacturer_url, final_product_code, final_item_type, product_id))
+          final_website_url, final_manufacturer_url, final_product_code,
+          final_item_type, final_tracking_regime, product_id))
     conn.commit()
     conn.close()
 
@@ -1553,7 +1561,12 @@ def openapi_spec():
         "openapi": "3.0.3",
         "info": {
             "title": "QP-CRM API",
-            "description": "AI-friendly API for managing products, categories, and brands in QP-CRM.",
+            "description": (
+                "AI-friendly API for managing products, categories, and brands "
+                "in QP-CRM. IMPORTANT: `website_url` is the product's page on "
+                "OUR shop, autoservisnaoprema.com -- the site synchronized via "
+                "/pricing/products/product_sync. Use `manufacturer_url` for the "
+                "manufacturer's external page."),
             "version": "1.0.0",
         },
         "servers": [
@@ -1581,6 +1594,15 @@ def openapi_spec():
                         "brand": {"type": "string", "nullable": True},
                         "photo_path": {"type": "string", "nullable": True},
                         "photo_url": {"type": "string", "nullable": True},
+                        "website_url": {
+                            "type": "string", "nullable": True,
+                            "description": "Product page on our shop "
+                                           "autoservisnaoprema.com (the site used by product_sync).",
+                        },
+                        "manufacturer_url": {
+                            "type": "string", "nullable": True,
+                            "description": "Manufacturer's external product page.",
+                        },
                         "current_price": {"type": "number", "nullable": True},
                         "current_discount_price": {"type": "number", "nullable": True},
                     }
@@ -1650,6 +1672,10 @@ def openapi_spec():
                                         "brand": {"type": "string"},
                                         "photo": {"type": "string", "format": "binary"},
                                         "photo_url": {"type": "string", "description": "URL to download photo from"},
+                                        "website_url": {"type": "string", "description": "Product page on autoservisnaoprema.com (our shop; synced)."},
+                                        "manufacturer_url": {"type": "string", "description": "Manufacturer's external product page."},
+                                        "product_code": {"type": "string"},
+                                        "item_type": {"type": "string", "enum": ["proizvod", "usluga", "softver", "deo", "dodatna_oprema"]},
                                     },
                                     "required": ["name"],
                                 }
@@ -1663,8 +1689,12 @@ def openapi_spec():
                                         "category": {"type": "string"},
                                         "brand": {"type": "string"},
                                         "photo_url": {"type": "string"},
+                                        "website_url": {"type": "string", "description": "Product page on autoservisnaoprema.com (our shop; synced)."},
+                                        "manufacturer_url": {"type": "string", "description": "Manufacturer's external product page."},
+                                        "product_code": {"type": "string"},
+                                        "item_type": {"type": "string", "enum": ["proizvod", "usluga", "softver", "deo", "dodatna_oprema"]},
                                     },
-                                    "required": ["name"],
+                                    "required": ["name", "item_type"],
                                 }
                             },
                         }
@@ -1706,6 +1736,10 @@ def openapi_spec():
                                         "brand": {"type": "string"},
                                         "photo": {"type": "string", "format": "binary"},
                                         "photo_url": {"type": "string"},
+                                        "website_url": {"type": "string", "description": "Product page on autoservisnaoprema.com (our shop; synced)."},
+                                        "manufacturer_url": {"type": "string", "description": "Manufacturer's external product page."},
+                                        "product_code": {"type": "string"},
+                                        "item_type": {"type": "string", "enum": ["proizvod", "usluga", "softver", "deo", "dodatna_oprema"]},
                                     },
                                 }
                             },

@@ -803,3 +803,37 @@ def test_sve_chip_shows_every_status_and_scrapped_filters(client):
     assert f"{brand}-S" in scrapped
     assert f"{brand}-A" not in scrapped
     assert f"{brand}-D" not in scrapped
+
+
+def test_device_new_rejects_untracked_product(client):
+    """Services/software are untracked: the picker hides them, the page warns
+    when one arrives via return_to, and the POST is refused (2026-12-11)."""
+    _grant(client)
+    brand = f"Untracked{next(_SEQ)}"
+    name = f"{brand} usluga"
+    pid = _new_product(name, brand=brand, category="Usluge", regime="untracked")
+    token = csrf_token_for(client)
+    customer_id = _contact("Untracked Kupac DOO")
+
+    form = client.get(f"/warehouse/devices/new?product_id={pid}").get_data(as_text=True)
+    assert "se ne prati u magacinu" in form
+
+    body = client.post("/warehouse/devices/new", data={
+        "product_id": pid, "status": "in_stock",
+        "warehouse_id": _warehouse(), "customer_contact_id": customer_id,
+        "payment_status": "paid", "serial_number": "UN-1",
+        "_csrf_token": token,
+    }, follow_redirects=True).get_data(as_text=True)
+    assert "se ne prati u magacinu" in body
+    conn = get_db()
+    try:
+        count = conn.execute(
+            "SELECT COUNT(*) FROM equipment WHERE product_id = ?;", (pid,)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert count == 0
+
+    payload = client.get(
+        f"/warehouse/api/products?q={name}&trackable=1").get_json()
+    assert all(item["id"] != pid for item in payload["items"])

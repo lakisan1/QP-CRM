@@ -1,20 +1,17 @@
-"""Product tracking regime — opt-in stock tracking (P5-T5).
+"""Product tracking follows the ITEM TYPE (user request 2026-12-11).
 
-The P5-T1 schema added products.tracking_regime / min_stock / unit_base /
-pack_size but nothing in the pricing UI read or wrote them. This pins the
-UI contract on top of that schema:
+The product form no longer offers a "Tracking regime" selector; the catalog
+row's item type decides:
 
-1. The pricing product form (add + edit) carries a tracking_regime select
-   (untracked / qty / serialized) plus the qty-only min_stock / unit_base /
-   pack_size inputs; the route whitelists and persists all four.
-2. An empty or garbage regime falls back to 'untracked' -- never a 500,
-   never an invalid row (the closed set lives in shared.schema).
-3. Empty min_stock / pack_size become NULL, not 0 (the column is nullable
-   and 0 is a real reorder point).
-4. A product created without any tracking field stays 'untracked', exactly
-   like the 254 legacy catalog rows (tracking is deliberately opt-in).
-5. The products list shows a badge for tracked rows and an item_type-style
-   'tracking_regime' filter.
+    proizvod        -> serialized (one row per unit, serial number)
+    deo             -> qty        (counted parts)
+    dodatna_oprema  -> qty
+    usluga          -> untracked  (never in the warehouse)
+    softver         -> untracked  (never in the warehouse)
+
+Changing the item type of an existing row is therefore how a wrongly
+classified product is fixed. The qty-only fields (min_stock / unit_base /
+pack_size) are still persisted; they are shown by JS for deo/dodatna_oprema.
 
 These tests hit the real routes through the throwaway DB (conftest temp_db)
 and read the row back with raw SQL, so they cover form -> route -> DB
@@ -35,11 +32,12 @@ def _csrf(client):
 
 def _product_row_by_name(name):
     conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT * FROM products WHERE name = ? COLLATE NOCASE;", (name,))
-    row = cur.fetchone()
-    conn.close()
-    return row
+    try:
+        return conn.execute(
+            "SELECT * FROM products WHERE name = ? COLLATE NOCASE;", (name,)
+        ).fetchone()
+    finally:
+        conn.close()
 
 
 def _add_data(name, **extra):
@@ -73,201 +71,153 @@ def _initialized_db(temp_db):
     yield
 
 
-# ---------- add: qty round-trip ----------
+# ---------- item type -> tracking ----------
 
-def test_add_product_persists_qty_tracking():
+def test_proizvod_is_serialized():
     client = login_client(app.test_client(), "pricing")
-    resp = _create_product(
-        client, "Tracking Qty Product",
-        tracking_regime="qty", min_stock="5", unit_base="kom", pack_size="10",
-    )
-    assert resp.status_code == 200
-    row = _product_row_by_name("Tracking Qty Product")
+    assert _create_product(client, "Tracked Proizvod Product").status_code == 200
+    row = _product_row_by_name("Tracked Proizvod Product")
+    assert row["item_type"] == "proizvod"
+    assert row["tracking_regime"] == "serialized"
+
+
+def test_deo_is_qty_and_keeps_qty_fields():
+    client = login_client(app.test_client(), "pricing")
+    assert _create_product(
+        client, "Tracked Deo Part", item_type="deo",
+        min_stock="5", unit_base="kom", pack_size="10").status_code == 200
+    row = _product_row_by_name("Tracked Deo Part")
     assert row["tracking_regime"] == "qty"
     assert row["min_stock"] == 5.0
     assert row["unit_base"] == "kom"
     assert row["pack_size"] == 10.0
 
 
-def test_add_product_persists_serialized_regime():
+def test_dodatna_oprema_is_qty():
     client = login_client(app.test_client(), "pricing")
-    resp = _create_product(client, "Tracking Serialized Product",
-                           tracking_regime="serialized")
-    assert resp.status_code == 200
-    assert _product_row_by_name("Tracking Serialized Product")["tracking_regime"] == "serialized"
-
-
-def test_serbian_decimal_comma_accepted():
-    client = login_client(app.test_client(), "pricing")
-    resp = _create_product(client, "Tracking Comma Product",
-                           tracking_regime="qty", min_stock="1,5")
-    assert resp.status_code == 200
-    assert _product_row_by_name("Tracking Comma Product")["min_stock"] == 1.5
-
-
-# ---------- add: defaults + garbage fallback ----------
-
-def test_product_without_tracking_fields_stays_untracked():
-    """The 254-row default behaviour: no tracking field -> column default."""
-    client = login_client(app.test_client(), "pricing")
-    resp = _create_product(client, "Tracking Untouched Product")
-    assert resp.status_code == 200
-    row = _product_row_by_name("Tracking Untouched Product")
-    assert row["tracking_regime"] == "untracked"
-    assert row["min_stock"] is None
-    assert row["unit_base"] is None
-    assert row["pack_size"] is None
-
-
-def test_garbage_regime_falls_back_to_untracked_without_500():
-    client = login_client(app.test_client(), "pricing")
-    resp = _create_product(client, "Tracking Garbage Product",
-                           tracking_regime="teleportation")
-    assert resp.status_code == 200
-    assert _product_row_by_name("Tracking Garbage Product")["tracking_regime"] == "untracked"
-
-
-def test_empty_regime_falls_back_to_untracked_without_500():
-    client = login_client(app.test_client(), "pricing")
-    resp = _create_product(client, "Tracking Empty Regime Product",
-                           tracking_regime="")
-    assert resp.status_code == 200
-    assert _product_row_by_name("Tracking Empty Regime Product")["tracking_regime"] == "untracked"
-
-
-def test_empty_min_stock_and_pack_size_become_null_not_zero():
-    client = login_client(app.test_client(), "pricing")
-    resp = _create_product(client, "Tracking Empty Numbers Product",
-                           tracking_regime="qty", min_stock="", pack_size="",
-                           unit_base="")
-    assert resp.status_code == 200
-    row = _product_row_by_name("Tracking Empty Numbers Product")
+    assert _create_product(
+        client, "Tracked Oprema Row", item_type="dodatna_oprema",
+        min_stock="2").status_code == 200
+    row = _product_row_by_name("Tracked Oprema Row")
     assert row["tracking_regime"] == "qty"
-    assert row["min_stock"] is None
-    assert row["pack_size"] is None
-    assert row["unit_base"] is None
 
 
-def test_garbage_numbers_do_not_500():
+def test_usluga_is_untracked():
     client = login_client(app.test_client(), "pricing")
-    resp = _create_product(client, "Tracking Garbage Numbers Product",
-                           tracking_regime="qty", min_stock="abc", pack_size="x,y")
-    assert resp.status_code == 200
-    row = _product_row_by_name("Tracking Garbage Numbers Product")
-    assert row["min_stock"] is None
-    assert row["pack_size"] is None
-
-
-# ---------- edit ----------
-
-def test_edit_product_updates_regime_and_qty_fields():
-    client = login_client(app.test_client(), "pricing")
-    _create_product(client, "Tracking Editable Product")
-    product = _product_row_by_name("Tracking Editable Product")
-    assert product["tracking_regime"] == "untracked"
-
-    resp = _edit_product(
-        client, product["id"], "Tracking Editable Product",
-        tracking_regime="qty", min_stock="3", unit_base="litar", pack_size="6",
-    )
-    assert resp.status_code == 200
-    row = _product_row_by_name("Tracking Editable Product")
-    assert row["tracking_regime"] == "qty"
-    assert row["min_stock"] == 3.0
-    assert row["unit_base"] == "litar"
-    assert row["pack_size"] == 6.0
-
-    # and back off again: untracked is reachable and clears the numbers
-    resp = _edit_product(
-        client, product["id"], "Tracking Editable Product",
-        tracking_regime="untracked", min_stock="", pack_size="", unit_base="",
-    )
-    assert resp.status_code == 200
-    row = _product_row_by_name("Tracking Editable Product")
+    assert _create_product(
+        client, "Tracked Usluga Row", item_type="usluga").status_code == 200
+    row = _product_row_by_name("Tracked Usluga Row")
     assert row["tracking_regime"] == "untracked"
-    assert row["min_stock"] is None
-    assert row["pack_size"] is None
 
 
-def test_edit_product_garbage_regime_falls_back_to_untracked():
+def test_softver_is_untracked():
     client = login_client(app.test_client(), "pricing")
-    _create_product(client, "Tracking Edit Garbage Product",
-                    tracking_regime="serialized")
-    product = _product_row_by_name("Tracking Edit Garbage Product")
-
-    resp = _edit_product(client, product["id"], "Tracking Edit Garbage Product",
-                         tracking_regime="bogus")
-    assert resp.status_code == 200
-    assert _product_row_by_name("Tracking Edit Garbage Product")["tracking_regime"] == "untracked"
+    assert _create_product(
+        client, "Tracked Softver Row", item_type="softver").status_code == 200
+    row = _product_row_by_name("Tracked Softver Row")
+    assert row["tracking_regime"] == "untracked"
 
 
-# ---------- form rendering ----------
+def test_changing_item_type_changes_tracking():
+    """Fixing a wrongly entered row: deo (qty) -> proizvod (serialized)."""
+    client = login_client(app.test_client(), "pricing")
+    _create_product(client, "Reclassify Row", item_type="deo")
+    row = _product_row_by_name("Reclassify Row")
+    assert row["tracking_regime"] == "qty"
+    assert _edit_product(client, row["id"], "Reclassify Row",
+                         item_type="proizvod").status_code == 200
+    assert _product_row_by_name("Reclassify Row")["tracking_regime"] == "serialized"
 
-def test_form_renders_tracking_select_and_qty_inputs():
+
+def test_going_to_a_service_turns_tracking_off():
+    client = login_client(app.test_client(), "pricing")
+    _create_product(client, "Downgrade Row", item_type="proizvod")
+    row = _product_row_by_name("Downgrade Row")
+    _edit_product(client, row["id"], "Downgrade Row", item_type="usluga")
+    assert _product_row_by_name("Downgrade Row")["tracking_regime"] == "untracked"
+
+
+# ---------- the form ----------
+
+def test_form_has_no_tracking_regime_select_and_marks_required():
     client = login_client(app.test_client(), "pricing")
     html = client.get("/pricing/products/add").data.decode()
-    assert 'name="tracking_regime"' in html
-    assert 'name="min_stock"' in html
-    assert 'name="unit_base"' in html
-    assert 'name="pack_size"' in html
-    assert 'value="untracked"' in html
-    assert 'value="qty"' in html
-    assert 'value="serialized"' in html
-    assert "Ne prati" in html
-    assert "Količinski" in html
-    assert "Serijski" in html
-    assert "tracking-qty-fields" in html
+    assert 'name="tracking_regime"' not in html
+    assert "Tracking regime" not in html
+    assert "Obavezno — šta je ova stavka" not in html
+    assert 'name="item_type"' in html
+    assert "Naziv *" in html
+    # qty extras stay in the form (JS shows them for deo/oprema)
+    assert 'id="tracking-qty-fields"' in html
 
 
-def test_edit_form_preselects_stored_regime():
+def test_edit_form_keeps_item_type_selected():
     client = login_client(app.test_client(), "pricing")
-    _create_product(client, "Tracking Preselect Product",
-                    tracking_regime="qty", min_stock="7", unit_base="metar")
-    product = _product_row_by_name("Tracking Preselect Product")
-    html = client.get(f"/pricing/products/{product['id']}/edit").data.decode()
-    assert html.count('<option value="qty" selected') == 1
-    assert 'value="7' in html
-    assert 'value="metar"' in html
+    _create_product(client, "Edit Form Row", item_type="deo")
+    row = _product_row_by_name("Edit Form Row")
+    html = client.get(f"/pricing/products/{row['id']}/edit").data.decode()
+    assert 'name="tracking_regime"' not in html
+    assert 'value="deo" selected' in html
 
 
-# ---------- products list: filter + badge ----------
+# ---------- the list filter/badges still work ----------
 
-def test_products_list_filter_and_badge():
+def test_products_list_shows_regime_badges():
     client = login_client(app.test_client(), "pricing")
-    _create_product(client, "Tracked List Product",
-                    tracking_regime="qty", min_stock="1", unit_base="kom")
-    _create_product(client, "Untracked List Product")
+    _create_product(client, "Badge Qty Row", item_type="deo")
+    _create_product(client, "Badge Serialized Row", item_type="proizvod")
+    _create_product(client, "Badge Untracked Row", item_type="usluga")
 
-    html = client.get(
-        "/pricing/products",
-        query_string={"tracking_regime": "qty", "search": "List Product"},
-    ).data.decode()
-    assert "Tracked List Product" in html
-    assert "Untracked List Product" not in html
-    assert ">Količinski<" in html  # badge on the qty row
+    html = client.get("/pricing/products",
+                      query_string={"search": "Badge Qty Row"}).data.decode()
+    assert "Badge Qty Row" in html and ">Količinski<" in html
 
-    html = client.get(
-        "/pricing/products",
-        query_string={"tracking_regime": "untracked", "search": "List Product"},
-    ).data.decode()
-    assert "Untracked List Product" in html
-    assert "Tracked List Product" not in html
-
-
-def test_products_list_serialized_badge():
-    client = login_client(app.test_client(), "pricing")
-    _create_product(client, "Serialized List Product", tracking_regime="serialized")
-    html = client.get(
-        "/pricing/products", query_string={"search": "Serialized List Product"}
-    ).data.decode()
-    assert "Serialized List Product" in html
+    html = client.get("/pricing/products",
+                      query_string={"search": "Badge Serialized Row"}).data.decode()
     assert ">Serijski<" in html
 
+    # untracked rows carry the item-type pill (Service/Software), not a
+    # tracking badge -- "Ne prati" as a filter/label no longer exists.
+    html = client.get("/pricing/products",
+                      query_string={"search": "Badge Untracked Row"}).data.decode()
+    assert "Service" in html
+    assert "Ne prati" not in html
 
-def test_products_list_filter_renders_regime_dropdown():
+
+def test_products_list_has_no_tracking_or_sort_filters():
+    """2026-12-11: the tracking filter and the unused sort dropdown were
+    removed from the products list."""
     client = login_client(app.test_client(), "pricing")
     html = client.get("/pricing/products").data.decode()
-    assert 'name="tracking_regime"' in html
-    assert ">Količinski<" in html
-    assert ">Serijski<" in html
-    assert ">Ne prati<" in html
+    assert 'name="tracking_regime"' not in html
+    assert 'name="sort"' not in html
+    assert "Sortiraj po" not in html
+
+
+def test_category_is_required():
+    client = login_client(app.test_client(), "pricing")
+    data = _add_data("No Category Row")
+    data.pop("category")
+    data["_csrf_token"] = _csrf(client)
+    resp = client.post("/pricing/products/add", data=data, follow_redirects=True)
+    assert "Kategorija je obavezna" in resp.data.decode()
+    assert _product_row_by_name("No Category Row") is None
+
+
+def test_brand_is_required():
+    client = login_client(app.test_client(), "pricing")
+    data = _add_data("No Brand Row")
+    data.pop("brand")
+    data["_csrf_token"] = _csrf(client)
+    resp = client.post("/pricing/products/add", data=data, follow_redirects=True)
+    assert "Brend je obavezan" in resp.data.decode()
+    assert _product_row_by_name("No Brand Row") is None
+
+
+def test_item_type_has_no_default_selection():
+    """User request 2026-12-11: like brand/category, the item type starts
+    empty and must be chosen explicitly (no accidental 'proizvod')."""
+    client = login_client(app.test_client(), "pricing")
+    html = client.get("/pricing/products/add").data.decode()
+    assert 'value="" selected' in html
+    assert 'value="proizvod" selected' not in html

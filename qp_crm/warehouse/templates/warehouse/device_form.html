@@ -23,7 +23,18 @@
 <form method="post" id="device-form" class="card" style="max-width:980px;display:grid;grid-template-columns:1fr 1fr;gap:16px;">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 
-    {% if product %}
+    {% if product and product_blocked %}
+    {# Services/software are untracked -- they cannot enter the warehouse
+       (2026-12-11). No hidden product_id, so the user must pick another. #}
+    <div style="grid-column:1/3;background:rgba(231,76,60,0.12);border-radius:8px;padding:10px 14px;">
+        <strong>{{ product['name'] }}</strong> se ne prati u magacinu
+        (usluga/softver). Proizvod ne može da se doda kao uređaj.
+        {% if pricing_available %}
+        <a href="{{ url_for('pricing.edit_product', product_id=product['id']) }}">Promeni vrstu stavke</a>
+        ako je greška.
+        {% endif %}
+    </div>
+    {% elif product %}
     <div style="grid-column:1/3;">
         <input type="hidden" name="product_id" value="{{ product['id'] }}">
         <div style="padding:10px 14px;border-radius:8px;background:var(--bg-input);">
@@ -35,7 +46,7 @@
         </div>
     </div>
     {% else %}
-    <label style="grid-column:1/3;">
+    <label class="is-required" style="grid-column:1/3;">
         Proizvod (katalog — pretraga po nazivu, brendu ili kategoriji) *
         <select name="product_id" id="product-picker" style="width:100%;"></select>
     </label>
@@ -43,7 +54,7 @@
 
     <label>
         Status
-        <select name="status" id="status" style="width:100%;">
+        <select name="status" id="status" required style="width:100%;">
             <option value="" {{ 'selected' if not request.values.get('status') }}>— izaberi status —</option>
             {% for s in statuses %}
             <option value="{{ s }}" {{ 'selected' if request.values.get('status') == s }}>{{ status_labels[s] }}</option>
@@ -78,14 +89,14 @@
 
     {# The customer is ALWAYS from the Imenik (user request 2026-12-10):
        no free-text field -- every device must have a known owner. #}
-    <label style="grid-column:1/3;">
+    <label class="is-required" style="grid-column:1/3;">
         Kupac (iz Imenika — pretraga) *
         <select name="customer_contact_id" id="contact-picker" style="width:100%;"></select>
     </label>
 
     <label>
         Plaćanje
-        <select name="payment_status" style="width:100%;">
+        <select name="payment_status" required style="width:100%;">
             <option value="" {{ 'selected' if not request.values.get('payment_status') }}>— izaberi plaćanje —</option>
             {% for value, label in payment_values %}
             <option value="{{ value }}" {{ 'selected' if request.values.get('payment_status') == value }}>{{ label }}</option>
@@ -142,7 +153,7 @@ document.addEventListener('DOMContentLoaded', function () {
             preload: true,
             maxOptions: 30,
             load: function (query, callback) {
-                fetch('{{ url_for("warehouse.api_products") }}?limit=30&q=' + encodeURIComponent(query || ''))
+                fetch('{{ url_for("warehouse.api_products") }}?limit=30&trackable=1&q=' + encodeURIComponent(query || ''))
                     .then(r => r.ok ? r.json() : {items: []})
                     .then(json => callback(json.items || []))
                     .catch(() => callback());

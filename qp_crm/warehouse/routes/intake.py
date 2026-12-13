@@ -34,6 +34,17 @@ OUTTAKE_REASON_LABELS = {
 }
 
 
+def _untracked_product(product_id):
+    """The product row when it must NOT enter the warehouse (2026-12-11:
+    item type drives tracking; usluga/softver are untracked)."""
+    if not product_id:
+        return None
+    row = wh.get_product(product_id)
+    if row is not None and row["tracking_regime"] == "untracked":
+        return row
+    return None
+
+
 @bp.route("/intake", methods=("GET", "POST"))
 def intake():
     # P5-ROBA: the product picker is an AJAX search (see the template) --
@@ -50,6 +61,9 @@ def intake():
             flash("Smer mora biti 'ulaz' ili 'izlaz'.", "error")
         elif product_id is None:
             flash("Izaberi proizvod iz kataloga.", "error")
+        elif (blocked := _untracked_product(product_id)) is not None:
+            flash(f"„{blocked['name']}“ se ne prati u magacinu "
+                  "(usluga/softver).", "error")
         else:
             # Kontakt se beleži SAMO kod izlaza (komu se izdaje); kod ulaza
             # UI ne pokazuje dobavljača — ako se pošalje, ignoriše se.

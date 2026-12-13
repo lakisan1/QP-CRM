@@ -19,8 +19,8 @@
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <p>
             {% if brand_options %}
-            <label>{{ _('Brand') }}:<br>
-                <select name="brand">
+            <label>{{ _('Brand') }} *:<br>
+                <select name="brand" required>
                     <option value="">-- {{ _('choose a brand') }} --</option>
                     {% for b in brand_options %}
                     <option value="{{ b }}" {% if product and product.brand==b %}selected{% endif %}>
@@ -28,13 +28,12 @@
                     </option>
                     {% endfor %}
                 </select>
-                </select>
                 <a href="{{ url_for('pricing.brands') }}" class="btn btn-sm btn-primary" style="margin-top:5px;">Dodaj novi
                     brend</a>
             </label>
             {% else %}
-            <label>{{ _('Brand') }}:<br>
-                <input type="text" name="brand" value="{% if product %}{{ product.brand }}{% endif %}">
+            <label>{{ _('Brand') }} *:<br>
+                <input type="text" name="brand" required value="{% if product %}{{ product.brand }}{% endif %}">
                 <br>
                 <small>{{ _('No brands defined yet. Go to Brands first.') }}</small>
             </label>
@@ -42,7 +41,7 @@
         </p>
         <p>
             {% if categories %}
-            <label>{{ _('Category') }}:<br>
+            <label>{{ _('Category') }} *:<br>
                 <select name="category" required>
                     <option value="">-- {{ _('choose a category') }} --</option>
                     {% for cat in categories %}
@@ -51,14 +50,13 @@
                     </option>
                     {% endfor %}
                 </select>
-                </select>
                 <a href="{{ url_for('pricing.category_defaults') }}" class="btn btn-sm btn-primary"
                     style="margin-top:5px;">Dodaj
                     novu kategoriju</a>
             </label>
             {% else %}
-            <label>{{ _('Category') }}:<br>
-                <input type="text" name="category" value="{% if product %}{{ product.category }}{% endif %}">
+            <label>{{ _('Category') }} *:<br>
+                <input type="text" name="category" required value="{% if product %}{{ product.category }}{% endif %}">
                 <br>
                 <small>{{ _('No categories defined yet. Go to Category Defaults first.') }}</small>
             </label>
@@ -67,15 +65,16 @@
         <p>
             <label>{{ _('Item type') }} *:<br>
                 <select name="item_type" required class="long-input">
+                    <option value="" {{ 'selected' if not product or not product.item_type }}>— izaberi vrstu —</option>
                     {% for value, label in item_types %}
-                    <option value="{{ value }}" {% if (product and (product.item_type or 'proizvod') == value) or (not product and value == 'proizvod') %}selected{% endif %}>{{ _(label) }}</option>
+                    <option value="{{ value }}" {% if product and product.item_type == value %}selected{% endif %}>{{ _(label) }}</option>
                     {% endfor %}
                 </select>
-                <br><small>{{ _('Required — what this catalog row is: product, service, software, part or additional equipment.') }}</small>
+                <br><small>Proizvod = serijski · Deo/Dodatna oprema = količinski · Usluga/Softver = ne prati se u magacinu.</small>
             </label>
         </p>
         <p>
-            <label>Naziv:<br>
+            <label>Naziv *:<br>
                 <input type="text" name="name" required class="long-input"
                     value="{% if product %}{{ product.name }}{% endif %}">
             </label>
@@ -95,29 +94,19 @@
             </label>
         </p>
         <p>
-            <label>{{ _('Website link') }}:<br>
+            <label>Link ka sajtu (autoservisna oprema):<br>
                 <input type="url" name="website_url" class="long-input"
-                    placeholder="https://example.com/product-page"
+                    placeholder="https://autoservisnaoprema.com/..."
                     value="{% if product %}{{ product.website_url or '' }}{% endif %}">
-                <br><small>{{ _('Optional — shown only on product pages, never in offers.') }}</small>
+                <br><small>URL proizvoda na <strong>autoservisnaoprema.com</strong> — naš sajt sa kojim se radi sync (Sync Sajt ↔ CRM).</small>
             </label>
         </p>
         <p>
-            <label>{{ _('Manufacturer link') }}:<br>
+            <label>Link proizvođača (spoljni sajt):<br>
                 <input type="url" name="manufacturer_url" class="long-input"
                     placeholder="https://manufacturer.com/product"
                     value="{% if product %}{{ product.manufacturer_url or '' }}{% endif %}">
-                <br><small>{{ _('Optional — shown only on product pages, never in offers.') }}</small>
-            </label>
-        </p>
-        <p>
-            <label>{{ _('Tracking regime') }}:<br>
-                <select name="tracking_regime" id="tracking_regime" class="long-input">
-                    <option value="untracked" {% if not product or (product.tracking_regime or 'untracked') == 'untracked' %}selected{% endif %}>{{ _('Ne prati') }}</option>
-                    <option value="qty" {% if product and product.tracking_regime == 'qty' %}selected{% endif %}>{{ _('Količinski') }}</option>
-                    <option value="serialized" {% if product and product.tracking_regime == 'serialized' %}selected{% endif %}>{{ _('Serijski') }}</option>
-                </select>
-                <br><small>{{ _('Optional — stock tracking is off by default; turn it on only for products you actually track.') }}</small>
+                <br><small>Opciono — stranica proizvođača (nije naš sajt).</small>
             </label>
         </p>
         <div id="tracking-qty-fields" style="display:none;">
@@ -218,18 +207,18 @@
             });
         }
 
-        // Tracking regime: min_stock / unit_base / pack_size are meaningful
-        // only for the 'qty' regime, so hide them otherwise (no `disabled`:
-        // hidden inputs still submit their values, so flipping back to qty
-        // keeps whatever the user typed).
-        const trackingSelect = document.getElementById("tracking_regime");
+        // The item type drives tracking (2026-12-11): min_stock / unit_base /
+        // pack_size are meaningful only for the quantity types (deo, dodatna
+        // oprema), so they are hidden for products and services/software.
+        const itemTypeSelect = document.querySelector('select[name="item_type"]');
         const trackingQtyFields = document.getElementById("tracking-qty-fields");
-        if (trackingSelect && trackingQtyFields) {
-            const syncTrackingQtyFields = function () {
-                trackingQtyFields.style.display = trackingSelect.value === "qty" ? "" : "none";
+        if (itemTypeSelect && trackingQtyFields) {
+            const qtyTypes = ["deo", "dodatna_oprema"];
+            const syncQtyFields = function () {
+                trackingQtyFields.style.display = qtyTypes.includes(itemTypeSelect.value) ? "" : "none";
             };
-            trackingSelect.addEventListener("change", syncTrackingQtyFields);
-            syncTrackingQtyFields();
+            itemTypeSelect.addEventListener("change", syncQtyFields);
+            syncQtyFields();
         }
     });
 </script>

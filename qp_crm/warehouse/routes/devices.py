@@ -140,8 +140,11 @@ def index():
 
 @bp.route("/api/products")
 def api_products():
+    # The device/intake pickers pass trackable=1: services and software
+    # (untracked) must never be offered for the warehouse.
     return jsonify({"items": devices.search_products(
-        request.args.get("q"), request.args.get("limit", 30))})
+        request.args.get("q"), request.args.get("limit", 30),
+        trackable_only=request.args.get("trackable") == "1")})
 
 
 @bp.route("/api/contacts")
@@ -168,12 +171,20 @@ def device_new():
     """Add a device row (planned / ordered / already in stock).
 
     The customer is REQUIRED and always comes from the Imenik (user request
-    2026-12-10: "mora da se zna kome ide", no free-text customer). The page
-    offers "Dodaj proizvod" / "Kreiraj kupca" shortcuts that bring the user
-    back here with the new item selected (and the rest of the form preserved).
+    2026-12-10: "mora da se zna kome ide", no free-text customer). Only
+    TRACKABLE products are offered (2026-12-11): the item type decides the
+    tracking, and services/software (untracked) can never enter the warehouse.
     """
     product_id = _parse_id(request.values.get("product_id"))
     warehouses = devices.warehouse_choices()
+
+    product = None
+    if product_id:
+        from qp_crm.services import warehouse_service
+        product = warehouse_service.get_product(product_id)
+    product_blocked = bool(
+        product is not None and product["tracking_regime"] == "untracked")
+
     if request.method == "POST":
         customer_contact_id = _parse_id(
             request.form.get("customer_contact_id"))
@@ -182,7 +193,13 @@ def device_new():
         # Status and payment have NO default: the user must pick both
         # (request 2026-12-11).
         error = None
-        if not customer_contact_id:
+        if product is None:
+            error = "Izaberi proizvod iz kataloga."
+        elif product_blocked:
+            error = (f"„{product['name']}“ se ne prati u magacinu "
+                     "(usluga/softver). Promeni vrstu stavke u Cenovniku "
+                     "ako je greška.")
+        elif not customer_contact_id:
             error = "Kupac je obavezan — izaberi ga iz Imenika."
         elif status not in ("to_order", "ordered", "in_stock"):
             error = "Izaberi status."
@@ -210,11 +227,6 @@ def device_new():
                                         equipment_id=result))
             flash(result, "error")
 
-    product = None
-    if product_id:
-        from qp_crm.services import warehouse_service
-        product = warehouse_service.get_product(product_id)
-
     # Preselected customer: the contacts "Kreiraj kupca" flow returns here
     # with ?contact_id=<new>, and an error re-render keeps the posted value.
     preselect_contact_id = _parse_id(
@@ -236,6 +248,7 @@ def device_new():
         "warehouse/device_form.html",
         device=None,
         product=product,
+        product_blocked=product_blocked,
         warehouses=warehouses,
         statuses=("to_order", "ordered", "in_stock"),
         status_labels=EQUIPMENT_STATUS_LABELS,

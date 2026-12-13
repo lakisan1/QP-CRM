@@ -62,51 +62,40 @@ def _today():
 # pickers (fast, indexed; the catalog is expected to reach ~10k rows)
 # ---------------------------------------------------------------------------
 
-def search_products(term="", limit=30):
-    """Prefix/substring search over the catalog for the device form picker.
+def search_products(term="", limit=30, trackable_only=False):
+    """Prefix/substring search over the catalog for the pickers.
 
-    Returns only what the picker needs (id, name, brand, category, regime).
-    Uses `norm()` (casefold + diacritics stripped, registered on every
-    connection) so "geodyna" finds "GEODYNA 7100 N" and "cascos" finds
-    "CASCOS 3,2". Ordering mirrors the device table: brand -> category ->
+    `trackable_only=True` hides products whose regime is 'untracked' --
+    services and software (2026-12-11: the item type decides tracking, and
+    those two never enter the warehouse). Returns only what a picker needs.
+    Uses `norm()` (casefold + diacritics stripped) so "geodyna" finds
+    "GEODYNA 7100 N". Ordering mirrors the device table: brand -> category ->
     name. LIMIT keeps the JSON small for ~10k products.
     """
     term = (term or "").strip()
     limit = max(1, min(int(limit or 30), 100))
+    where, params = [], []
+    if trackable_only:
+        where.append("tracking_regime IN ('qty', 'serialized')")
+    if term:
+        # norm() strips punctuation, so the LIKE pattern must be built on the
+        # ALREADY-normalized term (passing '%x%' through norm() would delete
+        # the wildcards).
+        pattern = f"%{_sql_norm(term)}%"
+        where.append("(norm(name) LIKE ? OR norm(COALESCE(brand, '')) LIKE ? "
+                     "OR norm(COALESCE(category, '')) LIKE ?)")
+        params.extend([pattern, pattern, pattern])
+    sql = ("SELECT id, name, brand, category, tracking_regime, "
+           "CASE WHEN tracking_regime = 'untracked' THEN 'qty' "
+           "     ELSE tracking_regime END AS effective_regime "
+           "FROM products")
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY COALESCE(brand, ''), COALESCE(category, ''), name LIMIT ?"
+    params.append(limit)
     conn = get_db()
     try:
-        if term:
-            # norm() strips punctuation, so the LIKE pattern must be built on
-            # the ALREADY-normalized term (passing '%x%' through norm() would
-            # delete the wildcards).
-            pattern = f"%{_sql_norm(term)}%"
-            rows = conn.execute(
-                """
-                SELECT id, name, brand, category, tracking_regime,
-                       CASE WHEN tracking_regime = 'untracked' THEN 'qty'
-                            ELSE tracking_regime END AS effective_regime
-                FROM products
-                WHERE norm(name) LIKE ?
-                   OR norm(COALESCE(brand, '')) LIKE ?
-                   OR norm(COALESCE(category, '')) LIKE ?
-                ORDER BY COALESCE(brand, ''), COALESCE(category, ''), name
-                LIMIT ?;
-                """,
-                (pattern, pattern, pattern, limit),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """
-                SELECT id, name, brand, category, tracking_regime,
-                       CASE WHEN tracking_regime = 'untracked' THEN 'qty'
-                            ELSE tracking_regime END AS effective_regime
-                FROM products
-                ORDER BY COALESCE(brand, ''), COALESCE(category, ''), name
-                LIMIT ?;
-                """,
-                (limit,),
-            ).fetchall()
-        return [dict(r) for r in rows]
+        return [dict(row) for row in conn.execute(sql, params).fetchall()]
     finally:
         conn.close()
 

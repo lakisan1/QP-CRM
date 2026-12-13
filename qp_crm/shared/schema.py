@@ -932,6 +932,18 @@ ITEM_TYPES = (
 ITEM_TYPE_VALUES = tuple(value for value, _label in ITEM_TYPES)
 ITEM_TYPE_LABELS = dict(ITEM_TYPES)
 
+# WHAT a row is decides HOW it is tracked (user request 2026-12-11): the
+# product form no longer asks for a tracking regime, and services/software
+# cannot enter the warehouse at all. Changing the item type of an existing
+# product therefore fixes a wrongly classified row.
+TRACKING_BY_ITEM_TYPE = {
+    "proizvod": "serialized",       # one row per physical unit, serial number
+    "deo": "qty",                   # parts are counted, not serialized
+    "dodatna_oprema": "qty",
+    "usluga": "untracked",          # never in the warehouse
+    "softver": "untracked",         # never in the warehouse
+}
+
 TRACKING_REGIMES = ("untracked", "qty", "serialized")
 
 # P5-ROBA (2026-12-10): 'supplier' is a custodian for devices that are not
@@ -1286,6 +1298,20 @@ def migrate_warehouse(cur):
             "INSERT OR IGNORE INTO warehouses (name, is_active, created_at) "
             "VALUES (?, 1, NULL);", (name,))
     _backfill_warehouse_links(cur)
+
+    # 2026-12-11: the ITEM TYPE now drives stock tracking, so existing rows
+    # are brought in line with the rule (the product form no longer has a
+    # regime selector): proizvod -> serialized, deo/dodatna_oprema -> qty,
+    # usluga/softver -> untracked. Idempotent; legacy catalogs (pre-item_type)
+    # are skipped by the column guard.
+    product_columns = {row[1] for row in cur.execute(
+        "PRAGMA table_info(products);").fetchall()}
+    if {"item_type", "tracking_regime"} <= product_columns:
+        for item_type_value, regime in TRACKING_BY_ITEM_TYPE.items():
+            cur.execute(
+                "UPDATE products SET tracking_regime = ? "
+                "WHERE item_type = ? AND tracking_regime <> ?;",
+                (regime, item_type_value, regime))
 
 
 # ---------------------------------------------------------------------------

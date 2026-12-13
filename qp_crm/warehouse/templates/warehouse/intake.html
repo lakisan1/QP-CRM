@@ -93,7 +93,7 @@
         preload: true,
         maxOptions: 30,
         load: function (query, callback) {
-            fetch('{{ url_for("warehouse.api_products") }}?limit=30&q=' + encodeURIComponent(query || ''))
+            fetch('{{ url_for("warehouse.api_products") }}?limit=30&trackable=1&q=' + encodeURIComponent(query || ''))
                 .then(r => r.ok ? r.json() : {items: []})
                 .then(json => {
                     (json.items || []).forEach(item => { PRODUCT_ITEMS[item.id] = item; });

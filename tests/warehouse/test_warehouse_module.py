@@ -568,23 +568,23 @@ def test_outtake_form_shows_four_reasons_only(client):
         assert f'"{gone}"' not in reasons_block, gone
 
 
-def test_intake_picker_lists_whole_catalog(client):
-    """Ulaz/Izlaz finder covers the WHOLE catalog (incl. untracked).
-
-    P5-ROBA: the page no longer embeds the catalog -- the picker fetches it
-    from /warehouse/api/products (the catalog is heading for ~10k rows), so
-    the assertion moved to that endpoint and to the page being lean.
-    """
+def test_intake_picker_only_offers_trackable_products(client):
+    """2026-12-11: the item type decides tracking; usluga/softver (untracked)
+    must never appear in the warehouse pickers (they cannot be received)."""
     login_client(client, "admin", DEFAULT_PASSWORDS["admin"])
     _grant_warehouse("admin")
     _new_product("Praćeni Picker", regime="qty")
-    _new_product("Nepraćeni Picker")  # untracked
+    _new_product("Nepraćeni Picker")  # untracked (service/software)
     html = client.get("/warehouse/intake").get_data(as_text=True)
     assert "product-picker" in html
+    assert "trackable=1" in html
     assert "Praćeni Picker" not in html and "Nepraćeni Picker" not in html
-    for term in ("Praćeni Picker", "Nepraćeni Picker"):
-        payload = client.get(f"/warehouse/api/products?q={term}").get_json()
-        assert any(item["name"] == term for item in payload["items"]), term
-    # untracked products arrive as an effective qty regime for the form
-    untracked = client.get("/warehouse/api/products?q=Nepraćeni Picker").get_json()
-    assert any(i["effective_regime"] == "qty" for i in untracked["items"])
+    payload = client.get(
+        "/warehouse/api/products?q=Praćeni Picker&trackable=1").get_json()
+    assert any(item["name"] == "Praćeni Picker" for item in payload["items"])
+    payload = client.get(
+        "/warehouse/api/products?q=Nepraćeni Picker&trackable=1").get_json()
+    assert all(item["name"] != "Nepraćeni Picker"
+               for item in payload["items"])
+
+
