@@ -48,8 +48,6 @@ def test_items_bar_is_above_a_full_width_table():
     assert html.index("offer-items-table-section") < html.index("offer-totals")
     # the old left panel is gone
     assert "offer-items-form" not in html
-    # always-visible total in the footer
-    assert "Za uplatu:" in html
 
 
 def test_active_filters_render_chips():

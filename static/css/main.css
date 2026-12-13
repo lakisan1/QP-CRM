@@ -1823,16 +1823,6 @@ body:has(.offer-save-bar) {
     margin-top: 10px;
 }
 
-.footer-total {
-    margin-right: auto;
-    font-size: 13px;
-    color: var(--text-muted);
-}
-
-.footer-total strong {
-    color: var(--accent-success);
-}
-
 @media (min-width: 1200px) {
     .offer-add-bar {
         position: sticky;

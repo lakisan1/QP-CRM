@@ -436,13 +436,12 @@
 
     <div id="offer-totals-wrap" data-totals-url="{{ url_for('offer.offer_totals_card', offer_id=offer.id) }}">
         {% include "offer/_totals_card.html" %}
-    </div>        </div>
+    </div>
 </div>
 {% endif %}
+{% if offer and offer.id %}
 <div class="offer-save-bar" id="offer-save-bar" data-saved="{{ '1' if request.args.get('saved') == '1' else '0' }}">
     <span class="save-state" id="save-state"></span>
-    {% if offer and offer.id %}
-    <span class="footer-total">Za uplatu: <strong id="footer-total-value">{{ format_amount(offer.total_gross or 0) }}</strong></span>
     <a href="{{ url_for('offer.offer_pdf_cenovnik', offer_id=offer.id) }}"
         id="btn-print-no-totals" class="btn btn-warning" target="_blank">Print Cenovnik</a>
     <div class="print-split">
@@ -456,8 +455,8 @@
                 data-email-body="{{ email_offer_body or '' }}">Print and send</button>
         </div>
     </div>
-    {% endif %}
 </div>
+{% endif %}
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {
@@ -626,10 +625,6 @@
                 if (!res.ok) return;
                 wrap.innerHTML = await res.text();
                 const card = wrap.querySelector('.offer-totals');
-                const footerValue = document.getElementById('footer-total-value');
-                if (card && footerValue && card.dataset.totalGross) {
-                    footerValue.textContent = card.dataset.totalGross;
-                }
                 syncFloatingTotals();
             } catch (err) {
                 console.error(err);

@@ -34,7 +34,6 @@ def test_new_offer_page_has_checklist_card_and_save_bar():
     html = client.get("/offer/offers/new").get_data(as_text=True)
     assert 'class="musterija-summary"' in html
     assert 'id="ms-name"' in html
-    assert 'class="offer-save-bar"' in html
     # creation happens in the "2. Informacije o ponudi" card now
     assert "Kreiraj ponudu" in html
     assert 'id="btn-create-offer"' in html
@@ -113,9 +112,10 @@ def test_progressive_unlock_hooks_are_present():
     offer_id = _make_offer()
     edit_html = client.get(f"/offer/offers/{offer_id}/edit").get_data(as_text=True)
     # existing offer: everything is unlocked from the start and there is no
-    # create button (auto-save takes over)
+    # create button (auto-save takes over); the footer bar holds the prints
     assert 'data-existing-offer="1"' in edit_html
     assert "Kreiraj ponudu" not in edit_html
+    assert 'class="offer-save-bar"' in edit_html
 
 
 def test_totals_card_endpoint_for_live_refresh():
