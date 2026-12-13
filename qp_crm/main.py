@@ -150,17 +150,31 @@ def load_ui_scale():
 
 @app.after_request
 def inject_ui_scale(response):
-    scale = getattr(g, "ui_scale", 1.0) or 1.0
-    if abs(scale - 1.0) < 0.001 or response.mimetype != "text/html":
+    """Per-user UI zoom + the app-wide label-title script.
+
+    The label script is injected here (instead of every base template) so the
+    required/optional field standard is identical on all pages: it turns the
+    title of a required field into a red pill.
+    """
+    if response.mimetype != "text/html":
         return response
     try:
         html = response.get_data(as_text=True)
     except (RuntimeError, UnicodeDecodeError):
         return response
-    if "</head>" not in html:
-        return response
-    marker = f'<style id="ui-scale">html {{ zoom: {scale:g}; }}</style>'
-    response.set_data(html.replace("</head>", marker + "</head>", 1))
+    changed = False
+    if "field-titles.js" not in html and "</body>" in html:
+        html = html.replace(
+            "</body>",
+            '<script src="/static/js/field-titles.js" defer></script></body>', 1)
+        changed = True
+    scale = getattr(g, "ui_scale", 1.0) or 1.0
+    if abs(scale - 1.0) >= 0.001 and "</head>" in html:
+        marker = f'<style id="ui-scale">html {{ zoom: {scale:g}; }}</style>'
+        html = html.replace("</head>", marker + "</head>", 1)
+        changed = True
+    if changed:
+        response.set_data(html)
     return response
 
 @app.route("/")

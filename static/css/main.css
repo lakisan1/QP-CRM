@@ -1329,3 +1329,62 @@ td img {
     align-items: center;
     flex-wrap: wrap;
 }
+
+/* -------------------------------------------------------------------------
+   Required-field titles as red pills (user request 2026-12-11, final shape)
+
+   The label text itself is the pill -- "Brend *" in a red chip -- instead of
+   a separate "obavezno" marker. Optional fields keep the plain label text.
+   static/js/field-titles.js wraps the title at runtime on every page (so the
+   standard is app-wide without touching every template); these styles are
+   the pill itself.
+   ------------------------------------------------------------------------- */
+.field-title {
+    display: inline-block;
+    padding: 1px 9px;
+    border-radius: 20px;
+    background-color: var(--accent-danger);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    vertical-align: middle;
+}
+
+/* Keep the asterisk and the control text readable in both states. */
+label > small,
+label > .device-muted {
+    color: var(--text-muted);
+}
+
+
+/* -------------------------------------------------------------------------
+   Offer add-item panel (user request 2026-12-11)
+
+   The catalog picker is the PRIMARY control (red "obavezno" title); the name
+   field below it is only a small override for the printed name -- visually
+   secondary, with the chosen product's name shown as its placeholder.
+   ------------------------------------------------------------------------- */
+.offer-item-name {
+    /* Visually a sub-field: indented under the catalog picker, with a thin
+       rule so the hierarchy is obvious without any helper text. */
+    margin: 0 0 10px 14px;
+    padding-left: 12px;
+    border-left: 2px solid var(--border-color);
+}
+
+.offer-item-name label {
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.offer-item-name input {
+    padding: 7px 10px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.offer-item-name input:focus {
+    color: var(--text-main);
+}
