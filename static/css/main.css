@@ -1791,9 +1791,16 @@ body:has(.offer-save-bar) {
 
 .offer-add-main {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 90px 130px auto;
+    /* Product picker on its own full-width row (user request 2026-12-14);
+       quantity, price and the add button sit below it. */
+    grid-template-columns: 90px 130px auto;
     gap: 10px;
     align-items: end;
+    justify-content: start;
+}
+
+.offer-add-search {
+    grid-column: 1 / -1;
 }
 
 .offer-add-main select,
@@ -1843,11 +1850,7 @@ body:has(.offer-save-bar) {
 
 @media (max-width: 1200px) {
     .offer-add-main {
-        grid-template-columns: 1fr 1fr;
-    }
-
-    .offer-add-search {
-        grid-column: 1 / -1;
+        grid-template-columns: 90px 130px auto;
     }
 }
 
