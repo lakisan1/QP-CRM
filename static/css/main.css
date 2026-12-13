@@ -1666,18 +1666,6 @@ body:has(.offer-save-bar) {
     box-shadow: 0 0 0 2px rgba(231, 76, 60, 0.25);
 }
 
-/* The add-item panel sticks on desktop only (it stacks below 1200px). */
-@media (min-width: 1200px) {
-    .offer-items-form {
-        position: sticky;
-        top: 12px;
-        align-self: start;
-        max-height: calc(100vh - 24px);
-        overflow-y: auto;
-        padding-right: 4px;
-    }
-}
-
 @media (max-width: 700px) {
     .offer-save-bar {
         padding: 8px 12px;
@@ -1754,5 +1742,172 @@ body:has(.offer-save-bar) {
     .offer-save-bar {
         flex-wrap: wrap;
         gap: 8px;
+    }
+}
+
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Offer form: horizontal "Artikli" bar above the items table (2026-12-13).
+   ───────────────────────────────────────────────────────────────────────── */
+.offer-add-bar {
+    position: relative;
+}
+
+.offer-add-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.offer-add-head h2 {
+    margin: 0;
+}
+
+.filter-popover {
+    position: relative;
+}
+
+.filter-popover > summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.filter-popover > summary::-webkit-details-marker {
+    display: none;
+}
+
+.filter-popover-items {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 40;
+    min-width: 260px;
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.filter-popover-items label {
+    display: block;
+    margin-bottom: 10px;
+    font-size: 13px;
+}
+
+.filter-popover-items select {
+    width: 100%;
+    margin-bottom: 0;
+}
+
+.filter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--accent-primary);
+    color: var(--accent-primary);
+    font-size: 12px;
+    text-decoration: none;
+}
+
+.filter-chip:hover {
+    text-decoration: none;
+    background-color: var(--bg-input);
+}
+
+.offer-add-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 90px 130px auto;
+    gap: 10px;
+    align-items: end;
+}
+
+.offer-add-main select,
+.offer-add-main input {
+    margin-bottom: 0;
+}
+
+.offer-add-extra {
+    margin-top: 10px;
+}
+
+.offer-add-extra > summary {
+    cursor: pointer;
+    color: var(--accent-primary);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.offer-add-extra-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 10px;
+}
+
+.temp-product {
+    margin-top: 10px;
+}
+
+.temp-product > summary {
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.temp-product form {
+    margin-top: 10px;
+}
+
+.footer-total {
+    margin-right: auto;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.footer-total strong {
+    color: var(--accent-success);
+}
+
+@media (min-width: 1200px) {
+    .offer-add-bar {
+        position: sticky;
+        top: 8px;
+        z-index: 20;
+    }
+}
+
+@media (max-width: 1200px) {
+    .offer-add-main {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .offer-add-search {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (max-width: 700px) {
+    .offer-add-main {
+        grid-template-columns: 1fr;
+    }
+
+    .offer-add-search {
+        grid-column: auto;
+    }
+
+    .offer-add-extra-grid {
+        grid-template-columns: 1fr;
     }
 }

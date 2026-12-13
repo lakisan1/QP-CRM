@@ -283,124 +283,107 @@
 </div>
 
 {% if offer and offer.id %}
-<div class="grid-2-col-asymmetric" id="section-items" style="margin-top: 30px;">
-    <!-- LEFT: Add item form -->
-    <div class="offer-items-form">
-        <div class="card">
+<div id="section-items" style="margin-top: 30px;">
+    <div class="card offer-add-bar" id="offer-add-bar">
+        <div class="offer-add-head">
             <h2>Artikli</h2>
-
-            <!-- Filter for products (brand, category, name) -->
-            <form method="get" action="{{ url_for('offer.edit_offer', offer_id=offer.id) }}">
-                <p>
-                    <label>Brand:
-                        <select name="brand" class="searchable-select" onchange="this.form.submit()">
-                            <option value="">-- all brands --</option>
-                            {% for b in brand_options %}
-                            <option value="{{ b }}" {% if brand_filter==b %}selected{% endif %}>{{ b }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                </p>
-                <p>
-                    <label>Category:
-                        <select name="category" class="searchable-select" onchange="this.form.submit()">
-                            <option value="">-- all categories --</option>
-                            {% for c in category_options %}
-                            <option value="{{ c }}" {% if category_filter==c %}selected{% endif %}>{{ c }}</option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                </p>
-
-                <p>
-                    <a href="{{ url_for('offer.edit_offer', offer_id=offer.id, clear=1) }}" class="btn btn-secondary btn-sm"
-                        id="btn-reset-filter">Reset pretrage</a>
-                </p>
-            </form>
-
-            <hr>
-
-            <!-- Add item form -->
-            <form method="post">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="action" value="add_item">
-                <p>
-                    <label>Proizvod *:<br>
-                        <select name="product_id" id="product_select" class="searchable-select" required>
-                            <option value="">-- free text item (nema u katalogu) --</option>
-                            {% for p in products %}
-                            <option value="{{ p.id }}" data-name="{{ p.name }}"
-                                data-description="{{ p.description or '' }}"
-                                data-price="{% if p.latest_price is not none %}{{ '%.2f' % p.latest_price }}{% endif %}"
-                                {% if selected_product_id and selected_product_id|int==p.id %}selected{% endif %}>
-                                {{ p.name }}{% if p.brand %} ({{ p.brand }}){% endif %}
-                                {% if p.category %} [{{ p.category }}]{% endif %}
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                </p>
-
-                <div class="offer-item-name">
-                    <label>Naziv u ponudi (opciono):<br>
-                        <input type="text" name="item_name" placeholder="Naziv izabranog proizvoda">
-                    </label>
-                </div>
-                <p>
-                    <label>Opis:<br>
-                        <textarea name="item_description" id="item_description" rows="5"></textarea>
-                    </label>
-                </p>
-                <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px;">
-                    <p>
-                        <label>Kolicina:<br>
-                            <input type="number" step="any" name="quantity" value="1">
+            <details class="filter-popover">
+                <summary class="btn btn-secondary btn-sm">Filteri ▾</summary>
+                <div class="filter-popover-items">
+                    <form method="get" action="{{ url_for('offer.edit_offer', offer_id=offer.id) }}">
+                        <label>Brend
+                            <select name="brand" class="searchable-select" onchange="this.form.submit()">
+                                <option value="">-- svi brendovi --</option>
+                                {% for b in brand_options %}
+                                <option value="{{ b }}" {% if brand_filter==b %}selected{% endif %}>{{ b }}</option>
+                                {% endfor %}
+                            </select>
                         </label>
-                    </p>
-                    <p>
-                        <label>Cena kom:<br>
-                            <input type="number" step="any" name="unit_price">
+                        <label>Kategorija
+                            <select name="category" class="searchable-select" onchange="this.form.submit()">
+                                <option value="">-- sve kategorije --</option>
+                                {% for c in category_options %}
+                                <option value="{{ c }}" {% if category_filter==c %}selected{% endif %}>{{ c }}</option>
+                                {% endfor %}
+                            </select>
                         </label>
-                    </p>
-                    {% if enable_product_discount %}
-                    <p>
-                        <label>Popust %:<br>
-                            <input type="number" step="any" name="discount_percent" value="0">
-                        </label>
-                    </p>
-                    {% endif %}
-                </div>
-                <p>
-                    <button type="submit" class="btn btn-primary" style="width: 100%;">Dodaj u ponudu</button>
-                </p>
-            </form>
-
-            <!-- Quick new product (TEMP) -->
-            <hr>
-            <details>
-                <summary style="cursor: pointer; font-weight: bold; color: var(--text-muted);">Dodavanje novog proizvoda
-                    (TEMP)</summary>
-                <div
-                    style="margin-top: 15px; padding: 15px; border: 1px solid var(--border-color); border-radius: 6px;">
-                    <form method="post" id="new-product-form">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                        <input type="hidden" name="action" value="create_temp_product">
-                        <p>
-                            <input type="text" name="new_product_name" id="new_product_name" required
-                                placeholder="Naziv novog proizvoda">
-                        </p>
-                        <p>
-                            <textarea name="new_product_desc" placeholder="Opis proizvoda (opciono)"
-                                rows="2"></textarea>
-                        </p>
-                        <button type="submit" class="btn btn-warning btn-sm">Kreiraj i dodaj</button>
+                        <a href="{{ url_for('offer.edit_offer', offer_id=offer.id, clear=1) }}"
+                            class="btn btn-secondary btn-sm" id="btn-reset-filter">Reset</a>
                     </form>
                 </div>
             </details>
         </div>
+
+        {% if brand_filter or category_filter %}
+        <div class="filter-chips">
+            {% if brand_filter %}
+            <a class="filter-chip"
+                href="{{ url_for('offer.edit_offer', offer_id=offer.id, brand='') }}">Brend: {{ brand_filter }} <span>✕</span></a>
+            {% endif %}
+            {% if category_filter %}
+            <a class="filter-chip"
+                href="{{ url_for('offer.edit_offer', offer_id=offer.id, category='') }}">Kategorija: {{ category_filter }} <span>✕</span></a>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <form method="post" id="add-item-form">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="add_item">
+            <div class="offer-add-main">
+                <div class="offer-add-search">
+                    <select name="product_id" id="product_select" class="searchable-select" required
+                        aria-label="Proizvod">
+                        <option value="">-- free text item (nema u katalogu) --</option>
+                        {% for p in products %}
+                        <option value="{{ p.id }}" data-name="{{ p.name }}"
+                            data-description="{{ p.description or '' }}"
+                            data-price="{% if p.latest_price is not none %}{{ '%.2f' % p.latest_price }}{% endif %}"
+                            {% if selected_product_id and selected_product_id|int==p.id %}selected{% endif %}>
+                            {{ p.name }}{% if p.brand %} ({{ p.brand }}){% endif %}
+                            {% if p.category %} [{{ p.category }}]{% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <input type="number" step="any" name="quantity" value="1" class="offer-add-qty"
+                    aria-label="Količina" placeholder="Kom">
+                <input type="number" step="any" name="unit_price" class="offer-add-price"
+                    aria-label="Cena kom" placeholder="Cena">
+                <button type="submit" class="btn btn-primary">Dodaj u ponudu</button>
+            </div>
+
+            <details class="offer-add-extra">
+                <summary>Više</summary>
+                <div class="offer-add-extra-grid">
+                    <label>Naziv u ponudi (opciono)
+                        <input type="text" name="item_name" placeholder="Naziv izabranog proizvoda">
+                    </label>
+                    <label>Opis
+                        <textarea name="item_description" id="item_description" rows="4"></textarea>
+                    </label>
+                    {% if enable_product_discount %}
+                    <label>Popust %
+                        <input type="number" step="any" name="discount_percent" value="0">
+                    </label>
+                    {% endif %}
+                </div>
+            </details>
+        </form>
+
+        <details class="temp-product">
+            <summary>Novi proizvod (TEMP)</summary>
+            <form method="post" id="new-product-form">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="create_temp_product">
+                <input type="text" name="new_product_name" id="new_product_name" required
+                    placeholder="Naziv novog proizvoda">
+                <textarea name="new_product_desc" placeholder="Opis proizvoda (opciono)" rows="2"></textarea>
+                <button type="submit" class="btn btn-warning btn-sm">Kreiraj i dodaj</button>
+            </form>
+        </details>
     </div>
 
-    <!-- RIGHT: items table + totals (Wrapped in Card) -->
     <div class="offer-items-table-section card">
         <table class="offer-items-table">
             <thead>
@@ -455,8 +438,9 @@
                 {% endfor %}
             </tbody>
         </table>
+    </div>
 
-        <div class="card offer-totals" style="margin-left: auto; max-width: 400px; padding: 15px; box-shadow: none;">
+    <div class="card offer-totals" style="margin-left: auto; max-width: 400px; padding: 15px; box-shadow: none;">
             <!-- Flat nested card -->
             <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
                 <span>SUMA:</span>
@@ -505,14 +489,12 @@
                 <span>{{ format_amount(offer.total_gross or 0) }}</span>
             </div>
         </div>
-    </div>
 </div>
 {% endif %}
-</div>
-
 <div class="offer-save-bar" id="offer-save-bar" data-saved="{{ '1' if request.args.get('saved') == '1' else '0' }}">
     <span class="save-state" id="save-state"></span>
     {% if offer and offer.id %}
+    <span class="footer-total">Za uplatu: <strong>{{ format_amount(offer.total_gross or 0) }}</strong></span>
     <a href="{{ url_for('offer.offer_pdf_cenovnik', offer_id=offer.id) }}"
         id="btn-print-no-totals" class="btn btn-warning" target="_blank">Print Cenovnik</a>
     <div class="print-split">
@@ -743,8 +725,10 @@
         const descTextarea = document.querySelector('textarea[name="item_description"]');
         const priceInput = document.querySelector('input[name="unit_price"]');
 
-        let easyMDE;
-        if (descTextarea) {
+        let easyMDE = null;
+        const itemExtra = document.querySelector('.offer-add-extra');
+        function initItemEditor() {
+            if (!descTextarea || easyMDE) return;
             easyMDE = new EasyMDE({
                 element: descTextarea,
                 status: false,
@@ -753,6 +737,34 @@
                 toolbar: ["bold", "italic", "heading", "|", "quote", "unordered-list", "ordered-list", "|", "link", "preview"]
             });
         }
+        if (descTextarea) {
+            if (!itemExtra || itemExtra.open) initItemEditor();
+            if (itemExtra) {
+                itemExtra.addEventListener('toggle', function () {
+                    if (itemExtra.open) initItemEditor();
+                });
+            }
+        }
+
+        // Enter in the price field adds the item (the common flow).
+        const addItemForm = document.getElementById('add-item-form');
+        const addPriceField = addItemForm ? addItemForm.querySelector('input[name="unit_price"]') : null;
+        if (addPriceField) {
+            addPriceField.addEventListener('keydown', function (e) {
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                if (addItemForm.requestSubmit) addItemForm.requestSubmit();
+                else addItemForm.submit();
+            });
+        }
+
+        // Popovers close on outside clicks.
+        document.addEventListener('click', function (e) {
+            const pop = document.querySelector('.filter-popover');
+            if (pop && pop.open && !e.target.closest('.filter-popover')) {
+                pop.open = false;
+            }
+        });
 
         function fillFromSelection() {
             if (!productSelect || !nameInput || !descTextarea) return;
