@@ -6,8 +6,10 @@
     <title>{{ _('Settings') }}</title>
     <link rel="icon" type="image/png" href="/app_assets/favicon.png">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {# No page-local viewport/webfont here (2026-12-13): the settings page
+       must render on a phone exactly like every other app page, which relies
+       on main.css and the system font stack. A local viewport made the page
+       bigger and the shared header behave differently on mobile. #}
 </head>
 
 <body>
