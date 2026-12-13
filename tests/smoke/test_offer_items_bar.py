@@ -46,6 +46,9 @@ def test_items_bar_is_above_a_full_width_table():
     # order: add bar -> table card -> totals
     assert html.index("offer-add-bar") < html.index("offer-items-table-section")
     assert html.index("offer-items-table-section") < html.index("offer-totals")
+    # reorder: drag handle + up/down arrows (one position per click)
+    assert 'class="move-btn move-up"' in html
+    assert 'class="move-btn move-down"' in html
     # the old left panel is gone
     assert "offer-items-form" not in html
 

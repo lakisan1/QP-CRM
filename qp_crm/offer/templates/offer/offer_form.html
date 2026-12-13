@@ -382,7 +382,7 @@
         <table class="offer-items-table">
             <thead>
                 <tr>
-                    <th style="width: 60px;">Move</th> <!-- Drag handle widened and labeled -->
+                    <th style="width: 80px;">Move</th> <!-- Drag handle widened and labeled -->
                     <th style="width: 40px;">Actions</th> <!-- Actions narrowed -->
                     <th style="width: 30px;">br.</th>
                     <th>Fotografija</th>
@@ -398,7 +398,17 @@
             <tbody id="items-body">
                 {% for it in items %}
                 <tr data-id="{{ it.id }}">
-                    <td class="drag-handle" style="text-align: center;">☰</td>
+                    <td style="text-align: center;">
+                        <span class="move-controls">
+                            <button type="button" class="move-btn move-up"
+                                title="Pomeri gore" aria-label="Pomeri gore"
+                                {% if loop.first %}disabled{% endif %}>▲</button>
+                            <span class="drag-handle" title="Prevuci za promenu reda">☰</span>
+                            <button type="button" class="move-btn move-down"
+                                title="Pomeri dole" aria-label="Pomeri dole"
+                                {% if loop.last %}disabled{% endif %}>▼</button>
+                        </span>
+                    </td>
                     <td style="text-align: center;">
                         <form method="post" onsubmit="return confirm('Delete this item?');">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
@@ -933,42 +943,78 @@
             });
         }
 
-        // --- Drag and drop reordering ---
+        // --- Reordering (drag handle + up/down arrows) ---
+        // ONLY the item rows: a product description may contain a markdown
+        // TABLE (the 'extra' markdown extension renders a real <table><tr>
+        // inside the description cell), so a bare querySelectorAll('tr')
+        // counted those nested rows too -- the visible "BR." numbers then
+        // jumped right after a drag and only a page refresh (server
+        // loop.index) fixed them (user report 2026-11-04). Every item row
+        // carries data-id; nested description rows never do.
         const itemsBody = document.getElementById('items-body');
         if (itemsBody) {
+            const reorderUrl = "{{ url_for('offer.update_item_order', offer_id=offer.id) if offer and offer.id else '#' }}";
+
+            function itemRows() {
+                return Array.from(itemsBody.querySelectorAll('tr[data-id]'));
+            }
+
+            function renumberItemRows() {
+                const rows = itemRows();
+                rows.forEach((tr, index) => {
+                    const idxCell = tr.querySelector('.row-index');
+                    if (idxCell) idxCell.textContent = index + 1;
+                    const up = tr.querySelector('.move-up');
+                    const down = tr.querySelector('.move-down');
+                    if (up) up.disabled = index === 0;
+                    if (down) down.disabled = index === rows.length - 1;
+                });
+            }
+
+            function persistItemOrder() {
+                const itemIds = itemRows().map(tr => tr.dataset.id);
+                fetch(reorderUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-CSRF-Token": "{{ csrf_token() }}" },
+                    body: JSON.stringify({ item_ids: itemIds })
+                })
+                    .then(resp => resp.json())
+                    .then(data => {
+                        if (!data.success) {
+                            alert("Greška: " + data.message);
+                            window.location.reload();
+                        }
+                    })
+                    .catch(err => {
+                        console.error(err);
+                        alert("Greška pri slanju na server.");
+                        window.location.reload();
+                    });
+            }
+
+            // Up/down arrows: move the row by exactly one position.
+            itemsBody.addEventListener('click', function (e) {
+                const button = e.target.closest('.move-btn');
+                if (!button) return;
+                e.preventDefault();
+                const row = button.closest('tr[data-id]');
+                const rows = itemRows();
+                const index = rows.indexOf(row);
+                if (button.classList.contains('move-up')) {
+                    if (index > 0) itemsBody.insertBefore(row, rows[index - 1]);
+                } else if (index >= 0 && index < rows.length - 1) {
+                    itemsBody.insertBefore(rows[index + 1], row);
+                }
+                renumberItemRows();
+                persistItemOrder();
+            });
+
             new Sortable(itemsBody, {
                 handle: '.drag-handle',
                 animation: 150,
                 onEnd: function () {
-                    const itemIds = [];
-                    // ONLY the item rows: a product description may contain a
-                    // markdown TABLE (the 'extra' markdown extension renders a
-                    // real <table><tr> inside the description cell), so a bare
-                    // querySelectorAll('tr') counted those nested rows too --
-                    // the visible "BR." numbers then jumped right after a drag
-                    // and only a page refresh (server loop.index) fixed them
-                    // (user report 2026-11-04). Every item row carries
-                    // data-id; nested description rows never do.
-                    itemsBody.querySelectorAll('tr[data-id]').forEach((tr, index) => {
-                        itemIds.push(tr.dataset.id);
-                        // Update visual row index
-                        const idxCell = tr.querySelector('.row-index');
-                        if (idxCell) idxCell.textContent = index + 1;
-                    });
-
-                    fetch("{{ url_for('offer.update_item_order', offer_id=offer.id) if offer and offer.id else '#' }}", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json", "X-CSRF-Token": "{{ csrf_token() }}" },
-                        body: JSON.stringify({ item_ids: itemIds })
-                    })
-                        .then(resp => resp.json())
-                        .then(data => {
-                            if (!data.success) alert("Greška: " + data.message);
-                        })
-                        .catch(err => {
-                            console.error(err);
-                            alert("Greška pri slanju na server.");
-                        });
+                    renumberItemRows();
+                    persistItemOrder();
                 }
             });
         }

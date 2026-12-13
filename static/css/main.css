@@ -2002,3 +2002,38 @@ body:has(.offer-save-bar) {
 @keyframes pdf-spin {
     to { transform: rotate(360deg); }
 }
+
+/* Up/down move buttons next to the drag handle (user request 2026-12-14). */
+.move-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.move-btn {
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 1;
+    padding: 4px 5px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.move-btn:hover:not(:disabled) {
+    background-color: var(--table-hover);
+    color: var(--text-main);
+}
+
+.move-btn:disabled {
+    opacity: 0.25;
+    cursor: default;
+}
+
+.drag-handle {
+    color: var(--text-muted);
+    cursor: grab;
+    padding: 0 2px;
+}
