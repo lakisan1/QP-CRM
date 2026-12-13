@@ -171,11 +171,19 @@
         {% endif %}
 </div>
 
+<div id="pdf-loading" class="pdf-loading" hidden role="status" aria-live="polite">
+    <div class="pdf-loading-box">
+        <span class="pdf-spinner"></span>
+        <span>Priprema PDF-a…</span>
+    </div>
+</div>
+
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         // Find all PDF download buttons
+        const pdfLoading = document.getElementById('pdf-loading');
         document.querySelectorAll('.pdf-download-btn').forEach(btn => {
-            btn.addEventListener('click', function (e) {
+            btn.addEventListener('click', async function (e) {
                 e.preventDefault(); // Prevent standard navigation
 
                 const url = this.href;
@@ -183,7 +191,15 @@
 
                 // Call the globally shared function from pdf_utils.js
                 if (typeof downloadPdfWithPrompt === 'function') {
-                    downloadPdfWithPrompt(url, filename);
+                    if (pdfLoading) pdfLoading.hidden = false;
+                    try {
+                        await downloadPdfWithPrompt(url, filename);
+                    } catch (err) {
+                        console.error(err);
+                        alert("Greška pri pripremi PDF-a.");
+                    } finally {
+                        if (pdfLoading) pdfLoading.hidden = true;
+                    }
                 } else {
                     console.error("downloadPdfWithPrompt not found. Make sure pdf_utils.js is loaded.");
                     // Fallback to regular navigation

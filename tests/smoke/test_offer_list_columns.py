@@ -17,3 +17,5 @@ def test_offers_list_narrow_number_and_country_columns():
     assert 'style="width: 90px;">Država' in html
     # customer name column has no width -> it absorbs the remaining space
     assert '<th scope="col">Naziv musterije</th>' in html
+    # PDF download buttons show the same preparation spinner as the form
+    assert 'id="pdf-loading"' in html
