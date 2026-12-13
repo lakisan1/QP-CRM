@@ -23,10 +23,82 @@
         <a href="{{ url_for('contacts.new_contact', return_to=request.path) }}" class="btn btn-success" id="btn-new-musterija" style="margin-bottom: 1px;">+ Dodaj novu musteriju</a>
     </div>
     <small id="musterija-hint" style="display: block; margin-top: 8px; color: var(--text-muted);">Prvo izaberite postojeću musteriju ili je dodajte u Imenik — preostala polja se automatski popune.</small>
+                <div id="musterija-rest" style="display: none;">
+                    <details class="musterija-details">
+                        <summary>Podaci musterije (izmeni)</summary>
+                <p>
+                    <label>Naziv musterije:<br>
+                        <input form="offer-header-form" type="text" name="client_name" required class="long-input"
+                            value="{{ offer.client_name if offer else (prefill.client_name if prefill and prefill.client_name else '') }}">
+                    </label>
+                </p>
+                <p>
+                    <label>Država:<br>
+                        <select form="offer-header-form" name="country" required class="long-input">
+                            <option value="">-- {% if current_language == 'en' %}Choose a country{% else %}Izaberite
+                                državu{% endif %} --</option>
+                            {% for c in countries %}
+                            <option value="{{ c.name }}" {% if (offer and offer.country==c.name) or (not offer and
+                                default_country==c.name) %}selected{% endif %}>
+                                {% if current_language == 'en' %}{{ c.name_en }}{% else %}{{ c.name }}{% endif %} ({{
+                                c.code }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </p>
+                <p>
+                    <label>Lokacija (rad na objektu/sajtu):<br>
+                        <select form="offer-header-form" name="picked_site_ref" id="site-select" class="long-input">
+                            <option value="">-- glavna adresa musterije --</option>
+                        </select>
+                        <small id="site-hint" style="color: var(--text-muted);">Lokacije se pune kad izaberete musteriju; prazno = glavna adresa iz imenika.</small>
+                    </label>
+                </p>
+                <p>
+                    <label>Adresa musterije:{% if mandatory_fields.req_client_address %} <span
+                            style="color:red">*</span>{% endif %}<br>
+                        <input form="offer-header-form" type="text" name="client_address" class="long-input"
+                            value="{{ offer.client_address if offer else (prefill.client_address if prefill and prefill.client_address else '') }}" {% if
+                            mandatory_fields.req_client_address %}required{% endif %}>
+                    </label>
+                </p>
+                <p>
+                    <label>eMail musterije:{% if mandatory_fields.req_client_email %} <span style="color:red">*</span>{%
+                        endif %}<br>
+                        <input form="offer-header-form" type="text" name="client_email" class="long-input"
+                            value="{{ offer.client_email if offer else (prefill.client_email if prefill and prefill.client_email else '') }}" {% if mandatory_fields.req_client_email
+                            %}required{% endif %} placeholder="email1@test.com; email2@test.com">
+                    </label>
+                </p>
+                <p>
+                    <label>Broj telefona musterije:{% if mandatory_fields.req_client_phone %} <span
+                            style="color:red">*</span>{% endif %}<br>
+                        <input form="offer-header-form" type="text" name="client_phone" class="long-input"
+                            value="{{ offer.client_phone if offer else (prefill.client_phone if prefill and prefill.client_phone else '') }}" {% if
+                            mandatory_fields.req_client_phone %}required{% endif %}>
+                    </label>
+                </p>
+                <p>
+                    <label>PIB:{% if mandatory_fields.req_client_pib %} <span style="color:red">*</span>{% endif %}<br>
+                        <input form="offer-header-form" type="text" name="client_pib" class="long-input"
+                            value="{{ offer.client_pib if offer else (prefill.client_pib if prefill and prefill.client_pib else '') }}" {% if mandatory_fields.req_client_pib
+                            %}required{% endif %}>
+                    </label>
+                </p>
+                <p>
+                    <label>MB:{% if mandatory_fields.req_client_mb %} <span style="color:red">*</span>{% endif %}<br>
+                        <input form="offer-header-form" type="text" name="client_mb" class="long-input"
+                            value="{{ offer.client_mb if offer else (prefill.client_mb if prefill and prefill.client_mb else '') }}" {% if mandatory_fields.req_client_mb
+                            %}required{% endif %}>
+                    </label>
+                </p>
+                    </details>
+                </div>
 </div>
 
 <div class="card" id="offer-main-card" data-existing-offer="{{ 1 if offer and offer.id else 0 }}">
-    <form method="post">
+    <form method="post" id="offer-header-form">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="update_header">
         {# Directory party link (P5-unification). The step-1 picker (outside
@@ -72,80 +144,7 @@
                     </label>
                 </p>
 
-                <h2 style="margin-top:20px;">Musterija</h2>
-                {# ── Musterija-first gate (P5-unification) ──────────────────
-                   Picker lives in step-1 card above; these snapshot fields
-                   (editable, pre-filled from the directory) stay hidden
-                   until a party is picked. #}
-                <div id="musterija-rest" style="display: none;">
-                <p>
-                    <label>Naziv musterije:<br>
-                        <input type="text" name="client_name" required class="long-input"
-                            value="{{ offer.client_name if offer else (prefill.client_name if prefill and prefill.client_name else '') }}">
-                    </label>
-                </p>
-                <p>
-                    <label>Država:<br>
-                        <select name="country" required class="long-input">
-                            <option value="">-- {% if current_language == 'en' %}Choose a country{% else %}Izaberite
-                                državu{% endif %} --</option>
-                            {% for c in countries %}
-                            <option value="{{ c.name }}" {% if (offer and offer.country==c.name) or (not offer and
-                                default_country==c.name) %}selected{% endif %}>
-                                {% if current_language == 'en' %}{{ c.name_en }}{% else %}{{ c.name }}{% endif %} ({{
-                                c.code }})
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                </p>
-                <p>
-                    <label>Lokacija (rad na objektu/sajtu):<br>
-                        <select name="picked_site_ref" id="site-select" class="long-input">
-                            <option value="">-- glavna adresa musterije --</option>
-                        </select>
-                        <small id="site-hint" style="color: var(--text-muted);">Lokacije se pune kad izaberete musteriju; prazno = glavna adresa iz imenika.</small>
-                    </label>
-                </p>
-                <p>
-                    <label>Adresa musterije:{% if mandatory_fields.req_client_address %} <span
-                            style="color:red">*</span>{% endif %}<br>
-                        <input type="text" name="client_address" class="long-input"
-                            value="{{ offer.client_address if offer else (prefill.client_address if prefill and prefill.client_address else '') }}" {% if
-                            mandatory_fields.req_client_address %}required{% endif %}>
-                    </label>
-                </p>
-                <p>
-                    <label>eMail musterije:{% if mandatory_fields.req_client_email %} <span style="color:red">*</span>{%
-                        endif %}<br>
-                        <input type="text" name="client_email" class="long-input"
-                            value="{{ offer.client_email if offer else (prefill.client_email if prefill and prefill.client_email else '') }}" {% if mandatory_fields.req_client_email
-                            %}required{% endif %} placeholder="email1@test.com; email2@test.com">
-                    </label>
-                </p>
-                <p>
-                    <label>Broj telefona musterije:{% if mandatory_fields.req_client_phone %} <span
-                            style="color:red">*</span>{% endif %}<br>
-                        <input type="text" name="client_phone" class="long-input"
-                            value="{{ offer.client_phone if offer else (prefill.client_phone if prefill and prefill.client_phone else '') }}" {% if
-                            mandatory_fields.req_client_phone %}required{% endif %}>
-                    </label>
-                </p>
-                <p>
-                    <label>PIB:{% if mandatory_fields.req_client_pib %} <span style="color:red">*</span>{% endif %}<br>
-                        <input type="text" name="client_pib" class="long-input"
-                            value="{{ offer.client_pib if offer else (prefill.client_pib if prefill and prefill.client_pib else '') }}" {% if mandatory_fields.req_client_pib
-                            %}required{% endif %}>
-                    </label>
-                </p>
-                <p>
-                    <label>MB:{% if mandatory_fields.req_client_mb %} <span style="color:red">*</span>{% endif %}<br>
-                        <input type="text" name="client_mb" class="long-input"
-                            value="{{ offer.client_mb if offer else (prefill.client_mb if prefill and prefill.client_mb else '') }}" {% if mandatory_fields.req_client_mb
-                            %}required{% endif %}>
-                    </label>
-                </p>
-                </div>{# /musterija-rest — visible once a musterija is chosen #}
+
             </div>
 
             <!-- Col 2: Payment Info -->
@@ -984,6 +983,16 @@
                 });
             }
         }
+
+        // Customer fields live in a collapsible under step 1. Native
+        // validation cannot focus a required control inside a CLOSED
+        // <details>, so open it when one of them is invalid.
+        document.querySelectorAll('details.musterija-details [required]').forEach(function (el) {
+            el.addEventListener('invalid', function () {
+                const details = el.closest('details');
+                if (details) details.open = true;
+            });
+        });
 
         // --- Print and Send logic ---
         const btnPrintSend = document.getElementById('btn-print-send');

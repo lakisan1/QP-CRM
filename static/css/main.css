@@ -1499,3 +1499,23 @@ label > .device-muted {
         gap: 12px;
     }
 }
+
+
+/* Offer form: customer snapshot fields are a collapsible under step 1
+   (user request 2026-12-13) -- the directory picker stays the primary UI,
+   the editable fields only appear on demand. */
+.musterija-details {
+    margin-top: 12px;
+}
+
+.musterija-details > summary {
+    cursor: pointer;
+    color: var(--accent-primary);
+    font-weight: 600;
+    font-size: 14px;
+    padding: 4px 0;
+}
+
+.musterija-details[open] > summary {
+    margin-bottom: 10px;
+}
