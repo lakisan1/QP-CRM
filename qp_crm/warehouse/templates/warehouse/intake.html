@@ -4,8 +4,7 @@
 {% block content %}
 <h1>Ulaz / Izlaz</h1>
 
-<form method="post" class="card" id="intake-form"
-      style="max-width:900px;display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+<form method="post" class="card intake-form" id="intake-form">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 
     <label>

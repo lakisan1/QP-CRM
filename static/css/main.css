@@ -1388,3 +1388,114 @@ label > .device-muted {
 .offer-item-name input:focus {
     color: var(--text-main);
 }
+
+
+/* ─────────────────────────────────────────────────────────────────────────
+   Mobile pass (2026-12-13)
+
+   The app is desktop-first; every rule below sits inside the breakpoint, so
+   the desktop layout is byte-for-byte unchanged. Priority pages: Prodaja
+   price list, Podešavanja, Magacin Ulaz/Izlaz (the phone apps).
+   ───────────────────────────────────────────────────────────────────────── */
+.intake-form {
+    max-width: 900px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+
+@media (max-width: 700px) {
+    body {
+        padding: 12px;
+    }
+
+    .card,
+    .container {
+        padding: 14px;
+    }
+
+    h1 {
+        font-size: 22px;
+    }
+
+    /* Shared header: the pills wrap instead of pushing the page sideways. */
+    nav {
+        flex-wrap: wrap;
+        padding: 10px 12px;
+        gap: 10px;
+    }
+
+    .nav-links {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    nav a {
+        padding: 7px 12px;
+        font-size: 13px;
+    }
+
+    /* iOS zooms a focused control whose font is below 16px. */
+    input,
+    select,
+    textarea {
+        font-size: 16px;
+    }
+
+    /* Wide tables scroll inside their card, so the page itself never gets a
+       horizontal scrollbar. :has() keeps TomSelect dropdowns (cards without
+       a table) unclipped. */
+    .card:has(table),
+    .container:has(table) {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    /* Filter bars: each field gets its own full-width row. */
+    .filter-row {
+        gap: 10px;
+    }
+
+    .filter-row > label {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .filter-row > label > div {
+        width: 100% !important;
+    }
+
+    .filter-row input,
+    .filter-row select {
+        width: 100% !important;
+        min-width: 0;
+    }
+
+    /* Action rows: stack the buttons and keep them big enough to tap. */
+    .form-actions {
+        flex-wrap: wrap;
+    }
+
+    .form-actions .btn,
+    .form-actions button {
+        flex: 1 1 100%;
+    }
+
+    button,
+    .btn {
+        min-height: 42px;
+    }
+
+    .intake-form {
+        grid-template-columns: 1fr;
+    }
+
+    .detail-action-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .ui-scale-form {
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+}

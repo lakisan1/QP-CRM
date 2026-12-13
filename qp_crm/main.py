@@ -163,6 +163,15 @@ def inject_ui_scale(response):
     except (RuntimeError, UnicodeDecodeError):
         return response
     changed = False
+    # One shared viewport for every app page (2026-12-13): without it a phone
+    # renders a ~980px canvas scaled down, which made mobile layout and the
+    # header behave inconsistently. Pages that already carry one are skipped.
+    if 'name="viewport"' not in html and "</head>" in html:
+        html = html.replace(
+            "</head>",
+            '<meta name="viewport" content="width=device-width, initial-scale=1"></head>',
+            1)
+        changed = True
     if "field-titles.js" not in html and "</body>" in html:
         html = html.replace(
             "</body>",
