@@ -93,6 +93,9 @@ nav,
 }
 
 nav {
+    position: sticky;
+    top: 0;
+    z-index: 60;
     background-color: var(--nav-bg);
     padding: 12px 24px;
     border: 1px solid var(--border-color);
@@ -748,7 +751,7 @@ td img {
 
 .device-table th {
     position: sticky;
-    top: 0;
+    top: var(--app-header-offset, 0px);
     background-color: var(--table-header-bg);
     color: var(--text-muted);
     text-align: left;
@@ -1832,7 +1835,7 @@ body:has(.offer-save-bar) {
 @media (min-width: 1200px) {
     .offer-add-bar {
         position: sticky;
-        top: 8px;
+        top: calc(var(--app-header-offset, 60px) + 8px);
         z-index: 20;
     }
 }

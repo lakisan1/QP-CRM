@@ -41,3 +41,10 @@ def test_viewport_is_injected_exactly_once_on_app_pages():
 def test_login_viewport_is_not_duplicated():
     html = app.test_client().get("/login").get_data(as_text=True)
     assert html.count('name="viewport"') == 1
+
+
+def test_sticky_header_script_is_injected_app_wide():
+    client = login_client(app.test_client(), "admin")
+    for path in ("/pricing/products", "/settings/", "/warehouse/intake"):
+        html = client.get(path).get_data(as_text=True)
+        assert "sticky-header.js" in html, path

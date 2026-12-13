@@ -177,6 +177,11 @@ def inject_ui_scale(response):
             "</body>",
             '<script src="/static/js/field-titles.js" defer></script></body>', 1)
         changed = True
+    if "sticky-header.js" not in html and "</body>" in html:
+        html = html.replace(
+            "</body>",
+            '<script src="/static/js/sticky-header.js" defer></script></body>', 1)
+        changed = True
     scale = getattr(g, "ui_scale", 1.0) or 1.0
     if abs(scale - 1.0) >= 0.001 and "</head>" in html:
         marker = f'<style id="ui-scale">html {{ zoom: {scale:g}; }}</style>'
