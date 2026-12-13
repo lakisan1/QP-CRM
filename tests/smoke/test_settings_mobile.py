@@ -22,6 +22,14 @@ def test_settings_uses_the_shared_css_and_viewport():
     assert "max-width: 600px" not in html
 
 
+def test_logout_asks_for_confirmation():
+    """An accidental click must not log the user out (request 2026-12-13)."""
+    client = app.test_client()
+    html = client.get("/settings/").get_data(as_text=True)
+    assert "Da li ste sigurni da se želite odjaviti?" in html
+    assert "onclick=\"return confirm(" in html
+
+
 def test_viewport_is_injected_exactly_once_on_app_pages():
     client = login_client(app.test_client(), "admin")
     for path in ("/sale/pricelist", "/settings/", "/warehouse/intake",

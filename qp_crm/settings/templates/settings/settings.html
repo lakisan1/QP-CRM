@@ -70,7 +70,9 @@
              /logout) -->
         <div class="card">
             <div style="display: flex; justify-content: flex-start;">
-                <a href="{{ url_for('auth.logout') }}" class="btn btn-danger" style="text-decoration: none;">
+                <a href="{{ url_for('auth.logout') }}" class="btn btn-danger"
+                   style="text-decoration: none;"
+                   onclick="return confirm('Da li ste sigurni da se želite odjaviti?');">
                     {{ _('Logout') }}
                 </a>
             </div>
