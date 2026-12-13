@@ -32,8 +32,6 @@ def _make_offer(name="FAZA A Kupac DOO"):
 def test_new_offer_page_has_checklist_card_and_save_bar():
     client = login_client(app.test_client(), "admin")
     html = client.get("/offer/offers/new").get_data(as_text=True)
-    assert 'class="offer-steps"' in html
-    assert html.count('class="offer-step ') == 5
     assert 'class="musterija-summary"' in html
     assert 'id="ms-name"' in html
     assert 'class="offer-save-bar"' in html
@@ -53,8 +51,6 @@ def test_edit_page_card_steps_and_saved_tick():
     html = client.get(f"/offer/offers/{offer_id}/edit?saved=1").get_data(as_text=True)
     assert "FAZA A Kupac DOO" in html          # customer card prefilled
     assert 'data-saved="1"' in html            # saved tick armed
-    # all five steps are complete for this fully-filled offer
-    assert html.count('class="offer-step done"') == 5
     # all actions live in the footer: Print Cenovnik, Print PDF (+ caret)
     # and the "Print and send" sub-option inside the PDF menu
     assert 'id="btn-print-no-totals"' in html

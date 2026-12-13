@@ -1524,57 +1524,6 @@ label > .device-muted {
    Offer form phase A (2026-12-13): section checklist, customer card,
    sticky save bar, sticky totals, inline validation, sticky add panel.
    ───────────────────────────────────────────────────────────────────────── */
-.offer-steps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: -6px 0 18px;
-}
-
-.offer-step {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 14px 5px 6px;
-    border-radius: 999px;
-    border: 1px solid var(--border-color);
-    background-color: var(--bg-card);
-    color: var(--text-muted);
-    font-size: 13px;
-    font-weight: 500;
-    text-decoration: none;
-    transition: border-color .15s ease, color .15s ease;
-}
-
-.offer-step .n {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background-color: var(--bg-input);
-    color: var(--text-muted);
-    font-size: 12px;
-    font-weight: 700;
-}
-
-.offer-step:hover {
-    border-color: var(--accent-primary);
-    color: var(--text-main);
-    text-decoration: none;
-}
-
-.offer-step.done {
-    color: var(--text-main);
-    border-color: var(--accent-success);
-}
-
-.offer-step.done .n {
-    background-color: var(--accent-success);
-    color: #fff;
-}
-
 /* The collapsible summary IS the customer card. */
 .musterija-summary {
     display: flex;
@@ -1669,14 +1618,6 @@ body:has(.offer-save-bar) {
 @media (max-width: 700px) {
     .offer-save-bar {
         padding: 8px 12px;
-    }
-
-    .offer-steps {
-        margin-bottom: 12px;
-    }
-
-    .offer-step {
-        font-size: 12px;
     }
 
     .offer-totals {

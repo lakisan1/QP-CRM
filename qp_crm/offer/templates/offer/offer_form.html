@@ -2,18 +2,7 @@
 {% block content %}
 <h1>{% if offer and offer.id %}Izmeni ponudu{% else %}New offer{% endif %}</h1>
 
-{% set step_musterija = selected_contact_id or (offer and offer.client_name) %}
-{% set step_info = offer and offer.offer_number %}
-{% set step_payment = offer and offer.payment_terms %}
-{% set step_delivery = offer and offer.delivery_terms %}
-{% set step_items = items is defined and items|length > 0 %}
-<nav class="offer-steps" aria-label="Koraci ponude">
-    <a href="#musterija-card" class="offer-step {{ 'done' if step_musterija }}" data-step="musterija"><span class="n">1</span>Musterija</a>
-    <a href="#section-info" class="offer-step {{ 'done' if step_info }}"><span class="n">2</span>Ponuda</a>
-    <a href="#section-payment" class="offer-step {{ 'done' if step_payment }}"><span class="n">3</span>Plaćanje</a>
-    <a href="#section-delivery" class="offer-step {{ 'done' if step_delivery }}"><span class="n">4</span>Isporuka</a>
-    <a href="#section-items" class="offer-step {{ 'done' if step_items }}"><span class="n">5</span>Artikli</a>
-</nav>
+
 
 {# ── Musterija-first (P5-unification): step 1 sits ABOVE the form grid, so
    picking/creating the musterija is literally the first thing on the page.
@@ -973,13 +962,6 @@
                 contactEl.textContent = contact;
             }
 
-            function syncMusterijaStep() {
-                const step = document.querySelector('.offer-step[data-step="musterija"]');
-                if (!step) return;
-                const picked = Boolean(contactSelect.value) || Boolean(readHeaderField('client_name'));
-                step.classList.toggle('done', picked);
-            }
-
             ['client_name', 'client_pib', 'client_mb', 'client_address',
              'client_email', 'client_phone'].forEach(function (name) {
                 const el = document.getElementsByName(name)[0];
@@ -993,7 +975,6 @@
                                 mainCard.style.pointerEvents = picked ? 'auto' : 'none';
                                 mainCard.style.filter = picked ? 'none' : 'grayscale(0.6)'; }
                 updateMusterijaCard();
-                syncMusterijaStep();
             };
             applyGate();
             contactSelect.addEventListener('change', function () {
