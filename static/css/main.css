@@ -1948,9 +1948,15 @@ body:has(.offer-save-bar) {
     }
 }
 
-/* The footer save button is disabled until step 1 is done. */
-#btn-save-offer:disabled {
+/* The create button is disabled until step 1 is done. */
+#btn-create-offer:disabled {
     opacity: 0.45;
     cursor: not-allowed;
     filter: none;
+}
+
+.info-card-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
 }

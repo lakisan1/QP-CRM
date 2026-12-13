@@ -908,6 +908,18 @@ def view_offer(offer_id):
     )
 
 
+@bp.route("/offers/<int:offer_id>/totals-card")
+def offer_totals_card(offer_id):
+    """Rendered totals card, fetched by the offer form's auto-save so the
+    sums refresh without a page reload."""
+    conn = get_db()
+    row = conn.execute("SELECT * FROM offers WHERE id = ?;", (offer_id,)).fetchone()
+    conn.close()
+    if row is None:
+        return "Offer not found", 404
+    return render_template("offer/_totals_card.html", offer=row)
+
+
 @bp.route("/offers/<int:offer_id>/duplicate", methods=["POST"])
 def duplicate_offer(offer_id):
     conn = get_db()

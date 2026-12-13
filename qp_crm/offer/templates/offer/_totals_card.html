@@ -1,0 +1,48 @@
+    <div class="card offer-totals" id="offer-totals" data-total-gross="{{ format_amount(offer.total_gross or 0) }}" style="margin-left: auto; max-width: 400px; padding: 15px; box-shadow: none;">
+            <!-- Flat nested card -->
+            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                <span>SUMA:</span>
+                <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(offer.total_net or 0) }}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                <span style="color: #3498db;">POPUST {{ ((offer.discount_percent or 0) * 100) | round(2) }}%:</span>
+                <span style="color: #3498db; font-weight: bold;">{{ format_amount(offer.total_discount or 0) }}</span>
+            </div>
+            <div
+                style="display: flex; justify-content: space-between; margin-bottom: 5px; font-weight: bold; border-top: 1px solid var(--border-color); padding-top: 5px;">
+                <span>UKUPNO:</span>
+                <span>{{ format_amount(offer.total_net_after_discount or 0) }}</span>
+            </div>
+            {% if offer.special_discount_percent and offer.special_discount_percent > 0 %}
+            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                <span style="color: #9b59b6;">SPECIJALNI POPUST {{ ((offer.special_discount_percent or 0) * 100) | round(2) }}%:</span>
+                <span style="color: #9b59b6; font-weight: bold;">{{ format_amount(offer.total_special_discount or 0) }}</span>
+            </div>
+            <div
+                style="display: flex; justify-content: space-between; margin-bottom: 5px; font-weight: bold; border-top: 1px dotted var(--border-color); padding-top: 5px;">
+                <span>UKUPNO sa specijalnim popustom:</span>
+                <span>{{ format_amount(offer.total_net_after_special_discount or 0) }}</span>
+            </div>
+            {% endif %}
+            {% if offer.third_discount_percent and offer.third_discount_percent > 0 %}
+            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                <span style="color: #e67e22;">TREĆI POPUST {{ ((offer.third_discount_percent or 0) * 100) | round(2) }}%:</span>
+                <span style="color: #e67e22; font-weight: bold;">{{ format_amount(offer.total_third_discount or 0) }}</span>
+            </div>
+            <div
+                style="display: flex; justify-content: space-between; margin-bottom: 5px; font-weight: bold; border-top: 1px dotted var(--border-color); padding-top: 5px;">
+                <span>UKUPNO sa trećim popustom:</span>
+                <span>{{ format_amount(offer.total_net_after_third_discount or 0) }}</span>
+            </div>
+            {% endif %}
+            {% if offer.vat_percent and offer.vat_percent > 0 %}
+            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                <span>PDV {{ ((offer.vat_percent or 0) * 100) | round(2) }}%:</span>
+                <span>{{ format_amount(offer.total_vat or 0) }}</span>
+            </div>
+            {% endif %}
+            <div
+                style="display: flex; justify-content: space-between; font-size: 1.2em; font-weight: bold; color: var(--accent-success); border-top: 2px solid var(--accent-success); padding-top: 5px; margin-top: 5px;">
+                <span>UKUPNO ZA UPLATU:</span>
+                <span>{{ format_amount(offer.total_gross or 0) }}</span>
+            </div>

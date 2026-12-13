@@ -35,11 +35,11 @@ def test_new_offer_page_has_checklist_card_and_save_bar():
     assert 'class="musterija-summary"' in html
     assert 'id="ms-name"' in html
     assert 'class="offer-save-bar"' in html
-    assert "Sačuvaj ponudu" in html
-    assert 'form="offer-header-form"' in html
-    # the old in-form action row is gone: one save button only
+    # creation happens in the "2. Informacije o ponudi" card now
+    assert "Kreiraj ponudu" in html
+    assert 'id="btn-create-offer"' in html
+    assert "Sačuvaj ponudu" not in html
     assert "Sacuvaj podatke" not in html
-    assert html.count("Sačuvaj ponudu") == 1
     # no explanatory hint paragraphs any more
     assert "musterija-hint" not in html
     assert "site-hint" not in html
@@ -105,12 +105,26 @@ def test_rare_discounts_are_visible_but_secondary():
 def test_progressive_unlock_hooks_are_present():
     client = login_client(app.test_client(), "admin")
     new_html = client.get("/offer/offers/new").get_data(as_text=True)
-    # new offer: the gate can lock step 2 and disable the save button
+    # new offer: the gate can lock step 2 and disable the create button
     assert 'data-existing-offer="0"' in new_html
-    assert 'id="btn-save-offer"' in new_html
+    assert 'id="btn-create-offer"' in new_html
     assert 'id="section-info"' in new_html
 
     offer_id = _make_offer()
     edit_html = client.get(f"/offer/offers/{offer_id}/edit").get_data(as_text=True)
-    # existing offer: everything is unlocked from the start
+    # existing offer: everything is unlocked from the start and there is no
+    # create button (auto-save takes over)
     assert 'data-existing-offer="1"' in edit_html
+    assert "Kreiraj ponudu" not in edit_html
+
+
+def test_totals_card_endpoint_for_live_refresh():
+    client = login_client(app.test_client(), "admin")
+    offer_id = _make_offer()
+    resp = client.get(f"/offer/offers/{offer_id}/totals-card")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "ZA UPLATU" in body
+    assert "data-total-gross" in body
+    page = client.get(f"/offer/offers/{offer_id}/edit").get_data(as_text=True)
+    assert f'data-totals-url="/offer/offers/{offer_id}/totals-card"' in page

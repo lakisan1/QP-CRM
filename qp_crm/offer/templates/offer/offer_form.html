@@ -121,6 +121,12 @@
             {% if offer and offer.is_template %}checked{% endif %}>
         <span>Sačuvaj kao šablon</span>
     </label>
+    {% if not offer or not offer.id %}
+    <div class="info-card-actions">
+        <button type="submit" form="offer-header-form" class="btn btn-success"
+            id="btn-create-offer">Kreiraj ponudu</button>
+    </div>
+    {% endif %}
 </div>
 
 <div class="card" id="offer-main-card" data-existing-offer="{{ 1 if offer and offer.id else 0 }}">
@@ -428,61 +434,15 @@
         </table>
     </div>
 
-    <div class="card offer-totals" style="margin-left: auto; max-width: 400px; padding: 15px; box-shadow: none;">
-            <!-- Flat nested card -->
-            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-                <span>SUMA:</span>
-                <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(offer.total_net or 0) }}</span>
-            </div>
-            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-                <span style="color: #3498db;">POPUST {{ ((offer.discount_percent or 0) * 100) | round(2) }}%:</span>
-                <span style="color: #3498db; font-weight: bold;">{{ format_amount(offer.total_discount or 0) }}</span>
-            </div>
-            <div
-                style="display: flex; justify-content: space-between; margin-bottom: 5px; font-weight: bold; border-top: 1px solid var(--border-color); padding-top: 5px;">
-                <span>UKUPNO:</span>
-                <span>{{ format_amount(offer.total_net_after_discount or 0) }}</span>
-            </div>
-            {% if offer.special_discount_percent and offer.special_discount_percent > 0 %}
-            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-                <span style="color: #9b59b6;">SPECIJALNI POPUST {{ ((offer.special_discount_percent or 0) * 100) | round(2) }}%:</span>
-                <span style="color: #9b59b6; font-weight: bold;">{{ format_amount(offer.total_special_discount or 0) }}</span>
-            </div>
-            <div
-                style="display: flex; justify-content: space-between; margin-bottom: 5px; font-weight: bold; border-top: 1px dotted var(--border-color); padding-top: 5px;">
-                <span>UKUPNO sa specijalnim popustom:</span>
-                <span>{{ format_amount(offer.total_net_after_special_discount or 0) }}</span>
-            </div>
-            {% endif %}
-            {% if offer.third_discount_percent and offer.third_discount_percent > 0 %}
-            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-                <span style="color: #e67e22;">TREĆI POPUST {{ ((offer.third_discount_percent or 0) * 100) | round(2) }}%:</span>
-                <span style="color: #e67e22; font-weight: bold;">{{ format_amount(offer.total_third_discount or 0) }}</span>
-            </div>
-            <div
-                style="display: flex; justify-content: space-between; margin-bottom: 5px; font-weight: bold; border-top: 1px dotted var(--border-color); padding-top: 5px;">
-                <span>UKUPNO sa trećim popustom:</span>
-                <span>{{ format_amount(offer.total_net_after_third_discount or 0) }}</span>
-            </div>
-            {% endif %}
-            {% if offer.vat_percent and offer.vat_percent > 0 %}
-            <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-                <span>PDV {{ ((offer.vat_percent or 0) * 100) | round(2) }}%:</span>
-                <span>{{ format_amount(offer.total_vat or 0) }}</span>
-            </div>
-            {% endif %}
-            <div
-                style="display: flex; justify-content: space-between; font-size: 1.2em; font-weight: bold; color: var(--accent-success); border-top: 2px solid var(--accent-success); padding-top: 5px; margin-top: 5px;">
-                <span>UKUPNO ZA UPLATU:</span>
-                <span>{{ format_amount(offer.total_gross or 0) }}</span>
-            </div>
-        </div>
+    <div id="offer-totals-wrap" data-totals-url="{{ url_for('offer.offer_totals_card', offer_id=offer.id) }}">
+        {% include "offer/_totals_card.html" %}
+    </div>        </div>
 </div>
 {% endif %}
 <div class="offer-save-bar" id="offer-save-bar" data-saved="{{ '1' if request.args.get('saved') == '1' else '0' }}">
     <span class="save-state" id="save-state"></span>
     {% if offer and offer.id %}
-    <span class="footer-total">Za uplatu: <strong>{{ format_amount(offer.total_gross or 0) }}</strong></span>
+    <span class="footer-total">Za uplatu: <strong id="footer-total-value">{{ format_amount(offer.total_gross or 0) }}</strong></span>
     <a href="{{ url_for('offer.offer_pdf_cenovnik', offer_id=offer.id) }}"
         id="btn-print-no-totals" class="btn btn-warning" target="_blank">Print Cenovnik</a>
     <div class="print-split">
@@ -497,14 +457,17 @@
         </div>
     </div>
     {% endif %}
-    <button type="submit" form="offer-header-form" class="btn btn-success" id="btn-save-offer">Sačuvaj ponudu</button>
 </div>
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         // --- Unsaved Changes Tracking ---
         let hasUnsavedChanges = false;
+        let saveInFlight = false;
+        let saveQueued = false;
         const form = document.querySelector('form[action="update_header"]') || document.querySelector('form'); // Fallback to first form if action not explicit
+        const mainCardEl = document.getElementById('offer-main-card');
+        const isExistingOffer = Boolean(mainCardEl && mainCardEl.dataset.existingOffer === '1');
         // Changed selector to use ID
         const pdfButton = document.getElementById('btn-print-pdf');
         const saveState = document.getElementById('save-state');
@@ -530,6 +493,23 @@
         }
 
         // Function to mark changes
+        function showSavingState() {
+            if (!saveState) return;
+            if (savedTimer) { clearTimeout(savedTimer); savedTimer = null; }
+            saveState.classList.remove('saved');
+            saveState.classList.add('dirty');
+            saveState.textContent = 'Čuvanje…';
+        }
+
+        function showSaveError(message) {
+            if (saveState) {
+                saveState.classList.remove('saved');
+                saveState.classList.add('dirty');
+                saveState.textContent = 'Greška pri čuvanju';
+            }
+            if (message) alert(message);
+        }
+
         function markAsChanged(e) {
             hasUnsavedChanges = true;
             updateSaveState(true);
@@ -543,6 +523,15 @@
         headerControls.forEach(el => {
             el.addEventListener('input', markAsChanged);
             el.addEventListener('change', markAsChanged);
+            if (!isExistingOffer) return;
+            // After the offer exists, leaving a field saves it (blur for
+            // text/textarea, change for selects/numbers/dates/checkboxes).
+            if (el.tagName === 'SELECT' || el.type === 'checkbox' ||
+                el.type === 'number' || el.type === 'date') {
+                el.addEventListener('change', scheduleAutoSave);
+            } else {
+                el.addEventListener('blur', scheduleAutoSave);
+            }
         });
 
         if (form) {
@@ -555,7 +544,7 @@
 
         // Leaving the page with unsaved changes asks first.
         window.addEventListener('beforeunload', function (e) {
-            if (hasUnsavedChanges) {
+            if (hasUnsavedChanges || saveInFlight) {
                 e.preventDefault();
                 e.returnValue = '';
             }
@@ -624,6 +613,49 @@
                     return true;
                 })
             );
+        }
+
+        // Auto-save (user request 2026-12-13): once the offer exists, each
+        // field save is a background request; one request at a time, and a
+        // change during a save queues exactly one follow-up.
+        async function refreshTotals() {
+            const wrap = document.getElementById('offer-totals-wrap');
+            if (!wrap || !wrap.dataset.totalsUrl) return;
+            try {
+                const res = await fetch(wrap.dataset.totalsUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+                if (!res.ok) return;
+                wrap.innerHTML = await res.text();
+                const card = wrap.querySelector('.offer-totals');
+                const footerValue = document.getElementById('footer-total-value');
+                if (card && footerValue && card.dataset.totalGross) {
+                    footerValue.textContent = card.dataset.totalGross;
+                }
+                syncFloatingTotals();
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function runAutoSave() {
+            if (saveInFlight) { saveQueued = true; return; }
+            if (!isExistingOffer || !hasUnsavedChanges) return;
+            saveInFlight = true;
+            showSavingState();
+            try {
+                await saveHeaderQuietly();
+                await refreshTotals();
+            } catch (err) {
+                showSaveError(err.message || "Greška pri snimanju ponude.");
+            } finally {
+                saveInFlight = false;
+                if (saveQueued) { saveQueued = false; runAutoSave(); }
+            }
+        }
+
+        function scheduleAutoSave() {
+            if (!isExistingOffer || !hasUnsavedChanges) return;
+            if (saveInFlight) { saveQueued = true; return; }
+            runAutoSave();
         }
 
         // Saving BEFORE printing (user request 2026-12-13): OK saves the
@@ -932,7 +964,7 @@
             // (legacy free-typed offers, contact_id NULL) — otherwise the
             // whole header, including the offer name, is pointer-events:none
             // and cannot be saved at all (user report 2026-11-04).
-            const existingOffer = Boolean(mainCard && mainCard.dataset.existingOffer === '1');
+            const existingOffer = isExistingOffer;
 
             function readHeaderField(name) {
                 const el = document.getElementsByName(name)[0];
@@ -969,7 +1001,7 @@
 
             const infoCard = document.getElementById('section-info');
             const itemsSection = document.getElementById('section-items');
-            const saveOfferBtn = document.getElementById('btn-save-offer');
+            const createOfferBtn = document.getElementById('btn-create-offer');
 
             function setLocked(el, locked) {
                 if (!el) return;
@@ -988,7 +1020,7 @@
                 setLocked(infoCard, !picked);
                 setLocked(mainCard, !existingOffer);
                 setLocked(itemsSection, !existingOffer);
-                if (saveOfferBtn) saveOfferBtn.disabled = !picked;
+                if (createOfferBtn) createOfferBtn.disabled = !picked;
                 updateMusterijaCard();
             };
             applyGate();
@@ -1006,6 +1038,7 @@
                 if (!id) {  // cleared: empty the musterija fields
                     ['client_name', 'client_address', 'client_email', 'client_phone', 'client_pib', 'client_mb']
                         .forEach(n => { const el = document.getElementsByName(n)[0]; if (el) el.value = ''; });
+                    if (existingOffer) { hasUnsavedChanges = true; scheduleAutoSave(); }
                     return;
                 }
                 const cid = id.startsWith('c') ? id.slice(1) : id;
@@ -1045,6 +1078,7 @@
                         siteSelect.value = '';
                     }
                     updateMusterijaCard();
+                    if (existingOffer) { hasUnsavedChanges = true; scheduleAutoSave(); }
                 });
             });
 
@@ -1198,14 +1232,14 @@
 
         // Totals appear as a floating card only once the items table has
         // scrolled under the sticky Artikli bar -- never beneath it.
-        const totalsCard = document.querySelector('.offer-totals');
         const itemsTableCard = document.querySelector('.offer-items-table-section');
         const addBar = document.getElementById('offer-add-bar');
         function syncFloatingTotals() {
-            if (!totalsCard || !itemsTableCard) return;
+            const card = document.querySelector('.offer-totals');
+            if (!card || !itemsTableCard) return;
             const limit = addBar ? addBar.getBoundingClientRect().bottom : 0;
             const show = itemsTableCard.getBoundingClientRect().top < limit;
-            totalsCard.classList.toggle('is-floating', show);
+            card.classList.toggle('is-floating', show);
         }
         window.addEventListener('scroll', syncFloatingTotals, { passive: true });
         window.addEventListener('resize', syncFloatingTotals);
