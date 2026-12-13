@@ -234,7 +234,7 @@
                     </label>
                 </p>
                 <p>
-                    <label>Napomena:<br>
+                    <label>Napomena (vidljivo i u cenovniku):<br>
                         <select class="preset-select" data-target="napomena"
                             style="margin-bottom: 5px; font-size: 0.8rem; padding: 4px;">
                             <option value="">-- primeni preset --</option>
@@ -269,6 +269,8 @@
             <a href="{{ url_for('offer.offer_pdf', offer_id=offer.id) }}" id="btn-print-pdf" class="btn btn-primary"
                 target="_blank">Print
                 PDF</a>
+            <a href="{{ url_for('offer.offer_pdf_cenovnik', offer_id=offer.id) }}"
+                id="btn-print-no-totals" class="btn btn-warning" target="_blank">Print Cenovnik</a>
             <button type="button" id="btn-print-send" class="btn btn-secondary" style="margin-left: 10px;"
                 data-email-subject="{{ email_offer_subject or '' }}"
                 data-email-body="{{ email_offer_body or '' }}">Print and
@@ -321,9 +323,9 @@
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="add_item">
                 <p>
-                    <label>Product:<br>
+                    <label>Proizvod *:<br>
                         <select name="product_id" id="product_select" class="searchable-select" required>
-                            <option value="">-- free text item --</option>
+                            <option value="">-- free text item (nema u katalogu) --</option>
                             {% for p in products %}
                             <option value="{{ p.id }}" data-name="{{ p.name }}"
                                 data-description="{{ p.description or '' }}"
@@ -337,11 +339,11 @@
                     </label>
                 </p>
 
-                <p>
-                    <label>Ime proizvoda:<br>
-                        <input type="text" name="item_name">
+                <div class="offer-item-name">
+                    <label>Naziv u ponudi (opciono):<br>
+                        <input type="text" name="item_name" placeholder="Naziv izabranog proizvoda">
                     </label>
-                </p>
+                </div>
                 <p>
                     <label>Opis:<br>
                         <textarea name="item_description" id="item_description" rows="5"></textarea>
@@ -536,13 +538,10 @@
 
         // 2. Intercept PDF Button Click
         if (pdfButton) {
-            pdfButton.addEventListener('click', function (e) {
+            pdfButton.addEventListener('click', async function (e) {
                 e.preventDefault(); // Stop default navigation
 
-                if (hasUnsavedChanges) {
-                    const confirmed = confirm("Imate nesačuvane izmene. Da li želite da nastavite sa štampanjem (izmene neće biti vidljive)?");
-                    if (!confirmed) return;
-                }
+                if (!(await saveBeforePrintIfNeeded())) return;
 
                 // Construct filename
                 const offerNumberInput = document.querySelector('input[name="offer_number"]');
@@ -550,6 +549,16 @@
                 const filename = `${offerNumber}.pdf`;
 
                 downloadPdfWithPrompt(this.href, filename);
+            });
+        }
+
+        // Cenovnik print (no totals): same save-first behaviour.
+        const cenovnikBtn = document.getElementById('btn-print-no-totals');
+        if (cenovnikBtn) {
+            cenovnikBtn.addEventListener('click', async function (e) {
+                e.preventDefault();
+                if (!(await saveBeforePrintIfNeeded())) return;
+                window.open(this.href, '_blank');
             });
         }
 
@@ -589,6 +598,23 @@
                     return true;
                 })
             );
+        }
+
+        // Saving BEFORE printing (user request 2026-12-13): OK saves the
+        // header first and only then prints; Cancel ABORTS the print
+        // entirely (nothing is printed, nothing is ignored).
+        async function saveBeforePrintIfNeeded() {
+            if (!hasUnsavedChanges) return true;
+            const save = confirm("Imate nesačuvane izmene. Sačuvati ih pre štampe?");
+            if (!save) return false;
+            try {
+                await saveHeaderQuietly();
+                return true;
+            } catch (err) {
+                console.error(err);
+                alert(err.message || "Greška pri snimanju zaglavlja ponude.");
+                return false;
+            }
         }
 
         document.querySelectorAll('form').forEach(f => {
@@ -676,7 +702,13 @@
             const opt = productSelect.options[productSelect.selectedIndex];
             if (!opt) return;
 
-            nameInput.value = opt.dataset.name || '';
+            // The catalog selection is the source of truth; the name field
+            // is only an override. Show the product name as a placeholder
+            // instead of a filled value so it does not look mandatory.
+            nameInput.value = '';
+            nameInput.placeholder = productSelect.value
+                ? (opt.dataset.name || 'Naziv izabranog proizvoda')
+                : 'Unesi naziv stavke';
             if (easyMDE) {
                 easyMDE.value(opt.dataset.description || '');
             } else {
@@ -957,10 +989,7 @@
         const btnPrintSend = document.getElementById('btn-print-send');
         if (btnPrintSend) {
             btnPrintSend.addEventListener('click', async function () {
-                if (hasUnsavedChanges) {
-                    const confirmed = confirm("Imate nesačuvane izmene. Da li želite da nastavite sa štampanjem (izmene neće biti vidljive)?");
-                    if (!confirmed) return;
-                }
+                if (!(await saveBeforePrintIfNeeded())) return;
 
                 // 1. Get client email
                 const emailInput = document.querySelector('input[name="client_email"]');

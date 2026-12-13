@@ -1,0 +1,85 @@
+{# offer_body_inner.html #}
+
+{% set items_list = items | list %}
+{% set ns = namespace(has_discount=false) %}
+{% for it in items_list %}
+{% if it.discount_percent and it.discount_percent > 0 %}
+{% set ns.has_discount = true %}
+{% endif %}
+{% endfor %}
+
+{% if offer.napomena %}
+{# The offer's "Napomena" field is printed ABOVE the title in the cenovnik
+   (user request 2026-12-13); the field label in the UI says so. #}
+<div style="margin: 0 0 16px 0; font-size: 9.5pt;">
+    <strong>Napomena:</strong>
+    <div style="white-space: pre-line; margin-top: 2px;">{{ offer.napomena }}</div>
+</div>
+{% endif %}
+
+<div style="text-align: center; margin-bottom: 30px;">
+    <h3 style="margin: 0; padding: 0;">CENOVNIK br. {{ offer.offer_number or offer.id }}</h3>
+    <div>{{ _('Date') }}: {{ offer.date | format_date(current_date_format) }}</div>
+</div>
+
+<h3 class="items-header" style="color: #0088cc; border-bottom: 2px solid #0088cc; padding-bottom: 5px; margin-top: 30px;">{{ _('Offer Items')
+    }}</h3>
+<table class="items-table">
+    <thead>
+        <tr>
+            <th class="col-rb">{{ _('No.') }}</th>
+            <th class="col-photo">{{ _('Image') }}</th>
+            <th class="col-desc">{{ _('Description') }}</th>
+            <th class="col-qty">{{ _('Qty') }}</th>
+            <th class="col-unit">{{ _('Unit Price') }}</th>
+            {% if ns.has_discount %}<th class="col-disc">Item disc.</th>{% endif %}
+            <th class="col-total">{{ _('Total') }}</th>
+        </tr>
+    </thead>
+    {% for it in items_list %}
+    <tr{% if loop.first %} class="first-item"{% endif %}>
+        <td style="text-align:center;">{{ loop.index }}</td>
+
+        <td style="text-align:center;">
+            {% if it.item_photo_path %}
+            {% if pdf_mode %}
+            {% if it.item_photo_uri %}
+            <img src="{{ it.item_photo_uri }}" style="max-width: 80px; max-height: 80px;">
+            {% endif %}
+            {% else %}
+            <img src="{{ url_for('offer.product_image', filename=it.item_photo_path) }}"
+                style="max-width: 120px; max-height: 120px;">
+            {% endif %}
+            {% endif %}
+        </td>
+
+        <td>
+            <strong>{{ it.item_name }}</strong><br>
+            <div class="markdown-content" style="font-size: smaller;">
+                {{ it.item_description | md | safe }}
+            </div>
+        </td>
+
+        <td style="text-align:center;">
+            {% if it.quantity % 1 == 0 %}{{ it.quantity | int }}{% else %}{{ it.quantity }}{% endif %}
+        </td>
+
+        <td style="text-align:right;">
+            {{ format_amount(it.unit_price) }}
+        </td>
+
+        {% if ns.has_discount %}
+        <td style="text-align:center;">
+            {% if it.discount_percent %}
+            {% set disc = (it.discount_percent * 100) | round(1) %}
+            {% if disc % 1 == 0 %}{{ disc | int }}%{% else %}{{ disc }}%{% endif %}
+            {% else %}0%{% endif %}
+        </td>
+        {% endif %}
+
+        <td style="text-align:right;">
+            {{ format_amount(it.line_net) }}
+        </td>
+    </tr>
+    {% endfor %}
+</table>
