@@ -16,3 +16,5 @@ def test_settings_uses_the_shared_css_and_no_local_viewport():
     assert "css/main.css" in html
     assert 'name="viewport"' not in html
     assert "fonts.googleapis.com" not in html
+    # full-width content like the other sub-apps (no narrow 600px column)
+    assert "max-width: 600px" not in html

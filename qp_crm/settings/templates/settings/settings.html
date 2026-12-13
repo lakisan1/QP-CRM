@@ -18,9 +18,9 @@
         <span class="active">{{ _('Settings') }}</span>
     {% endcall %}
 
-    <div style="padding: 20px;">
+    <div>
         <h1>{{ _('Settings') }}</h1>
-        <div class="card" style="max-width: 600px;">
+        <div class="card">
             <form method="post">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
                 <!-- Date format is NOT settable here any more (audit M4): the
@@ -51,7 +51,7 @@
              is zooming moves the handle under the cursor, which feels broken.
              Each click posts the neighbouring step of UI_SCALE_STEPS and the
              server re-renders the page at that zoom. -->
-        <div class="card" style="max-width: 600px;">
+        <div class="card">
             <h2 style="margin-top: 0;">{{ _('Interface size') }}</h2>
             <form method="post" class="ui-scale-form">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token }}">
@@ -68,7 +68,7 @@
         <!-- Logout (moved out of the page headers per user request: one quiet
              logout spot for the whole stack, routing through the unified
              /logout) -->
-        <div class="card" style="max-width: 600px;">
+        <div class="card">
             <div style="display: flex; justify-content: flex-start;">
                 <a href="{{ url_for('auth.logout') }}" class="btn btn-danger" style="text-decoration: none;">
                     {{ _('Logout') }}
