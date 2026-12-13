@@ -1603,11 +1603,27 @@ body:has(.offer-save-bar) {
     color: var(--accent-success);
 }
 
-/* Totals stay visible while the items list scrolls. */
-.offer-totals {
-    position: sticky;
-    bottom: 84px;
-    z-index: 4;
+/* Totals float only once the items table has scrolled under the sticky
+   Artikli bar (user request 2026-12-13), so the card never sits beneath it. */
+.offer-totals.is-floating {
+    position: fixed;
+    right: 24px;
+    bottom: 92px;
+    width: 340px;
+    max-width: calc(100vw - 48px);
+    max-height: calc(100vh - 250px);
+    overflow-y: auto;
+    margin: 0;
+    z-index: 45;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 700px) {
+    .offer-totals.is-floating {
+        right: 12px;
+        bottom: 84px;
+        width: 280px;
+    }
 }
 
 .field-invalid {
@@ -1618,10 +1634,6 @@ body:has(.offer-save-bar) {
 @media (max-width: 700px) {
     .offer-save-bar {
         padding: 8px 12px;
-    }
-
-    .offer-totals {
-        bottom: 72px;
     }
 }
 

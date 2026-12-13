@@ -1180,6 +1180,21 @@
             });
         }
 
+        // Totals appear as a floating card only once the items table has
+        // scrolled under the sticky Artikli bar -- never beneath it.
+        const totalsCard = document.querySelector('.offer-totals');
+        const itemsTableCard = document.querySelector('.offer-items-table-section');
+        const addBar = document.getElementById('offer-add-bar');
+        function syncFloatingTotals() {
+            if (!totalsCard || !itemsTableCard) return;
+            const limit = addBar ? addBar.getBoundingClientRect().bottom : 0;
+            const show = itemsTableCard.getBoundingClientRect().top < limit;
+            totalsCard.classList.toggle('is-floating', show);
+        }
+        window.addEventListener('scroll', syncFloatingTotals, { passive: true });
+        window.addEventListener('resize', syncFloatingTotals);
+        syncFloatingTotals();
+
         // After a normal save the route redirects with ?saved=1: flash the
         // green tick in the sticky bar for a few seconds.
         const saveBar = document.getElementById('offer-save-bar');
