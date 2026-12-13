@@ -550,24 +550,17 @@
             }
         });
 
-        // 2. Print PDF: open the PDF in a NEW TAB (user request 2026-12-13;
-        // downloading and opening the local file was not wanted). With no
-        // pending changes the anchor's target="_blank" just works; when a
-        // save is needed we open a blank tab in the same user gesture, wait
-        // for the save and then navigate that tab (popup-blocker safe).
+        // 2. Print PDF: save if needed, then DOWNLOAD the file. Where
+        // possible the browser's Save-As picker asks for the location
+        // (pdf_utils.js uses the File System Access API, available only in
+        // secure contexts); otherwise the browser downloads it normally.
         if (pdfButton) {
             pdfButton.addEventListener('click', async function (e) {
-                if (!hasUnsavedChanges && !saveInFlight) {
-                    return; // default target="_blank" navigation
-                }
                 e.preventDefault();
-                const printWindow = window.open('about:blank', '_blank');
-                if (!(await saveBeforePrintIfNeeded())) {
-                    if (printWindow) printWindow.close();
-                    return;
-                }
-                if (printWindow) printWindow.location.href = this.href;
-                else window.open(this.href, '_blank');
+                if (!(await saveBeforePrintIfNeeded())) return;
+                const offerNumberInput = document.querySelector('input[name="offer_number"]');
+                const offerNumber = offerNumberInput ? offerNumberInput.value : "Preview";
+                downloadPdfWithPrompt(this.href, `${offerNumber}.pdf`);
             });
         }
 
