@@ -104,6 +104,25 @@
                 </div>
 </div>
 
+<div class="card" id="section-info">
+    <h2 style="margin-top: 0;">2. Informacije o ponudi</h2>
+    <div class="info-card-row">
+        <label>Broj / ime ponude<br>
+            <input form="offer-header-form" type="text" name="offer_number" required
+                value="{{ offer.offer_number if offer else '' }}">
+        </label>
+        <label>Datum<br>
+            <input form="offer-header-form" type="date" name="date"
+                value="{{ offer.date if offer else today }}">
+        </label>
+    </div>
+    <label class="info-template-toggle">
+        <input form="offer-header-form" type="checkbox" name="is_template" value="1"
+            {% if offer and offer.is_template %}checked{% endif %}>
+        <span>Sačuvaj kao šablon</span>
+    </label>
+</div>
+
 <div class="card" id="offer-main-card" data-existing-offer="{{ 1 if offer and offer.id else 0 }}">
     <form method="post" id="offer-header-form">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
@@ -128,32 +147,7 @@
         </div>
         {% endif %}
 
-        <div class="grid-3-col" id="offer-grid">
-            <!-- Col 1: Offer Info & Client Info -->
-            <div class="offer-section" id="section-info">
-                <h2>2. Informacije o ponudi</h2>
-                <p>
-                    <label>Broj / ime ponude:<br>
-                        <input type="text" name="offer_number" required
-                            value="{{ offer.offer_number if offer else '' }}">
-                    </label>
-                </p>
-                <p>
-                    <label>Datum:<br>
-                        <input type="date" name="date" value="{{ offer.date if offer else today }}">
-                    </label>
-                </p>
-                <p>
-                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-top: 10px;">
-                        <input type="checkbox" name="is_template" value="1" {% if offer and offer.is_template
-                            %}checked{% endif %} style="width: auto; margin: 0;">
-                        <span style="font-weight: bold; color: var(--accent-primary);">Sačuvaj kao šablon</span>
-                    </label>
-                </p>
-
-
-            </div>
-
+        <div class="offer-two-col" id="offer-grid">
             <!-- Col 2: Payment Info -->
             <div class="offer-section" id="section-payment">
                 <h2>3. Informacije o placanju</h2>

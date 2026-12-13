@@ -59,3 +59,18 @@ def test_edit_page_card_steps_and_saved_tick():
     menu_idx = html.index('id="print-menu-items"')
     send_idx = html.index('id="btn-print-send"')
     assert pdf_idx < menu_idx < send_idx
+
+
+def test_offer_info_is_its_own_card_like_step_one():
+    client = login_client(app.test_client(), "admin")
+    html = client.get("/offer/offers/new").get_data(as_text=True)
+    assert '<div class="card" id="section-info">' in html
+    # the fields still submit with the header form (they live outside it)
+    assert 'name="offer_number"' in html
+    assert 'form="offer-header-form"' in html
+    # and the card sits between step 1 and the main form card
+    assert html.index('id="musterija-card"') < html.index('id="section-info"')
+    assert html.index('id="section-info"') < html.index('id="offer-main-card"')
+    # the form grid now holds only the payment/delivery columns
+    assert 'class="offer-two-col" id="offer-grid"' in html
+    assert 'class="grid-3-col" id="offer-grid"' not in html

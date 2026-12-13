@@ -1852,3 +1852,48 @@ body:has(.offer-save-bar) {
         grid-template-columns: 1fr;
     }
 }
+
+/* Offer form: "2. Informacije o ponudi" is its own card (like step 1),
+   with the two remaining sections side by side below it. */
+.info-card-row {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 16px;
+    align-items: end;
+}
+
+.info-card-row input {
+    margin-bottom: 0;
+}
+
+.info-template-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    margin-top: 12px;
+    margin-bottom: 0;
+}
+
+.info-template-toggle input {
+    width: auto;
+    margin: 0;
+}
+
+.offer-two-col {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 30px;
+}
+
+@media (max-width: 1200px) {
+    .offer-two-col {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 700px) {
+    .info-card-row {
+        grid-template-columns: 1fr;
+    }
+}
