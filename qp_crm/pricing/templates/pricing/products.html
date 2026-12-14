@@ -5,49 +5,56 @@
 
 <p><a href="{{ url_for('pricing.add_product') }}" class="btn btn-success">{{ _('Add Product') }}</a></p>
 
-<div class="card">
+<div class="card products-filter-card">
     <form method="get" action="{{ url_for('pricing.list_products') }}">
         <input type="hidden" name="item_type_filter" value="1">
+
+        {% set active_filter_count = (1 if brand_filter else 0) + (1 if category_filter else 0) %}
+        <div class="product-filter-menu-row">
+            <details class="filter-popover">
+                <summary class="btn btn-secondary btn-sm">
+                    Filteri{% if active_filter_count %} ({{ active_filter_count }}){% endif %} ▾
+                </summary>
+                <div class="filter-popover-items">
+                    <label>Brend
+                        <select name="brand" class="searchable-select" onchange="this.form.submit()">
+                            <option value="">-- svi brendovi --</option>
+                            {% for b in brand_options %}
+                            <option value="{{ b }}" {% if brand_filter==b %}selected{% endif %}>
+                                {{ b }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label>Kategorija
+                        <select name="category" class="searchable-select" onchange="this.form.submit()">
+                            <option value="">-- sve kategorije --</option>
+                            {% for c in category_options %}
+                            <option value="{{ c }}" {% if category_filter==c %}selected{% endif %}>
+                                {{ c }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+            </details>
+        </div>
+
         <div class="filter-row" style="gap: 20px;">
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Brand:</span>
-                <div style="width: 200px;">
-                    <select name="brand" class="searchable-select" onchange="this.form.submit()"
-                        style="margin-bottom: 0;">
-                        <option value="">-- all brands --</option>
-                        {% for b in brand_options %}
-                        <option value="{{ b }}" {% if brand_filter==b %}selected{% endif %}>
-                            {{ b }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </div>
-            </label>
-            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Category:</span>
-                <div style="width: 200px;">
-                    <select name="category" class="searchable-select" onchange="this.form.submit()"
-                        style="margin-bottom: 0;">
-                        <option value="">-- all categories --</option>
-                        {% for c in category_options %}
-                        <option value="{{ c }}" {% if category_filter==c %}selected{% endif %}>
-                            {{ c }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </div>
-            </label>
-            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
                 <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">{{ _('Search by name:') }}</span>
-                <input type="text" name="search" value="{{ search_term or '' }}" aria-label="{{ _('Search by name') }}" onchange="this.form.submit()"
+                <input type="text" name="search" value="{{ search_term or '' }}"
+                    aria-label="{{ _('Search by name') }}" onchange="this.form.submit()"
+                    data-live-search="1"
+                    data-live-results="#live-results"
+                    data-live-count="#product-total-count"
+                    autocomplete="off"
                     style="margin-bottom: 0; width: 200px;">
             </label>
             <div style="display: flex; align-items: center; gap: 10px;">
-                <a href="{{ url_for('pricing.list_products', clear=1) }}" class="btn btn-secondary"
-                    style="font-size: 14px;">{{ _('Reset search') }}</a>
                 <span
                     style="background: var(--accent-primary, #3498db); color: white; padding: 4px 12px; border-radius: 20px; font-weight: bold; font-size: 14px;">
-                    {{ total_count }} {{ _('products') }}
+                    <span id="product-total-count">{{ total_count }}</span> {{ _('products') }}
                 </span>
             </div>
         </div>
@@ -67,87 +74,40 @@
                 {% endfor %}
             </div>
         </div>
+
+        {# "No purchase price" filter: the hidden marker lets an unticked
+           checkbox clear the stored session flag. #}
+        <div class="itemtype-row">
+            <input type="hidden" name="no_cost_filter" value="1">
+            <span class="itemtype-row-label">{{ _('Purchase Price') }}:</span>
+            <div class="itemtype-chips">
+                <label class="type-chip">
+                    <input type="checkbox" name="no_cost" value="1"
+                           {% if no_cost_filter %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>{{ _('Without purchase price') }}</span>
+                </label>
+            </div>
+        </div>
+
+        <div class="products-reset-row">
+            <a href="{{ url_for('pricing.list_products', clear=1) }}" class="btn btn-secondary"
+                style="font-size: 14px;">{{ _('Reset search') }}</a>
+        </div>
     </form>
 </div>
 
-<div class="card">
-    <table class="larg-table product-table">
-        <tr>
-            <th scope="col">{{ _('Image') }}</th>
-            <th scope="col">{{ _('Product') }}</th>
-            <th scope="col">{{ _('Category') }}</th>
-            <th scope="col">{{ _('Brand') }}</th>
-            <th scope="col">{{ _('Current Price') }}</th>
-            <th scope="col">{{ _('Discount Price') }}</th>
-            <th scope="col">{{ _('Actions') }}</th>
-        </tr>
-        {% for p in products %}
-        <tr>
-            <td style="text-align: center; width: 85px;">
-                {% if p.photo_path %}
-                <img src="{{ url_for('pricing.product_image', filename=p.photo_path) }}"
-                    style="max-width: 80px; max-height: 80px;">
-                {% endif %}
-            </td>
-            <td>
-                <a href="{{ url_for('pricing.price_history', product_id=p.id) }}">
-                    {{ p.name }}
-                </a>
-                {% if p.item_type and p.item_type != 'proizvod' %}
-                <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
-                {% endif %}
-                {% if p.tracking_regime == 'qty' %}
-                <span style="font-size: 11px; background: #16a085; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Količinski') }}</span>
-                {% elif p.tracking_regime == 'serialized' %}
-                <span style="font-size: 11px; background: #2980b9; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Serijski') }}</span>
-                {% endif %}
-                {% if p.product_code %}
-                <br><span style="font-size: 12px; color: var(--text-muted);">ID: {{ p.product_code }}</span>
-                {% endif %}
-                {% if p.website_url %}
-                <br><a href="{{ p.website_url }}" target="_blank" rel="noopener noreferrer"
-                    style="font-size: 12px;">{{ _('Website') }} ↗</a>
-                {% endif %}
-                {% if p.manufacturer_url %}
-                {% if p.website_url %}<span style="font-size: 12px; color: var(--text-muted);">·</span>{% endif %}
-                <a href="{{ p.manufacturer_url }}" target="_blank" rel="noopener noreferrer"
-                    style="font-size: 12px;">{{ _('Manufacturer') }} ↗</a>
-                {% endif %}
-            </td>
-            <td>{{ p.category }}</td>
-            <td>{{ p.brand }}</td>
-            <td>
-                {% if p.current_price is not none %}
-                <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(p.current_price) }}</span>
-                {% endif %}
-            </td>
-            <td>
-                {% if p.current_discount_price is not none %}
-                <span style="color: #3498db; font-weight: bold;">{{ format_amount(p.current_discount_price) }}</span>
-                {% endif %}
-            </td>
-            <td style="text-align: center; width: 330px;">
-                <a href="{{ url_for('pricing.edit_product', product_id=p.id) }}" class="btn btn-primary btn-sm"
-                    style="text-decoration: none; margin-right: 10px;">{{ _('Edit Product') }}</a>
-                    
-                <a href="{{ url_for('pricing.add_product', duplicate_id=p.id) }}" class="btn btn-warning btn-sm"
-                    style="text-decoration: none; margin-right: 10px;"
-                    onclick="return confirm('{{ _('Duplicate this product?') }}');">Duplicate</a>
+{% include 'pricing/_products_results.html' %}
 
-                <form method="post" action="{{ url_for('pricing.delete_product', product_id=p.id) }}" style="display:inline;"
-                    onsubmit="return prompt('DA LI STE SIGURNI?\nOvo će obrisati proizvod i SVE njegove cene, što se NE može poništiti.\nUnesite reč DELETE da biste potvrdili brisanje:') === 'DELETE';">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                </form>
-            </td>
-        </tr>
-        {% endfor %}
-    </table>
-</div>
-
-{# Shared pager (templates/_pager.html) -- one component for every list. #}
-{% from '_pager.html' import pager %}
-{{ pager(current_page, total_pages,
-         url_for('pricing.list_products', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, item_type=item_type_selected, item_type_filter=1),
-         url_for('pricing.list_products', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, item_type=item_type_selected, item_type_filter=1)) }}
+<script>
+    // The Brand/Category controls now live in a small filter menu; close it
+    // when the user clicks elsewhere on the page (same behaviour as the offer
+    // form's filter popover).
+    document.addEventListener('click', function (event) {
+        const popover = document.querySelector('.products-filter-card .filter-popover');
+        if (popover && popover.open && !event.target.closest('.filter-popover')) {
+            popover.open = false;
+        }
+    });
+</script>
 {% endblock %}

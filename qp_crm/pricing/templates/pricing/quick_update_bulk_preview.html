@@ -1,0 +1,90 @@
+{% extends "pricing/base.html" %}
+{% block title %}{{ _('Review bulk purchase price update') }}{% endblock %}
+{% block content %}
+<h1>{{ _('Review bulk purchase price update') }}</h1>
+
+{% if error %}
+<div class="alert alert-error">{{ _(error) }}</div>
+<p>
+    <a href="{{ back_url }}" class="btn btn-secondary">{{ _('Back') }}</a>
+</p>
+{% else %}
+<div class="card">
+    <p style="margin-top: 0;">
+        <strong>{{ _('Brand') }}:</strong> {{ brand or _('All brands') }}
+        &nbsp;|&nbsp;
+        <strong>{{ _('Category') }}:</strong> {{ category or _('All categories') }}
+        {% if search %}
+        &nbsp;|&nbsp;
+        <strong>{{ _('Search') }}:</strong> {{ search }}
+        {% endif %}
+    </p>
+    <p>
+        <strong>{{ _('Change') }}:</strong> {{ percent_label }}
+        &nbsp;|&nbsp;
+        <strong>{{ _('Affected products') }}:</strong> {{ previews|length }}
+        {% if skipped %}
+        &nbsp;|&nbsp;
+        <strong>{{ _('Skipped products') }}:</strong> {{ skipped|length }}
+        {% endif %}
+    </p>
+
+    {% if not previews %}
+    <p style="margin-bottom: 0;">
+        {{ _('No matching products have a valid purchase price to adjust.') }}
+    </p>
+    {% else %}
+    <table class="larg-table product-table" style="margin-top: 16px;">
+        <tr>
+            <th scope="col">{{ _('Product Name') }}</th>
+            <th scope="col">{{ _('Brand') }}</th>
+            <th scope="col">{{ _('Category') }}</th>
+            <th scope="col">{{ _('Purchase Price') }}</th>
+            <th scope="col">{{ _('Selling price') }}</th>
+        </tr>
+        {% for p in previews %}
+        <tr>
+            <td>{{ p.name }}</td>
+            <td>{{ p.brand }}</td>
+            <td>{{ p.category }}</td>
+            <td>
+                {{ format_amount(p.old_base) }} &rarr; {{ format_amount(p.new_base) }}
+            </td>
+            <td>
+                {% if p.old_final is not none %}
+                {{ format_amount(p.old_final) }}
+                {% else %}
+                &mdash;
+                {% endif %}
+                &rarr; {{ format_amount(p.new_final) }}
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+
+    <form method="post" action="{{ url_for('pricing.quick_update_bulk_apply') }}" style="margin-top: 16px;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="brand" value="{{ brand }}">
+        <input type="hidden" name="category" value="{{ category }}">
+        <input type="hidden" name="search" value="{{ search }}">
+        <input type="hidden" name="percent" value="{{ percent }}">
+        <button type="submit" class="btn btn-success">{{ _('Confirm update') }}</button>
+        <a href="{{ back_url }}" class="btn btn-secondary">{{ _('Cancel') }}</a>
+    </form>
+    {% endif %}
+</div>
+
+{% if skipped %}
+<div class="card">
+    <p style="margin-top: 0;">
+        {{ _('These products have no valid purchase price and will be skipped.') }}
+    </p>
+    <ul style="margin-bottom: 0;">
+        {% for s in skipped %}
+        <li>{{ s.name }}</li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

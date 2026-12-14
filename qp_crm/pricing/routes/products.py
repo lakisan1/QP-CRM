@@ -1,5 +1,6 @@
 """Product routes: sync page, list, quick update, add, edit and delete."""
 
+import math
 import os
 import re
 import sqlite3
@@ -52,6 +53,239 @@ def _tracking_for_item_type(item_type):
     """
     return TRACKING_BY_ITEM_TYPE.get(item_type, "untracked")
 
+
+# ---------- PRICE CALCULATION HELPERS ----------
+# quick_update_save has always derived every price from the same coefficients
+# and discount. The mass update below must use exactly that formula, so both
+# paths share these helpers instead of keeping two copies that could drift.
+
+PRICE_COEFFICIENT_FIELDS = (
+    "import_percent",
+    "margin_percent",
+    "warranty_percent",
+    "service_percent",
+    "domestic_transport",
+    "instalation",
+    "traning",
+    "other",
+)
+
+_PRICE_INSERT_SQL = """
+    INSERT INTO prices (
+        product_id, date,
+        base_price, extras,
+        import_percent, margin_percent,
+        warranty_percent, service_percent,
+        domestic_transport, instalation, traning, other,
+        base_total, cost_total,
+        calculated_price, final_price,
+        profit_final,
+        discount_percent, discount_price, profit_discount
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+"""
+
+
+def _coefficients_from_row(row):
+    """The eight pricing coefficients of a price/default row, or zeros."""
+    if row is None:
+        return {field: 0.0 for field in PRICE_COEFFICIENT_FIELDS}
+    return {field: row[field] or 0.0 for field in PRICE_COEFFICIENT_FIELDS}
+
+
+def _price_coefficients(conn, product_id, latest_price):
+    """Coefficients of a product: its latest price, else category defaults."""
+    if latest_price is not None:
+        return _coefficients_from_row(latest_price)
+
+    cur = conn.cursor()
+    cur.execute("SELECT category FROM products WHERE id = ?;", (product_id,))
+    product = cur.fetchone()
+    default_row = None
+    if product and product["category"]:
+        cur.execute(
+            "SELECT * FROM category_pricing_defaults WHERE category = ?;",
+            (product["category"],),
+        )
+        default_row = cur.fetchone()
+    return _coefficients_from_row(default_row)
+
+
+def _compute_price_values(base_price, extras, coefficients, discount_percent=0.0):
+    """All derived price fields for one new prices row.
+
+    Keeps the historical formula: cost = (base + extras) * (1 + import +
+    warranty + service) + fixed costs; price = cost * (1 + margin); the sale
+    price is rounded via the configured rules. An existing percentage discount
+    is re-applied to the newly calculated price.
+    """
+    discount_percent = discount_percent or 0.0
+    base_total = base_price + extras
+    cost_total = (
+        base_total * (
+            1
+            + coefficients["import_percent"]
+            + coefficients["warranty_percent"]
+            + coefficients["service_percent"]
+        )
+        + coefficients["domestic_transport"]
+        + coefficients["instalation"]
+        + coefficients["traning"]
+        + coefficients["other"]
+    )
+    calculated_price = cost_total * (1 + coefficients["margin_percent"])
+    final_price = apply_rounding(calculated_price)
+    profit_final = final_price - cost_total
+
+    discount_price = None
+    profit_discount = None
+    if discount_percent > 0 and final_price > 0:
+        discount_price = apply_rounding(
+            final_price * (1 - discount_percent), target="discount")
+        profit_discount = discount_price - cost_total
+
+    values = dict(coefficients)
+    values.update({
+        "base_price": base_price,
+        "extras": extras,
+        "base_total": base_total,
+        "cost_total": cost_total,
+        "calculated_price": calculated_price,
+        "final_price": final_price,
+        "profit_final": profit_final,
+        "discount_percent": discount_percent,
+        "discount_price": discount_price,
+        "profit_discount": profit_discount,
+    })
+    return values
+
+
+def _insert_price_row(cur, product_id, date_str, values):
+    cur.execute(_PRICE_INSERT_SQL, (
+        product_id, date_str,
+        values["base_price"], values["extras"],
+        values["import_percent"], values["margin_percent"],
+        values["warranty_percent"], values["service_percent"],
+        values["domestic_transport"], values["instalation"],
+        values["traning"], values["other"],
+        values["base_total"], values["cost_total"],
+        values["calculated_price"], values["final_price"],
+        values["profit_final"],
+        values["discount_percent"], values["discount_price"],
+        values["profit_discount"],
+    ))
+
+
+def _product_filter_options(cur):
+    """Brand/category dropdowns shared by the product list and quick update.
+
+    Categories intentionally include values found on products but missing
+    from category_pricing_defaults: otherwise those products cannot be
+    selected for filtering (and therefore not for a bulk update).
+    """
+    cur.execute("""
+        SELECT DISTINCT brand
+        FROM products
+        WHERE brand IS NOT NULL AND brand != ''
+        ORDER BY brand;
+    """)
+    brand_options = [row["brand"] for row in cur.fetchall()]
+
+    cur.execute("""
+        SELECT category FROM category_pricing_defaults
+        UNION
+        SELECT DISTINCT category FROM products
+        WHERE category IS NOT NULL AND category != ''
+        ORDER BY category;
+    """)
+    category_options = [row["category"] for row in cur.fetchall()]
+    return brand_options, category_options
+
+
+def _bulk_price_rows(conn, brand, category, search):
+    """Every product matching the current filters, with its latest price.
+
+    The correlated subquery uses the same "latest" rule as the single-row
+    save route (newest date, then id) so a preview and the applied result
+    always start from the same stored purchase price.
+    """
+    query = """
+        SELECT p.id AS product_id, p.name, p.brand, p.category,
+               pr.id AS price_id,
+               pr.base_price AS old_base_price,
+               pr.extras AS old_extras,
+               pr.import_percent, pr.margin_percent,
+               pr.warranty_percent, pr.service_percent,
+               pr.domestic_transport, pr.instalation, pr.traning, pr.other,
+               pr.discount_percent,
+               pr.final_price AS old_final_price
+        FROM products p
+        LEFT JOIN prices pr
+          ON pr.id = (
+              SELECT id FROM prices
+              WHERE product_id = p.id
+              ORDER BY date DESC, id DESC
+              LIMIT 1
+          )
+    """
+    where_clauses = []
+    params = []
+    if brand:
+        where_clauses.append("p.brand = ?")
+        params.append(brand)
+    if category:
+        where_clauses.append("p.category = ?")
+        params.append(category)
+    if search:
+        where_clauses.append("p.name LIKE ?")
+        params.append(f"%{search}%")
+    if where_clauses:
+        query += " WHERE " + " AND ".join(where_clauses)
+    query += " ORDER BY p.name, p.category;"
+
+    cur = conn.cursor()
+    cur.execute(query, params)
+    return cur.fetchall()
+
+
+def _bulk_candidates(conn, brand, category, search, percent):
+    """Rows the bulk percent can change, plus the rows it must skip."""
+    candidates = []
+    skipped = []
+    for row in _bulk_price_rows(conn, brand, category, search):
+        old_base = row["old_base_price"]
+        if old_base is None or float(old_base) <= 0:
+            skipped.append(row)
+            continue
+        old_base = float(old_base)
+        new_base = round(max(0.0, old_base * (1.0 + percent / 100.0)), 2)
+        values = _compute_price_values(
+            new_base,
+            float(row["old_extras"] or 0),
+            _coefficients_from_row(row),
+            row["discount_percent"] or 0.0,
+        )
+        candidates.append((row, new_base, values))
+    return candidates, skipped
+
+
+def _bulk_percent(raw_percent):
+    """Parse the bulk percentage, returning (value, English error key)."""
+    text = (raw_percent or "").strip().replace(",", ".")
+    if not text:
+        return None, "Enter a percentage."
+    try:
+        value = float(text)
+    except ValueError:
+        return None, "The percentage must be a number."
+    if not math.isfinite(value):
+        return None, "The percentage must be a finite number."
+    if value == 0:
+        return None, "The percentage must not be zero."
+    if value < -100 or value > 10000:
+        return None, "The percentage must be between -100 and 10000."
+    return value, None
+
 # ---------- PRODUCTS ----------
 
 @bp.route("/products/product_sync")
@@ -75,6 +309,7 @@ def list_products():
         session.pop("products_filter_item_type", None)
         session.pop("products_filter_item_types", None)
         session.pop("products_filter_tracking", None)
+        session.pop("products_filter_no_cost", None)
         return redirect(url_for("pricing.list_products"))
 
     # Load from request or fallback to session
@@ -116,6 +351,17 @@ def list_products():
     if not item_type_selected:
         item_type_selected = list(ITEM_TYPE_VALUES)
 
+    # "No purchase price" is a single checkbox. The hidden no_cost_filter=1
+    # marker distinguishes an unticked submission (clear the session flag)
+    # from a fresh visit (fall back to the stored flag).
+    no_cost_requested = request.args.get("no_cost") == "1"
+    if (request.args.get("no_cost_filter") == "1"
+            or request.args.get("no_cost") is not None):
+        no_cost_filter = no_cost_requested
+        session["products_filter_no_cost"] = "1" if no_cost_filter else ""
+    else:
+        no_cost_filter = session.get("products_filter_no_cost", "") == "1"
+
     page = request.args.get("page", 1, type=int)
 
     conn = get_db()
@@ -127,8 +373,16 @@ def list_products():
     items_per_page = int(row["value"]) if row else 25
     offset = (page - 1) * items_per_page
 
-    # Base query: count total
-    count_query = "SELECT COUNT(*) AS total_count FROM products p"
+    # Base query: count total. The latest-price join is also used by the
+    # "without purchase price" filter below, so both queries share it.
+    count_query = """
+        SELECT COUNT(*) AS total_count
+        FROM products p
+        LEFT JOIN prices pr
+          ON pr.id = (
+              SELECT MAX(id) FROM prices WHERE product_id = p.id
+          )
+    """
 
     # Base query: products + latest price
     query = """
@@ -158,6 +412,8 @@ def list_products():
         where_clauses.append(
             "p.item_type IN (" + ",".join("?" * len(item_type_selected)) + ")")
         params.extend(item_type_selected)
+    if no_cost_filter:
+        where_clauses.append("(pr.base_price IS NULL OR pr.base_price <= 0)")
     if where_clauses:
         where_stmt = " WHERE " + " AND ".join(where_clauses)
         count_query += where_stmt
@@ -167,7 +423,6 @@ def list_products():
     cur.execute(count_query, params)
     total_count = cur.fetchone()["total_count"]
 
-    import math
     total_pages = math.ceil(total_count / items_per_page) if total_count > 0 else 1
 
     # One canonical order (the sort dropdown was removed on user request
@@ -179,40 +434,29 @@ def list_products():
     cur.execute(query, params)
     products = cur.fetchall()
 
-    # Distinct brands for dropdown
-    cur.execute("""
-        SELECT DISTINCT brand
-        FROM products
-        WHERE brand IS NOT NULL AND brand != ''
-        ORDER BY brand;
-    """)
-    brand_rows = cur.fetchall()
-    brand_options = [row["brand"] for row in brand_rows]
-
-    # Categories for dropdown (from category defaults)
-    cur.execute("""
-        SELECT category
-        FROM category_pricing_defaults
-        ORDER BY category;
-    """)
-    cat_rows = cur.fetchall()
-    category_options = [row["category"] for row in cat_rows]
+    partial = request.args.get("partial") == "1"
+    context = {
+        "products": products,
+        "brand_filter": brand_filter,
+        "category_filter": category_filter,
+        "search_term": search_term,
+        "item_type_selected": item_type_selected,
+        "no_cost_filter": no_cost_filter,
+        "current_page": page,
+        "total_pages": total_pages,
+        "total_count": total_count,
+    }
+    if not partial:
+        brand_options, category_options = _product_filter_options(cur)
+        context.update(
+            brand_options=brand_options,
+            category_options=category_options,
+        )
 
     conn.close()
-
-    return render_template(
-        "pricing/products.html",
-        products=products,
-        brand_filter=brand_filter,
-        category_filter=category_filter,
-        brand_options=brand_options,
-        category_options=category_options,
-        search_term=search_term,
-        item_type_selected=item_type_selected,
-        current_page=page,
-        total_pages=total_pages,
-        total_count=total_count
-    )
+    template = ("pricing/_products_results.html" if partial
+                else "pricing/products.html")
+    return render_template(template, **context)
 @bp.route("/products/quick_update")
 def quick_update_products():
     # Check if we should clear filters
@@ -289,7 +533,6 @@ def quick_update_products():
     cur.execute(count_query, params)
     total_count = cur.fetchone()["total_count"]
 
-    import math
     total_pages = math.ceil(total_count / items_per_page) if total_count > 0 else 1
 
     query += " ORDER BY p.name, p.category"
@@ -298,39 +541,29 @@ def quick_update_products():
     cur.execute(query, params)
     products = cur.fetchall()
 
-    # Distinct brands for dropdown
-    cur.execute("""
-        SELECT DISTINCT brand
-        FROM products
-        WHERE brand IS NOT NULL AND brand != ''
-        ORDER BY brand;
-    """)
-    brand_rows = cur.fetchall()
-    brand_options = [row["brand"] for row in brand_rows]
-
-    # Categories for dropdown (from category defaults)
-    cur.execute("""
-        SELECT category
-        FROM category_pricing_defaults
-        ORDER BY category;
-    """)
-    cat_rows = cur.fetchall()
-    category_options = [row["category"] for row in cat_rows]
+    partial = request.args.get("partial") == "1"
+    context = {
+        "products": products,
+        "brand_filter": brand_filter,
+        "category_filter": category_filter,
+        "search_term": search_term,
+        "current_page": page,
+        "total_pages": total_pages,
+        "total_count": total_count,
+        "bulk_updated": request.args.get("bulk_updated", type=int),
+        "bulk_skipped": request.args.get("bulk_skipped", type=int),
+    }
+    if not partial:
+        brand_options, category_options = _product_filter_options(cur)
+        context.update(
+            brand_options=brand_options,
+            category_options=category_options,
+        )
 
     conn.close()
-
-    return render_template(
-        "pricing/quick_update.html",
-        products=products,
-        brand_filter=brand_filter,
-        category_filter=category_filter,
-        brand_options=brand_options,
-        category_options=category_options,
-        search_term=search_term,
-        current_page=page,
-        total_pages=total_pages,
-        total_count=total_count
-    )
+    template = ("pricing/_quick_update_results.html" if partial
+                else "pricing/quick_update.html")
+    return render_template(template, **context)
 
 @bp.route("/products/<int:product_id>/quick_update_save", methods=["POST"])
 def quick_update_save(product_id):
@@ -364,107 +597,24 @@ def quick_update_save(product_id):
     latest_price = cur.fetchone()
 
     
-    # Defaults
-    import_percent = 0.0
-    margin_percent = 0.0
-    warranty_percent = 0.0
-    service_percent = 0.0
-    domestic_transport = 0.0
-    instalation = 0.0
-    traning = 0.0
-    other = 0.0
-    
-    if latest_price:
-        import_percent = latest_price["import_percent"] or 0
-        margin_percent = latest_price["margin_percent"] or 0
-        warranty_percent = latest_price["warranty_percent"] or 0
-        service_percent = latest_price["service_percent"] or 0
-        domestic_transport = latest_price["domestic_transport"] or 0
-        instalation = latest_price["instalation"] or 0
-        traning = latest_price["traning"] or 0
-        other = latest_price["other"] or 0
-    else:
-        # Fallback to category defaults if no price history
-        cur.execute("SELECT category FROM products WHERE id=?", (product_id,))
-        prod = cur.fetchone()
-        if prod and prod["category"]:
-            cur.execute("SELECT * FROM category_pricing_defaults WHERE category=?", (prod["category"],))
-            cat_def = cur.fetchone()
-            if cat_def:
-                import_percent = cat_def["import_percent"] or 0
-                margin_percent = cat_def["margin_percent"] or 0
-                warranty_percent = cat_def["warranty_percent"] or 0
-                service_percent = cat_def["service_percent"] or 0
-                domestic_transport = cat_def["domestic_transport"] or 0
-                instalation = cat_def["instalation"] or 0
-                traning = cat_def["traning"] or 0
-                other = cat_def["other"] or 0
+    coefficients = _price_coefficients(conn, product_id, latest_price)
 
     # Percent adjustment of the purchase price (see the parse above): only
     # meaningful when a stored price exists to adjust. A -100 % (or more)
     # adjustment clamps to 0 instead of producing a negative purchase price.
     if percent_delta is not None and latest_price is not None:
         stored_base = float(latest_price["base_price"] or 0)
-        new_base_price = round(max(0.0, stored_base * (1.0 + percent_delta / 100.0)), 2)
+        new_base_price = round(
+            max(0.0, stored_base * (1.0 + percent_delta / 100.0)), 2)
 
-    # 3. Calculate new totals
-    base_total = new_base_price + new_extras
-    cost_total = base_total * (1 + import_percent + warranty_percent + service_percent) + domestic_transport + instalation + traning + other
-    calculated_price = cost_total * (1 + margin_percent)
-    final_price = apply_rounding(calculated_price)
-    profit_final = final_price - cost_total
-    
-    # 4. Insert new price
-    # Copy existing discount logic
-    discount_percent = 0.0
-    discount_price = None
-    profit_discount = None
-    
-    if latest_price:
-        discount_percent = latest_price["discount_percent"] or 0.0
-        # If there was a discount, re-apply it
-        if discount_percent > 0:
-            # If percentage based, recalculate absolute price
-            if final_price > 0:
-                calc_discount_price = final_price * (1 - discount_percent)
-                discount_price = apply_rounding(calc_discount_price, target='discount')
-        elif latest_price["discount_price"]:
-             # If it was a fixed price discount (no percent?), just copy it? 
-             # Or is it safer to ignore fixed prices if base changed?
-             # Let's assume if percent is 0 but discount_price > 0, it's a fixed override. 
-             # We should probably keep the same *margin* of discount?
-             # For now, let's just keep the percent logic as it's the most robust.
-             pass
-
-    if discount_price is not None:
-         profit_discount = discount_price - cost_total      
-    
+    values = _compute_price_values(
+        new_base_price,
+        new_extras,
+        coefficients,
+        latest_price["discount_percent"] if latest_price else 0.0,
+    )
     date_str = date.today().isoformat()
-    
-    cur.execute("""
-        INSERT INTO prices (
-            product_id, date,
-            base_price, extras,
-            import_percent, margin_percent,
-            warranty_percent, service_percent,
-            domestic_transport, instalation, traning, other,
-            base_total, cost_total,
-            calculated_price, final_price,
-            profit_final,
-            discount_percent, discount_price, profit_discount
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-    """, (
-        product_id, date_str,
-        new_base_price, new_extras,
-        import_percent, margin_percent,
-        warranty_percent, service_percent,
-        domestic_transport, instalation, traning, other,
-        base_total, cost_total,
-        calculated_price, final_price,
-        profit_final,
-        discount_percent, discount_price, profit_discount
-    ))
+    _insert_price_row(cur, product_id, date_str, values)
     
     conn.commit()
     conn.close()
@@ -475,6 +625,110 @@ def quick_update_save(product_id):
     ref_search = request.form.get("ref_search", "")
     
     return redirect(url_for("pricing.quick_update_products", brand=ref_brand, category=ref_category, search=ref_search))
+
+
+@bp.route("/products/quick_update_bulk")
+def quick_update_bulk_preview():
+    """Review a percentage change before it is written to every matching row.
+
+    The page reuses the quick-update filters (brand / category / search), so
+    "brand + category" is an intersection. The preview only reads; the confirm
+    POST below is the only place that inserts prices rows.
+    """
+    brand = request.args.get("brand") or ""
+    category = request.args.get("category") or ""
+    search = request.args.get("search") or ""
+
+    percent, error = _bulk_percent(request.args.get("percent"))
+    if not brand and not category:
+        error = "Select at least one brand or category."
+        percent = None
+
+    previews = []
+    skipped = []
+    if not error:
+        conn = get_db()
+        try:
+            candidates, skipped = _bulk_candidates(
+                conn, brand, category, search, percent)
+        finally:
+            conn.close()
+        if not candidates and not skipped:
+            error = "No products match these filters."
+        for row, new_base, values in candidates:
+            previews.append({
+                "name": row["name"],
+                "brand": row["brand"],
+                "category": row["category"],
+                "old_base": float(row["old_base_price"]),
+                "new_base": new_base,
+                "old_final": row["old_final_price"],
+                "new_final": values["final_price"],
+            })
+
+    percent_label = ""
+    if percent is not None:
+        percent_label = f"{percent:+g}%"
+
+    return render_template(
+        "pricing/quick_update_bulk_preview.html",
+        brand=brand,
+        category=category,
+        search=search,
+        percent=percent,
+        percent_label=percent_label,
+        previews=previews,
+        skipped=skipped,
+        error=error,
+        back_url=url_for(
+            "pricing.quick_update_products",
+            brand=brand, category=category, search=search),
+    )
+
+
+@bp.route("/products/quick_update_bulk_apply", methods=["POST"])
+def quick_update_bulk_apply():
+    """Apply the reviewed percentage to every matching product.
+
+    The set is re-queried at confirm time (it can have changed since the
+    preview), and all new prices rows are written in one transaction.
+    """
+    brand = request.form.get("brand") or ""
+    category = request.form.get("category") or ""
+    search = request.form.get("search") or ""
+    raw_percent = request.form.get("percent") or ""
+
+    percent, error = _bulk_percent(raw_percent)
+    if error or (not brand and not category):
+        # The preview route renders the same validation messages.
+        return redirect(url_for(
+            "pricing.quick_update_bulk_preview",
+            brand=brand, category=category, search=search,
+            percent=raw_percent,
+        ))
+
+    conn = get_db()
+    try:
+        candidates, skipped = _bulk_candidates(
+            conn, brand, category, search, percent)
+        cur = conn.cursor()
+        date_str = date.today().isoformat()
+        for row, _new_base, values in candidates:
+            _insert_price_row(cur, row["product_id"], date_str, values)
+        conn.commit()
+        updated = len(candidates)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    return redirect(url_for(
+        "pricing.quick_update_products",
+        brand=brand, category=category, search=search,
+        bulk_updated=updated, bulk_skipped=len(skipped),
+    ))
+
 
 @bp.route("/products/add", methods=["GET", "POST"])
 def add_product():

@@ -191,7 +191,33 @@ TRANSLATIONS = {
         'Profit (Discounted Price)': 'Profit (Cena sa popustom)',
         'Profit (Final Price)': 'Profit (Konačna cena)',
         'Purchase Price': 'Nabavna cena',
+        'Without purchase price': 'Bez nabavne cene',
         'Quick Price Update': 'Brzo Ažuriranje Cena',
+        'Bulk purchase price update': 'Masovna izmena nabavne cene',
+        'Review bulk purchase price update': 'Pregled masovne izmene nabavne cene',
+        'Applies to every product matching the filters above, not only the current page. It changes the purchase price; the selling price is recalculated with the existing margins and rounding.':
+            'Primenjuje se na sve proizvode koji odgovaraju filterima iznad, ne samo na prikazanu stranu. Menja nabavnu cenu; prodajna cena se preračunava sa postojećim maržama i zaokruživanjem.',
+        'Select a brand or category in the filters above to use the bulk update.':
+            'Izaberite brend ili kategoriju u filterima iznad da biste koristili masovnu izmenu.',
+        'Select at least one brand or category.': 'Izaberite najmanje jedan brend ili kategoriju.',
+        'Review changes': 'Pregledaj izmene',
+        'Confirm update': 'Potvrdi izmenu',
+        'Updated products': 'Ažurirani proizvodi',
+        'Change': 'Promena',
+        'Back': 'Nazad',
+        'Affected products': 'Obuhvaćeni proizvodi',
+        'Skipped products': 'Preskočeni proizvodi',
+        'Selling price': 'Prodajna cena',
+        'Enter a percentage.': 'Unesite procenat.',
+        'The percentage must be a number.': 'Procenat mora biti broj.',
+        'The percentage must be a finite number.': 'Procenat mora biti konačan broj.',
+        'The percentage must not be zero.': 'Procenat ne sme biti nula.',
+        'The percentage must be between -100 and 10000.': 'Procenat mora biti između -100 i 10000.',
+        'No products match these filters.': 'Nijedan proizvod ne odgovara ovim filterima.',
+        'No matching products have a valid purchase price to adjust.':
+            'Nijedan od odgovarajućih proizvoda nema važeću nabavnu cenu za izmenu.',
+        'These products have no valid purchase price and will be skipped.':
+            'Ovi proizvodi nemaju važeću nabavnu cenu i biće preskočeni.',
         'Percent change of the purchase price': 'Procenat promene nabavne cene',
         'Percent change of the purchase price (e.g. -7 or +7)':
             'Procenat promene nabavne cene (npr. -7 ili +7)',

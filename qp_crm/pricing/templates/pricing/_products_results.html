@@ -1,0 +1,80 @@
+{% from '_pager.html' import pager %}
+<div id="live-results" data-total-count="{{ total_count }}">
+<div class="card">
+    <table class="larg-table product-table">
+        <tr>
+            <th scope="col">{{ _('Image') }}</th>
+            <th scope="col">{{ _('Product') }}</th>
+            <th scope="col">{{ _('Category') }}</th>
+            <th scope="col">{{ _('Brand') }}</th>
+            <th scope="col">{{ _('Current Price') }}</th>
+            <th scope="col">{{ _('Discount Price') }}</th>
+            <th scope="col">{{ _('Actions') }}</th>
+        </tr>
+        {% for p in products %}
+        <tr>
+            <td style="text-align: center; width: 85px;">
+                {% if p.photo_path %}
+                <img src="{{ url_for('pricing.product_image', filename=p.photo_path) }}"
+                    style="max-width: 80px; max-height: 80px;">
+                {% endif %}
+            </td>
+            <td>
+                <a href="{{ url_for('pricing.price_history', product_id=p.id) }}">
+                    {{ p.name }}
+                </a>
+                {% if p.item_type and p.item_type != 'proizvod' %}
+                <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
+                {% endif %}
+                {% if p.tracking_regime == 'qty' %}
+                <span style="font-size: 11px; background: #16a085; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Količinski') }}</span>
+                {% elif p.tracking_regime == 'serialized' %}
+                <span style="font-size: 11px; background: #2980b9; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Serijski') }}</span>
+                {% endif %}
+                {% if p.product_code %}
+                <br><span style="font-size: 12px; color: var(--text-muted);">ID: {{ p.product_code }}</span>
+                {% endif %}
+                {% if p.website_url %}
+                <br><a href="{{ p.website_url }}" target="_blank" rel="noopener noreferrer"
+                    style="font-size: 12px;">{{ _('Website') }} ↗</a>
+                {% endif %}
+                {% if p.manufacturer_url %}
+                {% if p.website_url %}<span style="font-size: 12px; color: var(--text-muted);">·</span>{% endif %}
+                <a href="{{ p.manufacturer_url }}" target="_blank" rel="noopener noreferrer"
+                    style="font-size: 12px;">{{ _('Manufacturer') }} ↗</a>
+                {% endif %}
+            </td>
+            <td>{{ p.category }}</td>
+            <td>{{ p.brand }}</td>
+            <td>
+                {% if p.current_price is not none %}
+                <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(p.current_price) }}</span>
+                {% endif %}
+            </td>
+            <td>
+                {% if p.current_discount_price is not none %}
+                <span style="color: #3498db; font-weight: bold;">{{ format_amount(p.current_discount_price) }}</span>
+                {% endif %}
+            </td>
+            <td style="text-align: center; width: 330px;">
+                <a href="{{ url_for('pricing.edit_product', product_id=p.id) }}" class="btn btn-primary btn-sm"
+                    style="text-decoration: none; margin-right: 10px;">{{ _('Edit Product') }}</a>
+                <a href="{{ url_for('pricing.add_product', duplicate_id=p.id) }}" class="btn btn-warning btn-sm"
+                    style="text-decoration: none; margin-right: 10px;"
+                    onclick="return confirm('{{ _('Duplicate this product?') }}');">Duplicate</a>
+
+                <form method="post" action="{{ url_for('pricing.delete_product', product_id=p.id) }}" style="display:inline;"
+                    onsubmit="return prompt('DA LI STE SIGURNI?\nOvo će obrisati proizvod i SVE njegove cene, što se NE može poništiti.\nUnesite reč DELETE da biste potvrdili brisanje:') === 'DELETE';">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+
+{{ pager(current_page, total_pages,
+         url_for('pricing.list_products', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else '')),
+         url_for('pricing.list_products', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else ''))) }}
+</div>

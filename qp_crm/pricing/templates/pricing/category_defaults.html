@@ -9,75 +9,91 @@
 </div>
 {% endif %}
 
-<h2>{{ _('Add / Edit Category') }}</h2>
-<div class="split-layout" style="grid-template-columns: 280px 1fr;">
-    <div class="form-section card">
-        <form method="post" class="compact-form">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-            <p>
-                <label>{{ _('Category Name') }}:<br>
-                    <input type="text" name="category" id="category_input" required>
-                </label>
-            </p>
-            <p>
-                <label>{{ _('Margin %') }}:<br>
-                    <input type="number" step="any" name="margin_percent" value="0">
-                </label>
-            </p>
+<div class="category-form-sticky">
+    <div class="card category-form-card">
+        <h2>{{ _('Add / Edit Category') }}</h2>
+        <form method="post" class="category-form">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 
-            <h3 style="margin: 15px 0 10px 0; color: #e74c3c;">Troskovi</h3>
+            <div class="category-form-top">
+                <div class="category-form-identity">
+                    <label class="category-form-field category-form-name">
+                        <span>{{ _('Category Name') }}:</span>
+                        <input type="text" name="category" id="category_input" required>
+                    </label>
+                    <label class="category-form-field category-form-margin">
+                        <span>{{ _('Margin %') }}:</span>
+                        <input type="number" step="any" name="margin_percent" value="0">
+                    </label>
+                </div>
+                <div class="category-form-actions">
+                    <button type="submit" class="btn btn-success" id="saveCatBtn">Save defaults</button>
+                    <button type="button" class="btn btn-secondary" onclick="clearCategoryForm()">Clear</button>
+                </div>
+            </div>
 
-            <p>
-                <label>{{ _('Additional Costs') }}:<br>
-                    <input type="number" step="any" name="default_extras" value="0">
-                </label>
-            </p>
-            <p>
-                <label>Uvoz %:<br>
-                    <input type="number" step="any" name="import_percent" value="0">
-                </label>
-            </p>
-            <p>
-                <label>Domaci transport:<br>
-                    <input type="number" step="any" name="domestic_transport" value="0">
-                </label>
-            </p>
-            <p>
-                <label>Garancija %:<br>
-                    <input type="number" step="any" name="warranty_percent" value="0">
-                </label>
-            </p>
-            <p>
-                <label>Servis %:<br>
-                    <input type="number" step="any" name="service_percent" value="0">
-                </label>
-            </p>
-            <p>
-                <label>Instalacija:<br>
-                    <input type="number" step="any" name="instalation" value="0">
-                </label>
-            </p>
-            <p>
-                <label>Obuka:<br>
-                    <input type="number" step="any" name="traning" value="0">
-                </label>
-            </p>
-            <p>
-                <label>Ostalo:<br>
-                    <input type="number" step="any" name="other" value="0">
-                </label>
-            </p>
+            <div class="category-cost-groups">
+                <section class="category-cost-group">
+                    <h3>Transportni troškovi</h3>
+                    <div class="category-cost-fields">
+                        <label class="category-form-field">
+                            <span>Uvoz %</span>
+                            <input type="number" step="any" name="import_percent" value="0">
+                        </label>
+                        <label class="category-form-field">
+                            <span>Domaći transport</span>
+                            <input type="number" step="any" name="domestic_transport" value="0">
+                        </label>
+                    </div>
+                </section>
+
+                <section class="category-cost-group">
+                    <h3>Troškovi instalacije</h3>
+                    <div class="category-cost-fields">
+                        <label class="category-form-field">
+                            <span>Montaža</span>
+                            <input type="number" step="any" name="instalation" value="0">
+                        </label>
+                        <label class="category-form-field">
+                            <span>{{ _('Additional Costs') }}</span>
+                            <input type="number" step="any" name="default_extras" value="0">
+                        </label>
+                    </div>
+                </section>
+
+                <section class="category-cost-group">
+                    <h3>Troškovi održavanja</h3>
+                    <div class="category-cost-fields">
+                        <label class="category-form-field">
+                            <span>Garancija %</span>
+                            <input type="number" step="any" name="warranty_percent" value="0">
+                        </label>
+                        <label class="category-form-field">
+                            <span>Servis %</span>
+                            <input type="number" step="any" name="service_percent" value="0">
+                        </label>
+                    </div>
+                </section>
+
+                <section class="category-cost-group">
+                    <h3>Ostali troškovi</h3>
+                    <div class="category-cost-fields">
+                        <label class="category-form-field">
+                            <span>Obuka</span>
+                            <input type="number" step="any" name="traning" value="0">
+                        </label>
+                        <label class="category-form-field">
+                            <span>Ostalo</span>
+                            <input type="number" step="any" name="other" value="0">
+                        </label>
+                    </div>
+                </section>
+            </div>
 
             <input type="hidden" name="old_category" id="old_category">
-
-            <p>
-            <div style="display: flex; gap: 10px;">
-                <button type="submit" class="btn btn-success" style="flex: 1;" id="saveCatBtn">Save defaults</button>
-                <button type="button" class="btn btn-secondary" onclick="clearCategoryForm()">Clear</button>
-            </div>
-            </p>
         </form>
     </div>
+</div>
 
     <div class="table-section card">
         <div style="margin-bottom: 20px;">
@@ -94,7 +110,7 @@
                     <th scope="col">Dom. tr.</th>
                     <th scope="col">Gar. %</th>
                     <th scope="col">Ser. %</th>
-                    <th scope="col">Inst.</th>
+                    <th scope="col">Montaža</th>
                     <th scope="col">Obuka</th>
                     <th scope="col">Ost.</th>
                     <th scope="col">Action</th>
@@ -139,7 +155,6 @@
             </tbody>
         </table>
     </div>
-</div>
 
 <script>
     function clearCategoryForm() {
@@ -233,8 +248,6 @@
 
                 catInput.focus();
 
-                // Optional: scroll form into view on mobile
-                catInput.scrollIntoView({ behavior: "smooth", block: "center" });
             });
         });
     });

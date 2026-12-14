@@ -293,6 +293,24 @@ label {
     padding-bottom: 13px;
 }
 
+/* Products list: Brand/Category live in a popover above the search line and
+   the reset action sits below the item-type chips (user request 2026-12-14). */
+.products-filter-card {
+    overflow: visible;
+}
+
+.product-filter-menu-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.products-reset-row {
+    margin-top: 14px;
+}
+
 /* TomSelect replaces <select> with .ts-wrapper (any inline margin-bottom stays
    on the hidden original select). Match the wrapper's control metrics to the
    app's native inputs (padding 10/14, font 15) so TS-enhanced selects are the
@@ -506,6 +524,130 @@ td img {
 }
 
 /* --- UI Refinements --- */
+
+/* Brands / Categories: the add/edit menu sits above the table and stays
+   below the sticky navigation while the list scrolls (user request
+   2026-12-14). */
+.brand-form-sticky,
+.category-form-sticky {
+    position: sticky;
+    top: calc(var(--app-header-offset, 60px) + 8px);
+    z-index: 30;
+    /* Opaque band under the card so table rows never show through the gap
+       while the form is stuck. */
+    background-color: var(--bg-body);
+    padding-bottom: 24px;
+}
+
+.brand-form-card,
+.category-form-card {
+    margin-bottom: 0;
+}
+
+.brand-form-card h2,
+.category-form-card h2 {
+    margin-top: 0;
+    margin-bottom: 16px;
+}
+
+.brand-form-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+.brand-form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 260px;
+    margin: 0;
+    font-size: 13px;
+}
+
+.brand-form-inline input[type="text"] {
+    margin-bottom: 0;
+}
+
+.brand-form-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.brand-form-actions .btn {
+    margin-bottom: 0;
+}
+
+/* Category form: narrow identity block (name, then margin), then the cost groups. */
+.category-form-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.category-form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+}
+
+.category-form-field input[type="text"],
+.category-form-field input[type="number"] {
+    margin-bottom: 0;
+}
+
+.category-form-identity {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 0 1 280px;
+    max-width: 280px;
+}
+
+.category-form-margin {
+    max-width: 160px;
+}
+
+.category-form-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.category-form-actions .btn {
+    margin-bottom: 0;
+}
+
+.category-cost-groups {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 28px;
+    align-items: start;
+}
+
+@media (max-width: 900px) {
+    .category-cost-groups {
+        grid-template-columns: 1fr;
+    }
+}
+
+.category-cost-group h3 {
+    margin: 0 0 10px 0;
+    color: #e74c3c;
+    font-size: 14px;
+}
+
+.category-cost-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px 14px;
+}
 
 /* Split Layout for Category Defaults / Brands */
 .split-layout {

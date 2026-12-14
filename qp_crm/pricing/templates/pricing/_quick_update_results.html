@@ -1,0 +1,83 @@
+{% from '_pager.html' import pager %}
+<div id="live-results" data-total-count="{{ total_count }}">
+<div class="card">
+    <table class="larg-table product-table">
+        <tr>
+            <th scope="col">Fotografija</th>
+            <th scope="col">{{ _('Product Name') }}</th>
+            <th scope="col">Category</th>
+            <th scope="col">Brand</th>
+            <th scope="col">{{ _('Current Price') }}</th>
+            <th scope="col">{{ _('Discount Price') }}</th>
+            <th scope="col" style="width: 150px;">{{ _('Purchase Price') }}</th>
+            <th scope="col" style="width: 150px;">{{ _('Additional Costs') }}</th>
+            <th scope="col">Actions</th>
+        </tr>
+        {% for p in products %}
+        <tr>
+            <td style="text-align: center; width: 85px;">
+                {% if p.photo_path %}
+                <img src="{{ url_for('pricing.product_image', filename=p.photo_path) }}"
+                    style="max-width: 80px; max-height: 80px;">
+                {% endif %}
+            </td>
+            <td>
+                <a href="{{ url_for('pricing.price_history', product_id=p.id) }}" target="_blank">
+                    {{ p.name }}
+                </a>
+            </td>
+            <td>{{ p.category }}</td>
+            <td>{{ p.brand }}</td>
+
+            <td>
+                {% if p.current_price %}
+                <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(p.current_price) }}</span>
+                {% endif %}
+            </td>
+            <td>
+                {% if p.current_discount_price %}
+                <span style="color: #3498db; font-weight: bold;">{{ format_amount(p.current_discount_price) }}</span>
+                {% endif %}
+            </td>
+
+            <!-- Update Form for this row -->
+            <form method="POST" action="{{ url_for('pricing.quick_update_save', product_id=p.id) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="ref_brand" value="{{ brand_filter or '' }}">
+                <input type="hidden" name="ref_category" value="{{ category_filter or '' }}">
+                <input type="hidden" name="ref_search" value="{{ search_term or '' }}">
+
+                <td>
+                    <input type="number" step="0.01" name="base_price" value="{{ p.latest_base_price or 0 }}"
+                        data-stored="{{ p.latest_base_price or 0 }}"
+                        class="quick-base-price" style="width: 100%; box-sizing: border-box;">
+                    {# Percentage shortcut (user request 2026-11-06): type +7 or
+                       -7 here and the purchase price above is recalculated
+                       from the stored price (live, by the page JS) and again
+                       server-side on Save, so the result does not depend on
+                       the browser. Editing the absolute field manually
+                       clears this percent again. The field spans the whole
+                       cell (no side label) — the ±% placeholder is enough. #}
+                    <input type="number" step="1" name="base_price_percent"
+                        class="quick-base-percent" placeholder="&plusmn; %" inputmode="decimal"
+                        title="{{ _('Percent change of the purchase price (e.g. -7 or +7)') }}"
+                        aria-label="{{ _('Percent change of the purchase price') }}"
+                        style="width: 100%; box-sizing: border-box; margin-top: 4px;">
+                </td>
+                <td>
+                    <input type="number" step="0.01" name="extras" value="{{ p.latest_extras or 0 }}"
+                        style="width: 100%; box-sizing: border-box;">
+                </td>
+                <td style="text-align: center;">
+                    <button type="submit" class="btn btn-success btn-sm">{{ _('Save') }}</button>
+                </td>
+            </form>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+
+{{ pager(current_page, total_pages,
+         url_for('pricing.quick_update_products', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term),
+         url_for('pricing.quick_update_products', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term)) }}
+</div>
