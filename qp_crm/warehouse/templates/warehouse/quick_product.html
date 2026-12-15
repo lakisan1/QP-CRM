@@ -1,0 +1,74 @@
+{% extends "warehouse/base.html" %}
+{% block title %}Brzi unos artikla — Magacin{% endblock %}
+{% block content %}
+<h1>Brzi unos artikla</h1>
+<p style="color:var(--text-muted);">
+    Ako artikal ne postoji u Cenovniku, ovde se pravi privremen zapis da bi
+    prijem mogao da se nastavi. Kasnije ga Cenovnik spaja sa postojećim
+    artiklom ili proglašava pravim artiklom. Cena, dobavljač i magacin se ne
+    unose ovde.
+</p>
+
+{% if error %}
+<div class="card" style="border-left:5px solid #e74c3c;">{{ error }}</div>
+{% endif %}
+
+{% if needs_confirm %}
+<div class="card" style="border-left:5px solid #e67e22;">
+    <strong>Postoje slični artikli. Proveri da li je ovo isti:</strong>
+    <ul>
+        {% for candidate in similar %}
+        <li>
+            <strong>{{ candidate.name }}</strong>
+            <span class="device-muted">{{ candidate.brand or '' }} {{ candidate.category or '' }} {% if candidate.product_code %}· {{ candidate.product_code }}{% endif %}</span>
+            {% if candidate.reasons %}<span class="device-muted">· {{ candidate.reasons|join(', ') }}</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+<form method="post" class="card" style="max-width:720px;">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <label>
+        Naziv artikla *
+        <input type="text" name="name" required class="long-input" value="{{ product.name or '' }}">
+    </label>
+    <label>
+        Vrsta stavke *
+        <select name="item_type" required>
+            {% for value, label in item_types %}
+            <option value="{{ value }}" {% if product.item_type == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <small>Režim praćenja se izvodi iz vrste stavke.</small>
+    </label>
+    <label>
+        Brend (opciono)
+        <input type="text" name="brand" value="{{ product.brand or '' }}">
+    </label>
+    <label>
+        Kategorija (opciono)
+        <input type="text" name="category" value="{{ product.category or '' }}">
+    </label>
+    <label>
+        Šifra / kataloški broj (opciono)
+        <input type="text" name="product_code" value="{{ product.product_code or '' }}">
+    </label>
+    {% if needs_confirm %}
+    <label style="display:flex;gap:8px;align-items:center;">
+        <input type="checkbox" name="confirm_similar" value="1" required style="width:auto;margin:0;">
+        <span>Proverio sam slične artikle i ipak želim da napravim privremeni artikal.</span>
+    </label>
+    {% endif %}
+    <div style="display:flex;gap:10px;">
+        <button type="submit" class="btn btn-success">Sačuvaj privremeni artikal</button>
+        {% if return_to %}
+        <a href="{{ return_to }}" class="btn btn-secondary">Otkaži</a>
+        {% else %}
+        <a href="{{ url_for('warehouse.index') }}" class="btn btn-secondary">Otkaži</a>
+        {% endif %}
+    </div>
+</form>
+{% endblock %}

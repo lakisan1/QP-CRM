@@ -8,7 +8,7 @@
             <th scope="col">{{ _('Category') }}</th>
             <th scope="col">{{ _('Brand') }}</th>
             <th scope="col">{{ _('Current Price') }}</th>
-            <th scope="col">{{ _('Discount Price') }}</th>
+            <th scope="col">Akcija</th>
             <th scope="col">{{ _('Actions') }}</th>
         </tr>
         {% for p in products %}
@@ -23,6 +23,9 @@
                 <a href="{{ url_for('pricing.price_history', product_id=p.id) }}">
                     {{ p.name }}
                 </a>
+                {% if p.status and p.status != 'aktivan' %}
+                <span style="font-size: 11px; background: {{ '#e67e22' if p.status == 'privremen' else '#c0392b' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ product_status_labels.get(p.status, p.status) }}</span>
+                {% endif %}
                 {% if p.item_type and p.item_type != 'proizvod' %}
                 <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
                 {% endif %}
@@ -54,6 +57,11 @@
             <td>
                 {% if p.current_discount_price is not none %}
                 <span style="color: #3498db; font-weight: bold;">{{ format_amount(p.current_discount_price) }}</span>
+                {% if p.promotion_ends_on %}<br><span style="font-size:11px;color:var(--text-muted);">do {{ p.promotion_ends_on }}</span>{% endif %}
+                {% elif p.scheduled_promotion_price is not none %}
+                <span style="font-size:11px;background:#e67e22;color:white;padding:2px 8px;border-radius:10px;">Zakazana</span>
+                <br><span style="color:#3498db;font-weight:bold;">{{ format_amount(p.scheduled_promotion_price) }}</span>
+                {% if p.scheduled_promotion_starts %}<br><span style="font-size:11px;color:var(--text-muted);">{{ p.scheduled_promotion_starts }} – {{ p.scheduled_promotion_ends }}</span>{% endif %}
                 {% endif %}
             </td>
             <td style="text-align: center; width: 330px;">
@@ -64,7 +72,7 @@
                     onclick="return confirm('{{ _('Duplicate this product?') }}');">Duplicate</a>
 
                 <form method="post" action="{{ url_for('pricing.delete_product', product_id=p.id) }}" style="display:inline;"
-                    onsubmit="return prompt('DA LI STE SIGURNI?\nOvo će obrisati proizvod i SVE njegove cene, što se NE može poništiti.\nUnesite reč DELETE da biste potvrdili brisanje:') === 'DELETE';">
+                    onsubmit="return prompt('DA LI STE SIGURNI?\nOvo će obrisati proizvod i SVE njegove cene, što se NE može poništiti.\nAko je artikal u upotrebi ili povezan sa sajtom, brisanje će biti odbijeno.\nUnesite reč DELETE da biste potvrdili brisanje:') === 'DELETE';">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-danger btn-sm">Delete</button>
                 </form>
@@ -75,6 +83,6 @@
 </div>
 
 {{ pager(current_page, total_pages,
-         url_for('pricing.list_products', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else '')),
-         url_for('pricing.list_products', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else ''))) }}
+         url_for('pricing.list_products', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, show_inactive=('1' if show_inactive else ''), with_action=('1' if with_action else ''), item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else '')),
+         url_for('pricing.list_products', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, show_inactive=('1' if show_inactive else ''), with_action=('1' if with_action else ''), item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else ''))) }}
 </div>

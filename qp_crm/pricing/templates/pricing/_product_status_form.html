@@ -1,0 +1,75 @@
+{% set current_status = product.status or product_status_active %}
+{% set allowed_statuses = status_allowed(current_status) %}
+{% set successors = status_successors(product.id) %}
+<p>
+    Trenutni status:
+    <strong>{{ product_status_labels.get(current_status, current_status) }}</strong>
+</p>
+{% if product.deactivated_at or product.deactivation_note %}
+<p style="color:var(--text-muted);">
+    Poslednja deaktivacija: {{ product.deactivated_at or '—' }} — {{ product.deactivation_note or 'bez napomene' }}
+</p>
+{% endif %}
+{% if product.replaced_by %}
+<p>Naslednik: <a href="{{ url_for('pricing.edit_product', product_id=product.replaced_by) }}">#{{ product.replaced_by }}</a></p>
+{% endif %}
+<form method="post" class="product-status-form"
+      action="{{ url_for('pricing.product_status', product_id=product.id) }}"
+      data-current="{{ current_status }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <p>
+        <label>Novi status
+            <select name="status" id="product-status-select">
+                <option value="{{ current_status }}" selected>
+                    {{ product_status_labels.get(current_status, current_status) }} (bez promene)
+                </option>
+                {% for value in allowed_statuses if value != current_status %}
+                <option value="{{ value }}">{{ product_status_labels.get(value, value) }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </p>
+    {% if product_status_inactive in allowed_statuses %}
+    <div data-deactivation-fields style="display:none;">
+        <p>
+            <label>Napomena uz deaktivaciju
+                <input type="text" name="note" maxlength="500" value="{{ product.deactivation_note or '' }}">
+            </label>
+        </p>
+        <p>
+            <label>Naslednik (opciono)
+                <select name="replaced_by" class="searchable-select">
+                    <option value="">— bez naslednika —</option>
+                    {% for candidate in successors %}
+                    <option value="{{ candidate.id }}" {% if product.replaced_by == candidate.id %}selected{% endif %}>{{ candidate.name }} ({{ candidate.brand or '' }} {{ candidate.category or '' }})</option>
+                    {% endfor %}
+                </select>
+            </label>
+        </p>
+    </div>
+    {% endif %}
+    <button type="submit" class="btn btn-primary">Promeni status</button>
+</form>
+<script>
+(function () {
+    const form = document.querySelector('.product-status-form');
+    if (!form) return;
+    const select = form.querySelector('select[name="status"]');
+    const current = form.dataset.current;
+    const deactivation = form.querySelector('[data-deactivation-fields]');
+    function syncFields() {
+        if (!deactivation) return;
+        deactivation.style.display = (select.value === '{{ product_status_inactive }}') ? '' : 'none';
+    }
+    select.addEventListener('change', syncFields);
+    syncFields();
+    form.addEventListener('submit', function (event) {
+        if (select.value === current) return;
+        const label = select.options[select.selectedIndex].text;
+        if (!confirm('Da li si siguran da želiš da promeniš status artikla na „' + label + '“?')) {
+            event.preventDefault();
+        }
+    });
+})();
+</script>

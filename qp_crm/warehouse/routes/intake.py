@@ -45,6 +45,25 @@ def _untracked_product(product_id):
     return None
 
 
+def _status_blocked_product(product_id, direction):
+    """Lifecycle gate for a new intake/outtake POST.
+
+    A merged row is never usable. The out-flow must remain able to handle
+    stock that is already on hand, including an inactive article; the
+    in-flow must not create new stock for an inactive one.
+    """
+    if not product_id:
+        return None
+    row = wh.get_product(product_id)
+    if row is None:
+        return None
+    if row["merged_into"] is not None:
+        return row, "spojen u drugi artikal"
+    if direction == "in" and row["status"] == "neaktivan":
+        return row, "neaktivan artikal se ne prima u novu zalihu"
+    return None
+
+
 @bp.route("/intake", methods=("GET", "POST"))
 def intake():
     # P5-ROBA: the product picker is an AJAX search (see the template) --
@@ -64,6 +83,9 @@ def intake():
         elif (blocked := _untracked_product(product_id)) is not None:
             flash(f"„{blocked['name']}“ se ne prati u magacinu "
                   "(usluga/softver).", "error")
+        elif (blocked := _status_blocked_product(product_id, direction)) is not None:
+            row, why = blocked
+            flash(f"„{row['name']}“: {why}.", "error")
         else:
             # Kontakt se beleži SAMO kod izlaza (komu se izdaje); kod ulaza
             # UI ne pokazuje dobavljača — ako se pošalje, ignoriše se.

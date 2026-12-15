@@ -2,6 +2,7 @@ import re
 import sqlite3
 import unicodedata
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from flask import g, has_request_context
 
@@ -41,6 +42,16 @@ def _audit_now_iso():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _local_today_iso():
+    """Calendar date in the business timezone (Europe/Belgrade).
+
+    SQLite's date('now','localtime') follows the host/container timezone;
+    this keeps promotion windows, and their date comparisons in SQL, tied to
+    the same local day the app displays.
+    """
+    return datetime.now(ZoneInfo("Europe/Belgrade")).date().isoformat()
+
+
 def get_db():
     # Increase timeout to 20 seconds to prevent "database is locked" errors
     conn = sqlite3.connect(DATABASE, timeout=20.0)
@@ -70,4 +81,6 @@ def get_db():
     conn.create_function("audit_username", 0, lambda uname=username: uname)
     conn.create_function("audit_source", 0, lambda src=source: src)
     conn.create_function("audit_now", 0, _audit_now_iso)
+    # Date helper for dated business objects (e.g. promotion windows).
+    conn.create_function("local_today", 0, _local_today_iso)
     return conn

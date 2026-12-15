@@ -76,10 +76,13 @@ GET /api/v1/health
 #### List/Search Products
 
 ```bash
-GET /api/v1/products?search=drill&brand=DeWalt&category=Tools&page=1&per_page=25
+GET /api/v1/products?search=drill&brand=DeWalt&category=Tools&status=aktivan&page=1&per_page=25
 ```
 
-All query parameters are optional.
+All query parameters are optional. `status` defaults to `aktivan`; use a
+concrete value (`privremen`, `neaktivan`) or `all` for a management view.
+Merged-away source rows are never returned. Search also matches saved alias
+names.
 
 **Response:**
 ```json
@@ -96,10 +99,12 @@ All query parameters are optional.
       "manufacturer_url": "https://dewalt.com/products/drill-xr",
       "product_code": "DW-XR-2233",
       "item_type": "proizvod",
+      "status": "aktivan",
       "photo_path": "cordless_drill_xr.jpg",
       "photo_url": "/api/v1/products/1/photo",
       "current_price": 249.99,
-      "current_discount_price": 199.99
+      "current_discount_price": 199.99,
+      "promotion_ends_on": "2026-12-31"
     }
   ],
   "pagination": {
@@ -139,7 +144,6 @@ curl -X POST http://localhost:5000/api/v1/products \
     "description": "Product description",
     "category": "Tools",
     "brand": "DeWalt",
-    "website_url": "https://example.com/products/drill",
     "manufacturer_url": "https://dewalt.com/drill",
     "product_code": "DW-12345",
     "item_type": "proizvod",
@@ -155,16 +159,28 @@ curl -X POST http://localhost:5000/api/v1/products \
   -F "description=Description" \
   -F "category=Tools" \
   -F "brand=DeWalt" \
+  -F "item_type=proizvod" \
   -F "photo=@/path/to/image.jpg"
 ```
 
-Only `name` is required. Returns `201 Created`.
+`name` and `item_type` are required. Returns `201 Created`.
 
-`website_url` and `manufacturer_url` are optional informational links stored on the product. They appear only on product pages (pricing list, sale product view) — they are never copied into offer items or offer PDFs.
+`website_url` is READ-ONLY: it is copied automatically from the site link
+established in `/pricing/products/product_sync` (autoservisnaoprema.com) and
+is not accepted on create/update. `manufacturer_url` remains an optional
+manual link. Both appear only on product pages (pricing list, sale product
+view) — they are never copied into offer items or offer PDFs.
+
+`current_discount_price` is the active private-sale action (Akcija) price for
+today; it is null when no action is running. Actions are date-bounded and
+managed from the product's price page, not through the price-history write
+endpoints. `promotion_ends_on` is the last day of the active action.
 
 `product_code` is an optional free-text external ID / catalogue code (vendor sku, kataloški broj) on the product, same visibility rule: product pages only, never in offers. On update, absent = keep current, empty string = clear.
 
-`item_type` is REQUIRED on create: `'proizvod'` (physical product) or `'usluga'` (service). Every pre-existing product row was migrated as `'proizvod'`. On update, absent = keep current; present must be one of the two values.
+`item_type` is REQUIRED on create: one of `proizvod`, `usluga`, `softver`,
+`deo`, `dodatna_oprema`. On update, absent = keep current; present must be
+one of those values.
 
 **Response:** `409 Conflict` if a product with the same name already exists.
 

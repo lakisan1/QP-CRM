@@ -2,9 +2,10 @@
 
 from datetime import date
 
-from flask import redirect, render_template, request, url_for
+from flask import flash, redirect, render_template, request, url_for
 
 from ..app import apply_rounding, bp, get_db
+from qp_crm.services import promotion_service
 
 # ---------- PRICES ----------
 
@@ -26,9 +27,20 @@ def price_history(product_id):
         ORDER BY date DESC;
     """, (product_id,))
     prices = cur.fetchall()
+    current_price = promotion_service.latest_price(conn, product_id)
 
     conn.close()
-    return render_template("pricing/price_history.html", product=product, prices=prices)
+    promotions = promotion_service.promotions_for_product(product_id)
+    open_promotion = next(
+        (p for p in promotions if p["status"] in ("active", "scheduled")), None)
+    return render_template(
+        "pricing/price_history.html",
+        product=product,
+        prices=prices,
+        current_price=current_price,
+        promotions=promotions,
+        open_promotion=open_promotion,
+    )
 
 
 @bp.route("/products/<int:product_id>/prices/new", methods=["GET", "POST"])
@@ -99,12 +111,6 @@ def new_price(product_id):
 
         final_price = float(request.form.get("final_price") or 0)
 
-        # Discount inputs:
-        # - discount_percent: e.g. 10 for 10%
-        # - discount_price: nice rounded discount price entered by user
-        discount_percent_input = float(request.form.get("discount_percent") or 0)
-        discount_price_input = float(request.form.get("discount_price") or 0)
-
         base_total = base_price + extras
 
         # Cost total uses import + domestic transport + warranty + service + absolute costs
@@ -120,25 +126,6 @@ def new_price(product_id):
 
         profit_final = final_price - cost_total
 
-        # Discount: keep % and nice price independent
-        discount_percent = 0.0
-        discount_price = None
-        profit_discount = None
-
-        if discount_percent_input > 0:
-            discount_percent = discount_percent_input / 100.0
-
-        # If user typed a nice discount price, use that.
-        # Otherwise, if they only typed %, suggest a price from that.
-        if discount_price_input > 0:
-            discount_price = discount_price_input
-        elif discount_percent > 0 and final_price > 0:
-            calc_discount_price = final_price * (1 - discount_percent)
-            discount_price = apply_rounding(calc_discount_price, target='discount')
-
-        if discount_price is not None:
-            profit_discount = discount_price - cost_total
-
         cur.execute("""
             INSERT INTO prices (
                 product_id, date,
@@ -148,10 +135,9 @@ def new_price(product_id):
                 domestic_transport, instalation, traning, other,
                 base_total, cost_total,
                 calculated_price, final_price,
-                profit_final,
-                discount_percent, discount_price, profit_discount
+                profit_final
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """, (
             product_id, date_str,
             base_price, extras,
@@ -160,11 +146,16 @@ def new_price(product_id):
             domestic_transport, instalation, traning, other,
             base_total, cost_total,
             calculated_price, final_price,
-            profit_final,
-            discount_percent, discount_price, profit_discount
+            profit_final
         ))
 
+        ended_promotions = promotion_service.end_invalid_open_promotions(cur, product_id)
         conn.commit()
+        if ended_promotions:
+            flash(
+                "Nova redovna cena je niža ili jednaka akcijskoj; "
+                "akcija je prekinuta i ostala u istoriji.", "info",
+            )
         conn.close()
         return redirect(url_for("pricing.list_products"))
 
@@ -173,7 +164,8 @@ def new_price(product_id):
     rules_rows = cur.fetchall()
     rules_json = {'price': [], 'discount': []}
     for r in rules_rows:
-        rules_json[r['target']].append({'limit': r['limit_val'], 'step': r['step_val'], 'method': r['method']})
+        rules_json.setdefault(r['target'], []).append(
+            {'limit': r['limit_val'], 'step': r['step_val'], 'method': r['method']})
 
     conn.close()
     # When rendering form, show percents as "x 100"
@@ -216,6 +208,7 @@ def edit_price(product_id, price_id):
         return "Price entry not found", 404
 
     if request.method == "POST":
+        action = request.form.get("action") or "save"
         date_str = request.form.get("date") or date.today().isoformat()
         base_price = float(request.form.get("base_price") or 0)
         extras = float(request.form.get("extras") or 0)
@@ -241,9 +234,6 @@ def edit_price(product_id, price_id):
         final_price = float(request.form.get("final_price") or 0)
 
         # Discount inputs
-        discount_percent_input = float(request.form.get("discount_percent") or 0)
-        discount_price_input = float(request.form.get("discount_price") or 0)
-
         base_total = base_price + extras
 
         # Formula: base_total * (1 + import + warranty + service) + domestic + install + training + other
@@ -257,22 +247,43 @@ def edit_price(product_id, price_id):
 
         profit_final = final_price - cost_total
 
-        # Discount: keep % and nice price independent
-        discount_percent = 0.0
-        discount_price = None
-        profit_discount = None
-
-        if discount_percent_input > 0:
-            discount_percent = discount_percent_input / 100.0
-
-        if discount_price_input > 0:
-            discount_price = discount_price_input
-        elif discount_percent > 0 and final_price > 0:
-            calc_discount_price = final_price * (1 - discount_percent)
-            discount_price = apply_rounding(calc_discount_price, target='discount')
-
-        if discount_price is not None:
-            profit_discount = discount_price - cost_total
+        if action == "save_as_new":
+            # Copy the submitted form values into a NEW price row; the row
+            # opened for editing stays untouched.
+            cur.execute("""
+                INSERT INTO prices (
+                    product_id, date,
+                    base_price, extras,
+                    import_percent, margin_percent,
+                    warranty_percent, service_percent,
+                    domestic_transport, instalation, traning, other,
+                    base_total, cost_total,
+                    calculated_price, final_price,
+                    profit_final
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """, (
+                product_id, date_str,
+                base_price, extras,
+                import_percent, margin_percent,
+                warranty_percent, service_percent,
+                domestic_transport,
+                instalation, traning, other,
+                base_total, cost_total,
+                calculated_price, final_price,
+                profit_final,
+            ))
+            ended_promotions = promotion_service.end_invalid_open_promotions(
+                cur, product_id)
+            conn.commit()
+            if ended_promotions:
+                flash(
+                    "Nova redovna cena je niža ili jednaka akcijskoj; "
+                    "akcija je prekinuta i ostala u istoriji.", "info",
+                )
+            flash("Nova cena je dodata; stara je ostala u istoriji.", "success")
+            conn.close()
+            return redirect(url_for("pricing.price_history", product_id=product_id))
 
         cur.execute("""
             UPDATE prices
@@ -285,7 +296,8 @@ def edit_price(product_id, price_id):
                 base_total = ?, cost_total = ?,
                 calculated_price = ?, final_price = ?,
                 profit_final = ?,
-                discount_percent = ?, discount_price = ?, profit_discount = ?
+                discount_percent = NULL, discount_price = NULL,
+                profit_discount = NULL
             WHERE id = ?;
         """, (
             date_str,
@@ -297,10 +309,15 @@ def edit_price(product_id, price_id):
             base_total, cost_total,
             calculated_price, final_price,
             profit_final,
-            discount_percent, discount_price, profit_discount,
             price_id
         ))
+        ended_promotions = promotion_service.end_invalid_open_promotions(cur, product_id)
         conn.commit()
+        if ended_promotions:
+            flash(
+                "Nova redovna cena je niža ili jednaka akcijskoj; "
+                "akcija je prekinuta i ostala u istoriji.", "info",
+            )
         conn.close()
         return redirect(url_for("pricing.list_products"))
 
@@ -340,7 +357,8 @@ def edit_price(product_id, price_id):
     rules_rows = cur.fetchall()
     rules_json = {'price': [], 'discount': []}
     for r in rules_rows:
-        rules_json[r['target']].append({'limit': r['limit_val'], 'step': r['step_val'], 'method': r['method']})
+        rules_json.setdefault(r['target'], []).append(
+            {'limit': r['limit_val'], 'step': r['step_val'], 'method': r['method']})
 
     conn.close()
     return render_template(
@@ -378,6 +396,7 @@ def delete_price(product_id, price_id):
         return "Price entry not found", 404
 
     cur.execute("DELETE FROM prices WHERE id = ?;", (price_id,))
+    promotion_service.end_invalid_open_promotions(cur, product_id)
     conn.commit()
     conn.close()
 

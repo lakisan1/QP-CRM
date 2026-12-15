@@ -14,7 +14,7 @@ def test_form_points_website_link_to_our_shop():
     client = login_client(app.test_client(), "pricing")
     html = client.get("/pricing/products/add").data.decode()
     assert "Link ka sajtu (autoservisna oprema)" in html
-    assert "autoservisnaoprema.com" in html
+    assert "ne unosi ručno" not in html
     # the manufacturer field is explicitly the external one
     assert "Link proizvođača (spoljni sajt)" in html
 
@@ -27,9 +27,11 @@ def test_openapi_explains_our_shop():
     assert "product_sync" in info
     props = spec["components"]["schemas"]["Product"]["properties"]
     assert "autoservisnaoprema.com" in props["website_url"]["description"]
+    # website_url is derived from product_sync and is no longer a writable
+    # create/update field.
     create = (spec["paths"]["/api/v1/products"]["post"]["requestBody"]
               ["content"]["multipart/form-data"]["schema"]["properties"])
-    assert "autoservisnaoprema.com" in create["website_url"]["description"]
     update = (spec["paths"]["/api/v1/products/{product_id}"]["put"]
               ["requestBody"]["content"]["multipart/form-data"]["schema"]["properties"])
-    assert "autoservisnaoprema.com" in update["website_url"]["description"]
+    assert "website_url" not in create
+    assert "website_url" not in update

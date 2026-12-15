@@ -6,4 +6,4 @@ in/out screen; `shortfalls` are the donor-part debts. The old registry list,
 the ledger pages and the stock page were deleted on user request
 (2026-12-10) -- the table + Arhiva covers them.
 """
-from . import devices, equipment, intake, shortfalls  # noqa: F401
+from . import devices, equipment, intake, shortfalls, quick_products  # noqa: F401

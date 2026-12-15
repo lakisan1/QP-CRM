@@ -16,7 +16,12 @@ from qp_crm.shared.db import get_db
 from qp_crm.shared.auth import log_api_call, resolve_api_identity
 from qp_crm.shared.config import IMAGE_DIR
 from qp_crm.shared.web import save_product_image, download_image_from_url
-from qp_crm.shared.schema import ITEM_TYPE_VALUES, TRACKING_BY_ITEM_TYPE
+from qp_crm.shared.schema import (
+    ITEM_TYPE_VALUES, PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_VALUES,
+    TRACKING_BY_ITEM_TYPE,
+)
+from qp_crm.services import product_catalog_service as catalog
+from qp_crm.services import promotion_service
 
 from PIL import Image
 import requests as http_requests
@@ -130,6 +135,16 @@ def list_products():
     search = request.args.get("search", "").strip()
     brand = request.args.get("brand", "").strip()
     category = request.args.get("category", "").strip()
+    # Catalogue API defaults to usable articles. A management caller can
+    # pass ?status=all or one concrete status; merged sources are always
+    # excluded from this endpoint.
+    requested_status = (request.args.get("status") or "aktivan").strip()
+    if requested_status == "all":
+        statuses = None
+    elif requested_status in PRODUCT_STATUS_VALUES:
+        statuses = (requested_status,)
+    else:
+        statuses = (PRODUCT_STATUS_ACTIVE,)
     page = request.args.get("page", 1, type=int)
     per_page = request.args.get("per_page", 25, type=int)
     if per_page < 1:
@@ -145,10 +160,11 @@ def list_products():
 
     # Count query
     count_query = "SELECT COUNT(*) AS total FROM products p"
-    query = """
+    query = f"""
         SELECT p.*,
                pr.final_price AS current_price,
-               pr.discount_price AS current_discount_price
+               {promotion_service.active_sale_price_sql("p.id")} AS current_discount_price,
+               {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
         FROM products p
         LEFT JOIN prices pr
           ON pr.id = (
@@ -156,7 +172,8 @@ def list_products():
           )
     """
     params = []
-    where_clauses = []
+    where_clauses, status_params = catalog.scope_clauses("p", statuses)
+    params.extend(status_params)
 
     if brand:
         where_clauses.append("p.brand = ?")
@@ -165,13 +182,13 @@ def list_products():
         where_clauses.append("p.category = ?")
         params.append(category)
     if search:
-        where_clauses.append("p.name LIKE ?")
-        params.append(f"%{search}%")
+        condition = catalog.name_or_alias_condition("p", search, params)
+        if condition:
+            where_clauses.append(condition)
 
-    if where_clauses:
-        where_stmt = " WHERE " + " AND ".join(where_clauses)
-        count_query += where_stmt
-        query += where_stmt
+    where_stmt = " WHERE " + " AND ".join(where_clauses)
+    count_query += where_stmt
+    query += where_stmt
 
     cur.execute(count_query, params)
     total = cur.fetchone()["total"]
@@ -199,10 +216,13 @@ def list_products():
             "manufacturer_url": p["manufacturer_url"],
             "product_code": p["product_code"],
             "item_type": p["item_type"],
+            "status": p["status"],
+            "merged_into": p["merged_into"],
             "photo_path": p["photo_path"],
             "photo_url": photo_url,
             "current_price": p["current_price"],
             "current_discount_price": p["current_discount_price"],
+            "promotion_ends_on": p["promotion_ends_on"],
         })
 
     total_pages = -(-total // per_page)  # ceil division
@@ -225,10 +245,11 @@ def get_product(product_id):
     """Get a single product by ID with full details."""
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("""
+    cur.execute(f"""
         SELECT p.*,
                pr.final_price AS current_price,
-               pr.discount_price AS current_discount_price
+               {promotion_service.active_sale_price_sql("p.id")} AS current_discount_price,
+               {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
         FROM products p
         LEFT JOIN prices pr
           ON pr.id = (
@@ -258,10 +279,13 @@ def get_product(product_id):
             "manufacturer_url": row["manufacturer_url"],
             "product_code": row["product_code"],
             "item_type": row["item_type"],
+            "status": row["status"],
+            "merged_into": row["merged_into"],
             "photo_path": row["photo_path"],
             "photo_url": photo_url,
             "current_price": row["current_price"],
             "current_discount_price": row["current_discount_price"],
+            "promotion_ends_on": row["promotion_ends_on"],
         }
     })
 
@@ -295,7 +319,8 @@ def create_product():
         description = data.get("description") or ""
         category = data.get("category") or ""
         brand = data.get("brand") or ""
-        website_url = (data.get("website_url") or "").strip() or None
+        # website_url is derived from product_sync, never accepted here.
+        website_url = None
         manufacturer_url = (data.get("manufacturer_url") or "").strip() or None
         product_code = (data.get("product_code") or "").strip() or None
         item_type = (data.get("item_type") or "").strip()
@@ -310,7 +335,7 @@ def create_product():
         description = request.form.get("description") or ""
         category = request.form.get("category") or ""
         brand = request.form.get("brand") or ""
-        website_url = (request.form.get("website_url") or "").strip() or None
+        website_url = None
         manufacturer_url = (request.form.get("manufacturer_url") or "").strip() or None
         product_code = (request.form.get("product_code") or "").strip() or None
         item_type = (request.form.get("item_type") or "").strip()
@@ -325,9 +350,9 @@ def create_product():
         conn.close()
         return jsonify({"success": False, "error": "Product name is required."}), 400
 
-    # Check duplicate name
-    cur.execute("SELECT id FROM products WHERE name = ? COLLATE NOCASE;", (name,))
-    if cur.fetchone():
+    # Check duplicate name (including a resolved alias)
+    existing = catalog.find_exact_product(cur, name)
+    if existing:
         conn.close()
         return jsonify({"success": False, "error": f"A product with name '{name}' already exists."}), 409
 
@@ -357,11 +382,11 @@ def create_product():
     tracking_regime = TRACKING_BY_ITEM_TYPE.get(item_type, "untracked")
     cur.execute("""
         INSERT INTO products (name, description, category, brand, photo_path,
-                              website_url, manufacturer_url, product_code, item_type,
+                              manufacturer_url, product_code, item_type,
                               tracking_regime)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
     """, (name, description, category, brand, photo_path,
-          website_url, manufacturer_url, product_code, item_type,
+          manufacturer_url, product_code, item_type,
           tracking_regime))
     new_id = cur.lastrowid
     conn.commit()
@@ -398,6 +423,12 @@ def update_product(product_id):
     if not product:
         conn.close()
         return jsonify({"success": False, "error": f"Product with id {product_id} not found."}), 404
+    if product["merged_into"] is not None:
+        conn.close()
+        return jsonify({
+            "success": False,
+            "error": "Merged-away products are read-only archive rows.",
+        }), 409
 
     if request.is_json:
         data = request.get_json() or {}
@@ -405,7 +436,7 @@ def update_product(product_id):
         description = data.get("description")
         category = data.get("category")
         brand = data.get("brand")
-        website_url = data.get("website_url")
+        # Ignore a manually posted website_url; it is derived from the link.
         manufacturer_url = data.get("manufacturer_url")
         product_code = data.get("product_code")
         item_type = data.get("item_type")
@@ -416,7 +447,6 @@ def update_product(product_id):
         description = request.form.get("description")
         category = request.form.get("category")
         brand = request.form.get("brand")
-        website_url = request.form.get("website_url")
         manufacturer_url = request.form.get("manufacturer_url")
         product_code = request.form.get("product_code")
         item_type = request.form.get("item_type")
@@ -425,8 +455,8 @@ def update_product(product_id):
 
     # Only validate name if provided
     if name and name != product["name"]:
-        cur.execute("SELECT id FROM products WHERE name = ? COLLATE NOCASE AND id != ?;", (name, product_id))
-        if cur.fetchone():
+        existing = catalog.find_exact_product(cur, name)
+        if existing is not None and existing["id"] != product_id:
             conn.close()
             return jsonify({"success": False, "error": f"Another product with name '{name}' already exists."}), 409
 
@@ -435,8 +465,9 @@ def update_product(product_id):
     final_description = description if description is not None else product["description"]
     final_category = category if category is not None else product["category"]
     final_brand = brand if brand is not None else product["brand"]
-    # URL fields: absent -> keep current; present -> empty string clears the link
-    final_website_url = (website_url.strip() or None) if website_url is not None else product["website_url"]
+    # website_url is derived from the site link (product_sync) and never
+    # accepted from a caller. Absent manufacturer URL keeps the current one.
+    final_website_url = product["website_url"]
     final_manufacturer_url = (manufacturer_url.strip() or None) if manufacturer_url is not None else product["manufacturer_url"]
     # product_code: absent -> keep current; present -> empty string clears it
     final_product_code = (product_code.strip() or None) if product_code is not None else product["product_code"]
@@ -503,11 +534,11 @@ def update_product(product_id):
     cur.execute("""
         UPDATE products
         SET name = ?, description = ?, category = ?, brand = ?, photo_path = ?,
-            website_url = ?, manufacturer_url = ?, product_code = ?, item_type = ?,
+            manufacturer_url = ?, product_code = ?, item_type = ?,
             tracking_regime = ?
         WHERE id = ?;
     """, (final_name, final_description, final_category, final_brand, photo_path,
-          final_website_url, final_manufacturer_url, final_product_code,
+          final_manufacturer_url, final_product_code,
           final_item_type, final_tracking_regime, product_id))
     conn.commit()
     conn.close()
@@ -534,38 +565,19 @@ def update_product(product_id):
 @api_v1.route("/products/<int:product_id>", methods=["DELETE"])
 @require_api_key
 def delete_product(product_id):
-    """Delete a product and its associated photo."""
-    conn = get_db()
-    cur = conn.cursor()
+    """Delete an unused product and its associated photo.
 
-    cur.execute("SELECT * FROM products WHERE id = ?;", (product_id,))
-    product = cur.fetchone()
-    if not product:
-        conn.close()
-        return jsonify({"success": False, "error": f"Product with id {product_id} not found."}), 404
-
-    # Detach from offers
-    try:
-        cur.execute("UPDATE offer_items SET product_id = NULL WHERE product_id = ?;", (product_id,))
-    except Exception:
-        pass
-
-    # Delete prices
-    cur.execute("DELETE FROM prices WHERE product_id = ?;", (product_id,))
-    # Delete product
-    cur.execute("DELETE FROM products WHERE id = ?;", (product_id,))
-    conn.commit()
-    conn.close()
-
-    # Delete photo file
-    if product["photo_path"]:
-        file_path = os.path.join(IMAGE_DIR, product["photo_path"])
-        if os.path.exists(file_path):
-            try:
-                os.remove(file_path)
-            except Exception:
-                pass
-
+    A product with any real usage, alias/merge/successor relation or site link
+    is refused; prices are removed with the product, as before.
+    """
+    ok, message, _product = catalog.delete_if_unused(product_id)
+    if not ok and message == "Artikal ne postoji.":
+        return jsonify({
+            "success": False,
+            "error": f"Product with id {product_id} not found.",
+        }), 404
+    if not ok:
+        return jsonify({"success": False, "error": message}), 409
     return jsonify({"success": True, "message": f"Product #{product_id} deleted."})
 
 
@@ -1112,6 +1124,21 @@ def sync_fetch():
     )
     new_ids = {p["id"] for p in products}
     removed_count = len(existing_ids - new_ids)
+
+    # website_url is a cache of the linked snapshot's page. Refresh it only
+    # for existing links whose URL actually changed; a vanished snapshot
+    # keeps the last known URL until the link is explicitly removed.
+    cur.execute("""
+        UPDATE products
+        SET website_url = (
+            SELECT url FROM site_products WHERE id = products.site_product_id
+        )
+        WHERE site_product_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM site_products WHERE id = products.site_product_id)
+          AND COALESCE(website_url, '') <> COALESCE((
+              SELECT url FROM site_products WHERE id = products.site_product_id
+          ), '');
+    """)
     conn.commit()
     conn.close()
 
@@ -1148,11 +1175,16 @@ def sync_table():
     if q:
         like = f"%{q}%"
         cur.execute(
-            "SELECT id, name, brand, category FROM products WHERE name LIKE ? ORDER BY name;",
-            (like,),
+            "SELECT id, name, brand, category, status FROM products p "
+            "WHERE merged_into IS NULL AND (p.name LIKE ? OR EXISTS ("
+            "SELECT 1 FROM product_aliases pa WHERE pa.product_id = p.id "
+            "AND pa.alias LIKE ?)) ORDER BY p.name;",
+            (like, like),
         )
     else:
-        cur.execute("SELECT id, name, brand, category FROM products ORDER BY name;")
+        cur.execute(
+            "SELECT id, name, brand, category, status FROM products "
+            "WHERE merged_into IS NULL ORDER BY name;")
     crm_rows = cur.fetchall()
 
     if q:
@@ -1169,7 +1201,9 @@ def sync_table():
     site_by_id = {r["id"]: r for r in site_rows}
 
     # CRM -> site link map (site_product_id)
-    cur.execute("SELECT id, site_product_id FROM products WHERE site_product_id IS NOT NULL;")
+    cur.execute(
+        "SELECT id, site_product_id FROM products "
+        "WHERE site_product_id IS NOT NULL AND merged_into IS NULL;")
     link_rows = cur.fetchall()
     crm_to_site = {}
     for r in link_rows:
@@ -1243,9 +1277,9 @@ def sync_table():
                 "note": "Sajt proizvod je nestao iz snapshot-a",
             })
 
-    # 2. Suggested pairs (exact name match) - only if both sides unlinked
+    # 2. Suggested pairs (exact name match) - only active and unlinked
     for crm in crm_rows:
-        if crm["id"] in used_crm:
+        if crm["id"] in used_crm or crm["status"] != "aktivan":
             continue
         site = site_by_norm.get(norm(crm["name"]))
         if site is None or site["id"] in used_site:
@@ -1263,13 +1297,14 @@ def sync_table():
             "suggested": True,
         })
 
-    # 3. CRM-only (unlinked CRM products not matched by name)
+    # 3. CRM-only (unlinked and usable articles only)
     for crm in crm_rows:
-        if crm["id"] not in used_crm:
+        if crm["id"] not in used_crm and crm["status"] == "aktivan":
             crm_only.append({
                 "type": "crm_only",
                 "product_id": crm["id"], "name": crm["name"],
                 "brand": crm["brand"], "category": crm["category"],
+                "status": crm["status"],
             })
 
     # 4. Site-only (unlinked site products not matched by name)
@@ -1340,13 +1375,22 @@ def sync_link():
     conn = get_db()
     cur = conn.cursor()
 
-    # Verify both exist
-    cur.execute("SELECT id FROM products WHERE id = ?;", (product_id,))
-    if cur.fetchone() is None:
+    # Verify both exist; only a usable CRM article may get a site link.
+    cur.execute(
+        "SELECT id, status, merged_into FROM products WHERE id = ?;", (product_id,))
+    product_row = cur.fetchone()
+    if product_row is None:
         conn.close()
         return jsonify({"success": False, "error": "CRM product not found."}), 404
-    cur.execute("SELECT id FROM site_products WHERE id = ?;", (site_id,))
-    if cur.fetchone() is None:
+    if product_row["merged_into"] is not None:
+        conn.close()
+        return jsonify({"success": False, "error": "Merged-away products cannot be linked to the site."}), 400
+    if product_row["status"] != PRODUCT_STATUS_ACTIVE:
+        conn.close()
+        return jsonify({"success": False, "error": "Only active products can be linked to the site."}), 400
+    cur.execute("SELECT id, url FROM site_products WHERE id = ?;", (site_id,))
+    site_row = cur.fetchone()
+    if site_row is None:
         conn.close()
         return jsonify({"success": False, "error": "Site product not found."}), 404
 
@@ -1360,10 +1404,15 @@ def sync_link():
         conn.close()
         return jsonify({"success": False, "error": "CRM product is already linked."}), 400
 
-    cur.execute("UPDATE products SET site_product_id = ? WHERE id = ?;", (site_id, product_id))
+    cur.execute(
+        "UPDATE products SET site_product_id = ?, website_url = ? WHERE id = ?;",
+        (site_id, site_row["url"], product_id))
     conn.commit()
     conn.close()
-    return jsonify({"success": True, "data": {"product_id": product_id, "site_id": site_id}})
+    return jsonify({"success": True, "data": {
+        "product_id": product_id, "site_id": site_id,
+        "website_url": site_row["url"],
+    }})
 
 
 @api_v1.route("/sync/unlink", methods=["POST"])
@@ -1377,7 +1426,9 @@ def sync_unlink():
 
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("UPDATE products SET site_product_id = NULL WHERE id = ?;", (product_id,))
+    cur.execute(
+        "UPDATE products SET site_product_id = NULL, website_url = NULL WHERE id = ?;",
+        (product_id,))
     conn.commit()
     conn.close()
     return jsonify({"success": True, "data": {"product_id": product_id}})
@@ -1431,7 +1482,9 @@ def sync_product_info():
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
-        "SELECT id, brand, category FROM products WHERE name = ? COLLATE NOCASE LIMIT 1;",
+        "SELECT id, brand, category FROM products "
+        "WHERE name = ? COLLATE NOCASE AND status = 'aktivan' "
+        "AND merged_into IS NULL LIMIT 1;",
         (title.strip(),),
     )
     row = cur.fetchone()
@@ -1492,14 +1545,15 @@ def sync_add_product():
     cur = conn.cursor()
 
     # Verify site product exists in snapshot
-    cur.execute("SELECT id FROM site_products WHERE id = ?;", (site_id,))
-    if cur.fetchone() is None:
+    cur.execute("SELECT id, url FROM site_products WHERE id = ?;", (site_id,))
+    site_row = cur.fetchone()
+    if site_row is None:
         conn.close()
         return jsonify({"success": False, "error": "Site product not found in snapshot."}), 404
 
-    # Check duplicate name (case-insensitive)
-    cur.execute("SELECT id FROM products WHERE name = ? COLLATE NOCASE;", (name,))
-    if cur.fetchone():
+    # Check duplicate name (including resolved aliases)
+    existing = catalog.find_exact_product(cur, name)
+    if existing is not None:
         conn.close()
         return jsonify({"success": False, "error": f"A product with name '{name}' already exists."}), 409
 
@@ -1521,9 +1575,11 @@ def sync_add_product():
 
     # Create the CRM product
     cur.execute("""
-        INSERT INTO products (name, description, category, brand, photo_path, item_type)
-        VALUES (?, ?, ?, ?, ?, 'proizvod');
-    """, (name, description, category, brand, photo_path))
+        INSERT INTO products (name, description, category, brand, photo_path,
+                              website_url, item_type, tracking_regime)
+        VALUES (?, ?, ?, ?, ?, ?, 'proizvod', ?);
+    """, (name, description, category, brand, photo_path, site_row["url"],
+          TRACKING_BY_ITEM_TYPE.get("proizvod", "serialized")))
     new_id = cur.lastrowid
 
     # Link immediately (1:1). Check site side not already linked.
@@ -1563,10 +1619,11 @@ def openapi_spec():
             "title": "QP-CRM API",
             "description": (
                 "AI-friendly API for managing products, categories, and brands "
-                "in QP-CRM. IMPORTANT: `website_url` is the product's page on "
-                "OUR shop, autoservisnaoprema.com -- the site synchronized via "
-                "/pricing/products/product_sync. Use `manufacturer_url` for the "
-                "manufacturer's external page."),
+                "in QP-CRM. `website_url` is READ-ONLY: it is copied from the "
+                "product's site link established in "
+                "/pricing/products/product_sync (autoservisnaoprema.com). "
+                "Do not send it on create/update. Use `manufacturer_url` for "
+                "the manufacturer's external page."),
             "version": "1.0.0",
         },
         "servers": [
@@ -1595,16 +1652,27 @@ def openapi_spec():
                         "photo_path": {"type": "string", "nullable": True},
                         "photo_url": {"type": "string", "nullable": True},
                         "website_url": {
-                            "type": "string", "nullable": True,
-                            "description": "Product page on our shop "
-                                           "autoservisnaoprema.com (the site used by product_sync).",
+                            "type": "string", "nullable": True, "readOnly": True,
+                            "description": "Derived from the site link in product_sync: "
+                                           "product page on autoservisnaoprema.com.",
+                        },
+                        "status": {
+                            "type": "string",
+                            "enum": ["aktivan", "privremen", "neaktivan"],
                         },
                         "manufacturer_url": {
                             "type": "string", "nullable": True,
                             "description": "Manufacturer's external product page.",
                         },
                         "current_price": {"type": "number", "nullable": True},
-                        "current_discount_price": {"type": "number", "nullable": True},
+                        "current_discount_price": {
+                            "type": "number", "nullable": True,
+                            "description": "Active Akcija sale price for today; null when no action is running.",
+                        },
+                        "promotion_ends_on": {
+                            "type": "string", "nullable": True,
+                            "description": "Last day of the active action (YYYY-MM-DD).",
+                        },
                     }
                 },
                 "Category": {
@@ -1650,6 +1718,8 @@ def openapi_spec():
                         {"name": "search", "in": "query", "schema": {"type": "string"}},
                         {"name": "brand", "in": "query", "schema": {"type": "string"}},
                         {"name": "category", "in": "query", "schema": {"type": "string"}},
+                        {"name": "status", "in": "query", "description": "aktivan (default), privremen, neaktivan, or all",
+                         "schema": {"type": "string", "default": "aktivan"}},
                         {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
                         {"name": "per_page", "in": "query", "schema": {"type": "integer", "default": 25}},
                     ],
@@ -1672,7 +1742,6 @@ def openapi_spec():
                                         "brand": {"type": "string"},
                                         "photo": {"type": "string", "format": "binary"},
                                         "photo_url": {"type": "string", "description": "URL to download photo from"},
-                                        "website_url": {"type": "string", "description": "Product page on autoservisnaoprema.com (our shop; synced)."},
                                         "manufacturer_url": {"type": "string", "description": "Manufacturer's external product page."},
                                         "product_code": {"type": "string"},
                                         "item_type": {"type": "string", "enum": ["proizvod", "usluga", "softver", "deo", "dodatna_oprema"]},
@@ -1689,7 +1758,6 @@ def openapi_spec():
                                         "category": {"type": "string"},
                                         "brand": {"type": "string"},
                                         "photo_url": {"type": "string"},
-                                        "website_url": {"type": "string", "description": "Product page on autoservisnaoprema.com (our shop; synced)."},
                                         "manufacturer_url": {"type": "string", "description": "Manufacturer's external product page."},
                                         "product_code": {"type": "string"},
                                         "item_type": {"type": "string", "enum": ["proizvod", "usluga", "softver", "deo", "dodatna_oprema"]},
@@ -1736,7 +1804,6 @@ def openapi_spec():
                                         "brand": {"type": "string"},
                                         "photo": {"type": "string", "format": "binary"},
                                         "photo_url": {"type": "string"},
-                                        "website_url": {"type": "string", "description": "Product page on autoservisnaoprema.com (our shop; synced)."},
                                         "manufacturer_url": {"type": "string", "description": "Manufacturer's external product page."},
                                         "product_code": {"type": "string"},
                                         "item_type": {"type": "string", "enum": ["proizvod", "usluga", "softver", "deo", "dodatna_oprema"]},
@@ -1748,6 +1815,7 @@ def openapi_spec():
                     "responses": {
                         "200": {"description": "Product updated"},
                         "404": {"description": "Not found"},
+                        "409": {"description": "Duplicate name or merged-away archive row"},
                     }
                 },
                 "delete": {
@@ -1759,6 +1827,7 @@ def openapi_spec():
                     "responses": {
                         "200": {"description": "Product deleted"},
                         "404": {"description": "Not found"},
+                        "409": {"description": "Product is in use or has a site link"},
                     }
                 },
             },

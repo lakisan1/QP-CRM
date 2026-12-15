@@ -79,13 +79,27 @@
            checkbox clear the stored session flag. #}
         <div class="itemtype-row">
             <input type="hidden" name="no_cost_filter" value="1">
-            <span class="itemtype-row-label">{{ _('Purchase Price') }}:</span>
+            <input type="hidden" name="show_inactive_filter" value="1">
+            <input type="hidden" name="with_action_filter" value="1">
+            <span class="itemtype-row-label">Ostalo:</span>
             <div class="itemtype-chips">
+                <label class="type-chip">
+                    <input type="checkbox" name="with_action" value="1"
+                           {% if with_action %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>Sa akcijom</span>
+                </label>
                 <label class="type-chip">
                     <input type="checkbox" name="no_cost" value="1"
                            {% if no_cost_filter %}checked{% endif %}
                            onchange="this.form.submit()">
                     <span>{{ _('Without purchase price') }}</span>
+                </label>
+                <label class="type-chip">
+                    <input type="checkbox" name="show_inactive" value="1"
+                           {% if show_inactive %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>Prikaži neaktivne</span>
                 </label>
             </div>
         </div>

@@ -19,8 +19,17 @@
         <a href="{{ url_for('pricing.category_defaults') }}" {% if request.endpoint=='pricing.category_defaults' %}class="active" {% endif %}>{{ _('Categories') }}</a>
         <a href="{{ url_for('pricing.brands') }}" {% if request.endpoint=='pricing.brands' %}class="active" {% endif %}>{{ _('Brands') }}</a>
         <a href="{{ url_for('pricing.quick_update_products') }}" class="{% if request.endpoint=='pricing.quick_update_products' %}active{% endif %}">{{ _('Quick Update') }}</a>
+        <a href="{{ url_for('pricing.temporary_products') }}" class="{% if request.endpoint in ('pricing.temporary_products','pricing.merge_product') %}active{% endif %}">Privremeni</a>
         <a href="{{ url_for('pricing.product_sync') }}" {% if request.endpoint=='pricing.product_sync' %}class="active" {% endif %}>{{ _('Sync Website') }}</a>
     {% endcall %}
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+        <div class="card" style="margin-bottom:14px;border-left:5px solid {% if category == 'error' %}#e74c3c{% elif category == 'success' %}#2ecc71{% else %}#3498db{% endif %};">
+            {{ message }}
+        </div>
+        {% endfor %}
+    {% endwith %}
 
     {% block content %}{% endblock %}
 

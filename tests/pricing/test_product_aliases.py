@@ -292,8 +292,20 @@ def test_merge_products_repoints_references_and_keeps_the_source_row():
 
     # (f) nothing was skipped silently
     assert "offer_items.item_name" in summary["skipped"]
-    assert "products.site_product_id" in summary["skipped"]
     assert summary["message"]
+    assert summary["site_link_moved"] is False
+
+    # (g) the technical marker hides the source without changing its status
+    # _scalar returns one column; read both explicitly for this assertion.
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT merged_into, status FROM products WHERE id = ?;", (source,)
+        ).fetchone()
+        assert row["merged_into"] == target
+        assert row["status"] == "aktivan"
+    finally:
+        conn.close()
 
 
 def test_merge_products_rejects_invalid_inputs():
@@ -324,6 +336,14 @@ def test_merge_products_refuses_to_create_alias_chains():
     assert aliases.merge_products(b, c)[0] is True
     assert aliases.resolve_name(f"{PREFIX} chain-a") == c
     assert aliases.resolve_name(f"{PREFIX} chain-b") == c
+    # the technical marker is flattened too, never left pointing at b
+    conn = get_db()
+    try:
+        assert conn.execute(
+            "SELECT merged_into FROM products WHERE id = ?;", (a,)
+        ).fetchone()["merged_into"] == c
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------

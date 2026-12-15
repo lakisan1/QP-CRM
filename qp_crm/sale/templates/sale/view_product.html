@@ -136,6 +136,12 @@
                 <span class="label">{{ _('Item type')|default('Vrsta stavke') }}</span>
                 <span class="value">{{ _(item_type_labels.get(product.item_type or 'proizvod', product.item_type)) }}</span>
             </div>
+            {% if product.status and product.status != 'aktivan' %}
+            <div>
+                <span class="label">Status artikla</span>
+                <span class="value">{{ product.status }}</span>
+            </div>
+            {% endif %}
             {% if product.website_url %}
             <div>
                 <span class="label">{{ _('Website')|default('Sajt') }}</span>
@@ -161,9 +167,10 @@
             </div>
             
             <div>
-                <span class="label">{{ _('Discount Price')|default('Popust') }}</span>
+                <span class="label">Akcijska cena</span>
                 {% if product.current_discount_price is not none %}
                 <div class="price-tag price-discount">{{ format_amount(product.current_discount_price) }}</div>
+                {% if product.promotion_ends_on %}<div style="font-size:11px;color:var(--text-muted);">do {{ product.promotion_ends_on }}</div>{% endif %}
                 {% else %}
                 <span class="value">-</span>
                 {% endif %}

@@ -1,0 +1,89 @@
+{% extends "pricing/base.html" %}
+{% block title %}{% if promotion and promotion.id %}Izmeni akciju{% else %}Nova akcija{% endif %}{% endblock %}
+{% block content %}
+<h1>{% if promotion and promotion.id %}Izmeni akciju{% else %}Nova akcija{% endif %} — {{ product.name }}</h1>
+<p><a href="{{ url_for('pricing.price_history', product_id=product.id) }}">← Nazad na cene</a></p>
+
+{% if error %}
+<div class="card" style="border-left:5px solid #e74c3c;">{{ error }}</div>
+{% endif %}
+
+<div class="card" style="max-width:760px;">
+    <p>
+        Redovna cena: <strong>{{ format_amount(price.final_price) }}</strong>
+        · Trošak: <strong>{{ format_amount(price.cost_total or 0) }}</strong>
+    </p>
+    <form method="post">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <p>
+            <label>Naziv akcije (opciono)
+                <input type="text" name="name" maxlength="120"
+                       value="{{ promotion.name if promotion and promotion.name else '' }}"
+                       placeholder="npr. Zimska akcija">
+            </label>
+        </p>
+        <p>
+            <label>Akcijska cena *
+                <input type="number" step="any" min="0" name="sale_price" id="sale_price"
+                       required value="{{ promotion.sale_price if promotion and promotion.sale_price is not none else '' }}"
+                       oninput="syncPromotionPreview()">
+            </label>
+        </p>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;padding:12px;border-radius:8px;background:var(--bg-input);">
+            <div>
+                <div style="font-size:12px;color:var(--text-muted);">Popust</div>
+                <strong id="promotion_discount">–</strong>
+            </div>
+            <div>
+                <div style="font-size:12px;color:var(--text-muted);">Zarada po akcijskoj ceni</div>
+                <strong id="promotion_profit">–</strong>
+            </div>
+            <div>
+                <div style="font-size:12px;color:var(--text-muted);">Marža po akcijskoj ceni</div>
+                <strong id="promotion_margin">–</strong>
+            </div>
+        </div>
+        <p>
+            <label>Važi od *
+                <input type="date" name="starts_on" required
+                       value="{{ promotion.starts_on if promotion and promotion.starts_on else today }}">
+            </label>
+        </p>
+        <p>
+            <label>Važi do *
+                <input type="date" name="ends_on" required
+                       value="{{ promotion.ends_on if promotion and promotion.ends_on else default_end }}">
+            </label>
+        </p>
+        {% if promotion and promotion.id %}
+        <p style="color:var(--text-muted);font-size:13px;">
+            Izmena pravi novu verziju akcije; prethodna ostaje u istoriji.
+        </p>
+        {% endif %}
+        <button type="submit" class="btn btn-success">Sačuvaj akciju</button>
+        <a href="{{ url_for('pricing.price_history', product_id=product.id) }}" class="btn btn-secondary">Otkaži</a>
+    </form>
+</div>
+
+<script>
+const REGULAR_PRICE = {{ (price.final_price or 0)|tojson }};
+const COST_TOTAL = {{ (price.cost_total or 0)|tojson }};
+function syncPromotionPreview() {
+    const sale = parseFloat(document.getElementById('sale_price').value || '0');
+    const discount = document.getElementById('promotion_discount');
+    const profit = document.getElementById('promotion_profit');
+    const margin = document.getElementById('promotion_margin');
+    if (!sale || sale <= 0) {
+        discount.textContent = profit.textContent = margin.textContent = '–';
+        return;
+    }
+    discount.textContent = REGULAR_PRICE > 0
+        ? (((1 - sale / REGULAR_PRICE) * 100).toFixed(2) + '%') : '–';
+    const p = sale - COST_TOTAL;
+    profit.textContent = p.toFixed(2);
+    profit.style.color = p < 0 ? '#e74c3c' : '#2ecc71';
+    margin.textContent = sale > 0 ? ((p / sale) * 100).toFixed(2) + '%' : '–';
+}
+syncPromotionPreview();
+</script>
+{% endblock %}

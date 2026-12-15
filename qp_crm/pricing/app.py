@@ -84,12 +84,24 @@ register_product_image(bp)
 def inject_helpers():
     # Catalog item types (proizvod/usluga/softver/deo/dodatna_oprema) drive
     # the product form select, the list filter and the badge labels.
-    from qp_crm.shared.schema import ITEM_TYPES, ITEM_TYPE_LABELS
+    from qp_crm.shared.schema import (
+        ITEM_TYPES, ITEM_TYPE_LABELS,
+        PRODUCT_STATUS_LABELS, PRODUCT_STATUSES,
+        PRODUCT_STATUS_TEMP, PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_INACTIVE,
+    )
+    from qp_crm.services import product_catalog_service as catalog
     return dict(
         format_amount=format_amount,
         theme=get_theme(),
         item_types=ITEM_TYPES,
         item_type_labels=ITEM_TYPE_LABELS,
+        product_statuses=PRODUCT_STATUSES,
+        product_status_labels=PRODUCT_STATUS_LABELS,
+        product_status_temp=PRODUCT_STATUS_TEMP,
+        product_status_active=PRODUCT_STATUS_ACTIVE,
+        product_status_inactive=PRODUCT_STATUS_INACTIVE,
+        status_allowed=catalog.allowed_next_statuses,
+        status_successors=catalog.successor_choices,
     )
 
 # ---------- END ----------

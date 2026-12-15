@@ -17,6 +17,8 @@
 
     <label>
         Proizvod (katalog)
+        <a id="quick-product-link" href="{{ url_for('warehouse.quick_product') }}"
+           style="font-size:12px;margin-left:8px;">+ privremeni artikal</a>
         <select name="product_id" id="product-picker" style="width:100%;"></select>
     </label>
 
@@ -92,7 +94,8 @@
         preload: true,
         maxOptions: 30,
         load: function (query, callback) {
-            fetch('{{ url_for("warehouse.api_products") }}?limit=30&trackable=1&q=' + encodeURIComponent(query || ''))
+            const includeInactive = document.getElementById('direction').value === 'out' ? '&include_inactive=1' : '';
+            fetch('{{ url_for("warehouse.api_products") }}?limit=30&trackable=1' + includeInactive + '&q=' + encodeURIComponent(query || ''))
                 .then(r => r.ok ? r.json() : {items: []})
                 .then(json => {
                     (json.items || []).forEach(item => { PRODUCT_ITEMS[item.id] = item; });
@@ -103,9 +106,10 @@
         render: {
             option: function (item, escape) {
                 const tag = item.effective_regime === 'serialized' ? 'serijski br.' : 'količina';
+                const status = item.status === 'privremen' ? ' · privremen' : '';
                 return '<div><strong>' + escape(item.name) + '</strong>'
                     + '<div class="device-muted">' + escape(item.brand || '') + ' · '
-                    + escape(item.category || '') + ' · ' + tag + '</div></div>';
+                    + escape(item.category || '') + ' · ' + tag + status + '</div></div>';
             },
             item: function (item, escape) { return '<div>' + escape(item.name) + '</div>'; }
         }
@@ -207,6 +211,22 @@
         refreshContact();
     });
     document.getElementById('add-serial').addEventListener('click', addSerialField);
+
+    // Quick-create a temporary article and return to this form with the new
+    // item preselected. The form's other values are carried in return_to.
+    const quickProductLink = document.getElementById('quick-product-link');
+    if (quickProductLink) {
+        quickProductLink.addEventListener('click', function (event) {
+            event.preventDefault();
+            const params = new URLSearchParams();
+            new FormData(document.getElementById('intake-form')).forEach(function (value, key) {
+                if (key === '_csrf_token' || key === 'product_id' || value === '') return;
+                params.set(key, value);
+            });
+            const back = '{{ url_for("warehouse.intake") }}?' + params.toString();
+            window.location.href = quickProductLink.href + '?return_to=' + encodeURIComponent(back);
+        });
+    }
 
     // init from carried-over query (Zabeleži i dodaj još)
     fillReasons(document.getElementById('direction').value);

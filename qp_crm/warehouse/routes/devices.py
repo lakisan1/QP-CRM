@@ -144,7 +144,8 @@ def api_products():
     # (untracked) must never be offered for the warehouse.
     return jsonify({"items": devices.search_products(
         request.args.get("q"), request.args.get("limit", 30),
-        trackable_only=request.args.get("trackable") == "1")})
+        trackable_only=request.args.get("trackable") == "1",
+        include_inactive=request.args.get("include_inactive") == "1")})
 
 
 @bp.route("/api/contacts")
@@ -182,8 +183,24 @@ def device_new():
     if product_id:
         from qp_crm.services import warehouse_service
         product = warehouse_service.get_product(product_id)
-    product_blocked = bool(
-        product is not None and product["tracking_regime"] == "untracked")
+    product_block_reason = None
+    if product is not None:
+        if product["tracking_regime"] == "untracked":
+            product_block_reason = (
+                f"„{product['name']}“ se ne prati u magacinu "
+                "(usluga/softver). Promeni vrstu stavke u Cenovniku ako je greška."
+            )
+        elif product["merged_into"] is not None:
+            product_block_reason = (
+                f"„{product['name']}“ je spojen u drugi artikal i ne može da se "
+                "doda kao novi uređaj."
+            )
+        elif product["status"] == "neaktivan":
+            product_block_reason = (
+                f"„{product['name']}“ je neaktivan artikal i ne nudi se za novi "
+                "unos. Postojeći uređaji ostaju vidljivi u istoriji."
+            )
+    product_blocked = product_block_reason is not None
 
     if request.method == "POST":
         customer_contact_id = _parse_id(
@@ -196,9 +213,7 @@ def device_new():
         if product is None:
             error = "Izaberi proizvod iz kataloga."
         elif product_blocked:
-            error = (f"„{product['name']}“ se ne prati u magacinu "
-                     "(usluga/softver). Promeni vrstu stavke u Cenovniku "
-                     "ako je greška.")
+            error = product_block_reason
         elif not customer_contact_id:
             error = "Kupac je obavezan — izaberi ga iz Imenika."
         elif status not in ("to_order", "ordered", "in_stock"):
@@ -249,6 +264,7 @@ def device_new():
         device=None,
         product=product,
         product_blocked=product_blocked,
+        product_block_reason=product_block_reason,
         warehouses=warehouses,
         statuses=("to_order", "ordered", "in_stock"),
         status_labels=EQUIPMENT_STATUS_LABELS,

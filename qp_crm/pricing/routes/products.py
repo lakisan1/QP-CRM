@@ -3,14 +3,18 @@
 import math
 import os
 import re
-import sqlite3
 from datetime import date
 
-from flask import redirect, render_template, request, session, url_for
+from flask import flash, redirect, render_template, request, session, url_for
 
 from qp_crm.shared.config import IMAGE_DIR
-from qp_crm.shared.schema import ITEM_TYPE_VALUES, TRACKING_BY_ITEM_TYPE
+from qp_crm.shared.schema import (
+    ITEM_TYPE_VALUES, PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_TEMP,
+    TRACKING_BY_ITEM_TYPE,
+)
 from qp_crm.shared.utils import _, get_current_language
+from qp_crm.services import product_catalog_service as catalog
+from qp_crm.services import promotion_service
 
 from ..app import (
     apply_rounding,
@@ -79,10 +83,9 @@ _PRICE_INSERT_SQL = """
         domestic_transport, instalation, traning, other,
         base_total, cost_total,
         calculated_price, final_price,
-        profit_final,
-        discount_percent, discount_price, profit_discount
+        profit_final
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 """
 
 
@@ -111,15 +114,12 @@ def _price_coefficients(conn, product_id, latest_price):
     return _coefficients_from_row(default_row)
 
 
-def _compute_price_values(base_price, extras, coefficients, discount_percent=0.0):
-    """All derived price fields for one new prices row.
+def _compute_price_values(base_price, extras, coefficients):
+    """All derived regular-price fields for one new prices row.
 
-    Keeps the historical formula: cost = (base + extras) * (1 + import +
-    warranty + service) + fixed costs; price = cost * (1 + margin); the sale
-    price is rounded via the configured rules. An existing percentage discount
-    is re-applied to the newly calculated price.
+    The private sale action is a separate dated overlay; price history no
+    longer carries a second (discount) price.
     """
-    discount_percent = discount_percent or 0.0
     base_total = base_price + extras
     cost_total = (
         base_total * (
@@ -137,13 +137,6 @@ def _compute_price_values(base_price, extras, coefficients, discount_percent=0.0
     final_price = apply_rounding(calculated_price)
     profit_final = final_price - cost_total
 
-    discount_price = None
-    profit_discount = None
-    if discount_percent > 0 and final_price > 0:
-        discount_price = apply_rounding(
-            final_price * (1 - discount_percent), target="discount")
-        profit_discount = discount_price - cost_total
-
     values = dict(coefficients)
     values.update({
         "base_price": base_price,
@@ -153,9 +146,6 @@ def _compute_price_values(base_price, extras, coefficients, discount_percent=0.0
         "calculated_price": calculated_price,
         "final_price": final_price,
         "profit_final": profit_final,
-        "discount_percent": discount_percent,
-        "discount_price": discount_price,
-        "profit_discount": profit_discount,
     })
     return values
 
@@ -171,8 +161,6 @@ def _insert_price_row(cur, product_id, date_str, values):
         values["base_total"], values["cost_total"],
         values["calculated_price"], values["final_price"],
         values["profit_final"],
-        values["discount_percent"], values["discount_price"],
-        values["profit_discount"],
     ))
 
 
@@ -217,7 +205,6 @@ def _bulk_price_rows(conn, brand, category, search):
                pr.import_percent, pr.margin_percent,
                pr.warranty_percent, pr.service_percent,
                pr.domestic_transport, pr.instalation, pr.traning, pr.other,
-               pr.discount_percent,
                pr.final_price AS old_final_price
         FROM products p
         LEFT JOIN prices pr
@@ -228,7 +215,7 @@ def _bulk_price_rows(conn, brand, category, search):
               LIMIT 1
           )
     """
-    where_clauses = []
+    where_clauses = ["p.merged_into IS NULL"]
     params = []
     if brand:
         where_clauses.append("p.brand = ?")
@@ -237,10 +224,10 @@ def _bulk_price_rows(conn, brand, category, search):
         where_clauses.append("p.category = ?")
         params.append(category)
     if search:
-        where_clauses.append("p.name LIKE ?")
-        params.append(f"%{search}%")
-    if where_clauses:
-        query += " WHERE " + " AND ".join(where_clauses)
+        condition = catalog.name_or_alias_condition("p", search, params)
+        if condition:
+            where_clauses.append(condition)
+    query += " WHERE " + " AND ".join(where_clauses)
     query += " ORDER BY p.name, p.category;"
 
     cur = conn.cursor()
@@ -263,7 +250,6 @@ def _bulk_candidates(conn, brand, category, search, percent):
             new_base,
             float(row["old_extras"] or 0),
             _coefficients_from_row(row),
-            row["discount_percent"] or 0.0,
         )
         candidates.append((row, new_base, values))
     return candidates, skipped
@@ -310,6 +296,9 @@ def list_products():
         session.pop("products_filter_item_types", None)
         session.pop("products_filter_tracking", None)
         session.pop("products_filter_no_cost", None)
+        session.pop("products_filter_show_inactive", None)
+        session.pop("products_filter_with_action", None)
+        session.pop("products_filter_status", None)
         return redirect(url_for("pricing.list_products"))
 
     # Load from request or fallback to session
@@ -362,6 +351,25 @@ def list_products():
     else:
         no_cost_filter = session.get("products_filter_no_cost", "") == "1"
 
+    # Inactive articles are hidden by default. The explicit option next to
+    # "Without purchase price" expands the list; the hidden marker follows
+    # the same session pattern as the other checkboxes.
+    show_inactive_requested = request.args.get("show_inactive") == "1"
+    if (request.args.get("show_inactive_filter") == "1"
+            or request.args.get("show_inactive") is not None):
+        show_inactive = show_inactive_requested
+        session["products_filter_show_inactive"] = "1" if show_inactive else ""
+    else:
+        show_inactive = session.get("products_filter_show_inactive", "") == "1"
+
+    with_action_requested = request.args.get("with_action") == "1"
+    if (request.args.get("with_action_filter") == "1"
+            or request.args.get("with_action") is not None):
+        with_action = with_action_requested
+        session["products_filter_with_action"] = "1" if with_action else ""
+    else:
+        with_action = session.get("products_filter_with_action", "") == "1"
+
     page = request.args.get("page", 1, type=int)
 
     conn = get_db()
@@ -385,10 +393,14 @@ def list_products():
     """
 
     # Base query: products + latest price
-    query = """
+    query = f"""
         SELECT p.*,
                pr.final_price AS current_price,
-               pr.discount_price AS current_discount_price
+               {promotion_service.active_sale_price_sql("p.id")} AS current_discount_price,
+               {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on,
+               {promotion_service.scheduled_sale_price_sql("p.id")} AS scheduled_promotion_price,
+               {promotion_service.scheduled_starts_sql("p.id")} AS scheduled_promotion_starts,
+               {promotion_service.scheduled_ends_sql("p.id")} AS scheduled_promotion_ends
         FROM products p
         LEFT JOIN prices pr
           ON pr.id = (
@@ -397,7 +409,14 @@ def list_products():
     """
     params = []
 
-    where_clauses = []
+    # The management list never shows a merged-away source row. Temporary
+    # rows remain visible for triage; inactive rows require the explicit
+    # "Show inactive" option.
+    where_clauses = ["p.merged_into IS NULL"]
+    if not show_inactive:
+        where_clauses.append("p.status <> 'neaktivan'")
+    if with_action:
+        where_clauses.append(promotion_service.open_action_exists_sql("p.id"))
     if brand_filter:
         where_clauses.append("p.brand = ?")
         params.append(brand_filter)
@@ -405,9 +424,9 @@ def list_products():
         where_clauses.append("p.category = ?")
         params.append(category_filter)
     if search_term:
-        # search by name (case-insensitive-ish)
-        where_clauses.append("p.name LIKE ?")
-        params.append(f"%{search_term}%")
+        condition = catalog.name_or_alias_condition("p", search_term, params)
+        if condition:
+            where_clauses.append(condition)
     if set(item_type_selected) != set(ITEM_TYPE_VALUES):
         where_clauses.append(
             "p.item_type IN (" + ",".join("?" * len(item_type_selected)) + ")")
@@ -440,6 +459,8 @@ def list_products():
         "brand_filter": brand_filter,
         "category_filter": category_filter,
         "search_term": search_term,
+        "show_inactive": show_inactive,
+        "with_action": with_action,
         "item_type_selected": item_type_selected,
         "no_cost_filter": no_cost_filter,
         "current_page": page,
@@ -499,12 +520,13 @@ def quick_update_products():
     count_query = "SELECT COUNT(*) AS total_count FROM products p"
 
     # Base query: products + latest base_price + latest extras + current prices
-    query = """
+    query = f"""
         SELECT p.*,
                pr.base_price AS latest_base_price,
                pr.extras AS latest_extras,
                pr.final_price AS current_price,
-               pr.discount_price AS current_discount_price
+               {promotion_service.active_sale_price_sql("p.id")} AS current_discount_price,
+               {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
         FROM products p
         LEFT JOIN prices pr
           ON pr.id = (
@@ -513,7 +535,7 @@ def quick_update_products():
     """
     params = []
 
-    where_clauses = []
+    where_clauses = ["p.merged_into IS NULL"]
     if brand_filter:
         where_clauses.append("p.brand = ?")
         params.append(brand_filter)
@@ -521,13 +543,13 @@ def quick_update_products():
         where_clauses.append("p.category = ?")
         params.append(category_filter)
     if search_term:
-        where_clauses.append("p.name LIKE ?")
-        params.append(f"%{search_term}%")
+        condition = catalog.name_or_alias_condition("p", search_term, params)
+        if condition:
+            where_clauses.append(condition)
 
-    if where_clauses:
-        where_stmt = " WHERE " + " AND ".join(where_clauses)
-        count_query += where_stmt
-        query += where_stmt
+    where_stmt = " WHERE " + " AND ".join(where_clauses)
+    count_query += where_stmt
+    query += where_stmt
 
     # Execute count before applying sort/limit
     cur.execute(count_query, params)
@@ -611,12 +633,14 @@ def quick_update_save(product_id):
         new_base_price,
         new_extras,
         coefficients,
-        latest_price["discount_percent"] if latest_price else 0.0,
     )
     date_str = date.today().isoformat()
     _insert_price_row(cur, product_id, date_str, values)
+    ended_promotions = promotion_service.end_invalid_open_promotions(cur, product_id)
     
     conn.commit()
+    if ended_promotions:
+        flash("Nova redovna cena je prekinula akciju; ostala je u istoriji.", "info")
     conn.close()
     
     # 5. Redirect back with filters
@@ -713,10 +737,15 @@ def quick_update_bulk_apply():
             conn, brand, category, search, percent)
         cur = conn.cursor()
         date_str = date.today().isoformat()
+        ended = 0
         for row, _new_base, values in candidates:
             _insert_price_row(cur, row["product_id"], date_str, values)
+            ended += len(promotion_service.end_invalid_open_promotions(
+                cur, row["product_id"]))
         conn.commit()
         updated = len(candidates)
+        if ended:
+            flash("Nova redovna cena je prekinula akcije; ostale su u istoriji.", "info")
     except Exception:
         conn.rollback()
         raise
@@ -748,7 +777,9 @@ def add_product():
         description = request.form.get("description") or ""
         category = request.form.get("category") or ""
         brand = request.form.get("brand") or ""
-        website_url = (request.form.get("website_url") or "").strip() or None
+        # website_url is derived from the site link (product_sync); a
+        # manually posted value is ignored server-side.
+        website_url = None
         manufacturer_url = (request.form.get("manufacturer_url") or "").strip() or None
         product_code = (request.form.get("product_code") or "").strip() or None
         item_type = request.form.get("item_type") or ""
@@ -817,13 +848,9 @@ def add_product():
                 error="Brend je obavezan."
             )
 
-        # 1) check duplicate name
-        cur.execute("""
-            SELECT id
-            FROM products
-            WHERE name = ? COLLATE NOCASE;
-        """, (name,))
-        existing = cur.fetchone()
+        # 1) check duplicate name, including a name that is an alias of an
+        # existing product (otherwise resolve_name would become ambiguous).
+        existing = catalog.find_exact_product(cur, name)
 
         brand_options = [row["name"] for row in brand_rows]
 
@@ -835,6 +862,31 @@ def add_product():
                 brand_options=brand_options,
                 product=None,
                 error=_("A product with this name already exists.", lang)
+            )
+
+        # Similar-but-not-identical names are a warning, not a hard block.
+        similar = catalog.find_similar_products(
+            name, brand, category, product_code,
+            statuses=(PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_TEMP),
+            cur=cur, limit=5,
+        )
+        if similar and request.form.get("confirm_similar") != "1":
+            temp_product = {
+                "name": name, "description": description, "category": category,
+                "brand": brand, "website_url": None,
+                "manufacturer_url": manufacturer_url, "product_code": product_code,
+                "item_type": item_type, "id": None,
+                "tracking_regime": tracking_regime, "min_stock": min_stock,
+                "unit_base": unit_base, "pack_size": pack_size,
+            }
+            conn.close()
+            return render_template(
+                "pricing/product_form.html",
+                categories=categories,
+                brand_options=brand_options,
+                product=temp_product,
+                similar_products=similar,
+                needs_similar_confirm=True,
             )
 
         # 2) handle photo upload (file or URL)
@@ -887,11 +939,11 @@ def add_product():
 
         cur.execute("""
             INSERT INTO products (name, description, category, brand, photo_path,
-                                  website_url, manufacturer_url, product_code, item_type,
+                                  manufacturer_url, product_code, item_type,
                                   tracking_regime, min_stock, unit_base, pack_size)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """, (name, description, category, brand, photo_path,
-              website_url, manufacturer_url, product_code, item_type,
+              manufacturer_url, product_code, item_type,
               tracking_regime, min_stock, unit_base, pack_size))
         
         new_product_id = cur.lastrowid
@@ -950,6 +1002,14 @@ def edit_product(product_id):
     if product is None:
         conn.close()
         return "Product not found", 404
+    if product["merged_into"] is not None:
+        target_id = product["merged_into"]
+        conn.close()
+        flash(
+            f"Artikal „{product['name']}“ je spojen u artikal #{target_id}; "
+            "otvoren je preživeli artikal.", "info",
+        )
+        return redirect(url_for("pricing.edit_product", product_id=target_id))
 
     if request.method == "POST":
         lang = get_current_language()
@@ -957,7 +1017,8 @@ def edit_product(product_id):
         description = request.form.get("description") or ""
         category = request.form.get("category") or ""
         brand = request.form.get("brand") or ""
-        website_url = (request.form.get("website_url") or "").strip() or None
+        # Keep the site-derived cache; never accept a manual URL.
+        website_url = product["website_url"]
         manufacturer_url = (request.form.get("manufacturer_url") or "").strip() or None
         product_code = (request.form.get("product_code") or "").strip() or None
         item_type = request.form.get("item_type") or ""
@@ -1028,14 +1089,10 @@ def edit_product(product_id):
                 error="Brend je obavezan."
             )
 
-        # check duplicate name (but ignore this product's own id)
-        cur.execute("""
-            SELECT id
-            FROM products
-            WHERE name = ? COLLATE NOCASE
-              AND id != ?;
-        """, (name, product_id))
-        existing = cur.fetchone()
+        # check duplicate name (including an alias) but ignore this row
+        existing = catalog.find_exact_product(cur, name)
+        if existing is not None and existing["id"] == product_id:
+            existing = None
 
         # reload categories/brands in case of error
         cur.execute("SELECT category FROM category_pricing_defaults ORDER BY category;")
@@ -1069,6 +1126,38 @@ def edit_product(product_id):
                 brand_options=brand_options,
                 product=product_dict,
                 error=_("Another product with this name already exists.", lang)
+            )
+
+        identity_changed = any((
+            name != (product["name"] or ""),
+            brand != (product["brand"] or ""),
+            category != (product["category"] or ""),
+            product_code != product["product_code"],
+        ))
+        similar = catalog.find_similar_products(
+            name, brand, category, product_code,
+            exclude_id=product_id,
+            statuses=(PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_TEMP),
+            cur=cur, limit=5,
+        ) if identity_changed else []
+        if similar and request.form.get("confirm_similar") != "1":
+            product_dict = dict(product)
+            product_dict.update({
+                "name": name, "description": description, "category": category,
+                "brand": brand, "website_url": website_url,
+                "manufacturer_url": manufacturer_url, "product_code": product_code,
+                "item_type": item_type,
+                "tracking_regime": tracking_regime, "min_stock": min_stock,
+                "unit_base": unit_base, "pack_size": pack_size,
+            })
+            conn.close()
+            return render_template(
+                "pricing/product_form.html",
+                categories=categories,
+                brand_options=brand_options,
+                product=product_dict,
+                similar_products=similar,
+                needs_similar_confirm=True,
             )
 
         # handle photo upload (file or URL)
@@ -1156,11 +1245,11 @@ def edit_product(product_id):
         cur.execute("""
             UPDATE products
             SET name = ?, description = ?, category = ?, brand = ?, photo_path = ?,
-                website_url = ?, manufacturer_url = ?, product_code = ?, item_type = ?,
+                manufacturer_url = ?, product_code = ?, item_type = ?,
                 tracking_regime = ?, min_stock = ?, unit_base = ?, pack_size = ?
             WHERE id = ?;
         """, (name, description, category, brand, photo_path,
-              website_url, manufacturer_url, product_code, item_type,
+              manufacturer_url, product_code, item_type,
               tracking_regime, min_stock, unit_base, pack_size, product_id))
         conn.commit()
         conn.close()
@@ -1193,40 +1282,7 @@ def edit_product(product_id):
 
 @bp.route("/products/<int:product_id>/delete", methods=["POST"])
 def delete_product(product_id):
-    conn = get_db()
-    cur = conn.cursor()
-
-    # Fetch product to get the photo path before deleting
-    cur.execute("SELECT photo_path FROM products WHERE id = ?;", (product_id,))
-    product = cur.fetchone()
-
-    # 1) Detach from offers (so snapshots stay valid)
-    try:
-        cur.execute("""
-            UPDATE offer_items
-            SET product_id = NULL
-            WHERE product_id = ?;
-        """, (product_id,))
-    except sqlite3.OperationalError:
-        # If offer tables don't exist yet, just ignore
-        pass
-
-    # 2) Delete all prices for this product
-    cur.execute("DELETE FROM prices WHERE product_id = ?;", (product_id,))
-
-    # 3) Delete the product itself
-    cur.execute("DELETE FROM products WHERE id = ?;", (product_id,))
-
-    conn.commit()
-    conn.close()
-
-    # 4) Delete the photo file
-    if product and product["photo_path"]:
-        file_path = os.path.join(IMAGE_DIR, product["photo_path"])
-        if os.path.exists(file_path):
-            try:
-                os.remove(file_path)
-            except Exception as e:
-                print(f"Error removing image {file_path}: {e}")
-
-    return redirect(url_for("pricing.list_products"))  # or whatever your products list endpoint is called
+    """Hard delete only an unused product (user decision 2026-12-15)."""
+    ok, message, _product = catalog.delete_if_unused(product_id)
+    flash(message, "success" if ok else "error")
+    return redirect(url_for("pricing.list_products"))

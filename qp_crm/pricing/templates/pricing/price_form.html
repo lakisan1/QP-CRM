@@ -214,40 +214,6 @@
                     </div>
                 </div>
 
-                <!-- Card: Popust -->
-                <div class="card" style="margin-top: 2rem; border-left: 5px solid #3498db;">
-                    <h2 style="color: #3498db;">{{ _('Discount') }}</h2>
-                    <p>
-                        <label>{{ _('Discount %') }} (optional):<br>
-                            <input type="number" step="any" name="discount_percent" id="discount_percent"
-                                oninput="calculatePrice(this)"
-                                value="{% if price and price.discount_percent is not none %}{{ (price.discount_percent * 100) | round(2) }}{% endif %}">
-                            <small>e.g. 10 for 10% off final price</small>
-                        </label>
-                    </p>
-
-                    <p>
-                        <strong>{{ _('Calculated Price after Discount:') }}</strong>
-                        <span id="calculated_discount_display">–</span><br>
-                    </p>
-
-                    <p>
-                        <label>{{ _('Discounted Price') }} (rounded, optional):<br>
-                            <input type="number" step="any" name="discount_price" id="discount_price"
-                                oninput="calculatePrice(this)"
-                                value="{% if price and price.discount_price is not none %}{{ price.discount_price }}{% endif %}">
-                            <small>{{ _('optional — leave empty to use the calculated price') }}</small>
-                        </label>
-                    </p>
-
-                    <div
-                        style="margin-top: 15px; padding: 10px; background: rgba(52, 152, 219, 0.1); border-radius: 6px;">
-                        <span
-                            style="color: var(--text-muted); text-transform: uppercase; font-size: 11px; font-weight: bold;">{{ _('Profit (Discounted Price)') }}</span><br>
-                        <span id="profit_discount_display"
-                            style="font-size: 22px; font-weight: bold; color: #3498db;">–</span>
-                    </div>
-                </div>
             </div>
         </div>
 
@@ -261,14 +227,15 @@
                     <div id="summary_final_price" style="font-size: 28px; font-weight: bold; color: #2ecc71;">–
                     </div>
                 </div>
-                <div>
-                    <label
-                        style="margin-bottom: 4px; color: var(--text-muted); text-transform: uppercase; font-size: 11px; letter-spacing: 1px; font-weight: bold;">{{ _('Discounted Price') }}</label>
-                    <div id="summary_discount_price" style="font-size: 28px; font-weight: bold; color: #3498db;">–</div>
-                </div>
             </div>
-            <button type="submit" class="btn btn-success"
-                style="padding: 16px 50px; font-size: 18px; font-weight: bold; border-radius: 12px; box-shadow: 0 4px 15px rgba(46, 204, 113, 0.3);">{{ _('Save Price') }}</button>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
+                <button type="submit" class="btn btn-success" name="action" value="save"
+                    style="padding: 16px 35px; font-size: 18px; font-weight: bold; border-radius: 12px; box-shadow: 0 4px 15px rgba(46, 204, 113, 0.3);">{{ _('Save Price') }}</button>
+                {% if price and price.id %}
+                <button type="submit" class="btn btn-primary" name="action" value="save_as_new"
+                    style="padding: 16px 35px; font-size: 18px; font-weight: bold; border-radius: 12px;">Dodaj kao novu cenu</button>
+                {% endif %}
+            </div>
         </div>
     </form>
 </div>
@@ -331,18 +298,11 @@
 
         const domTransport = parseNumber(document.getElementById("domestic_transport").value);
 
-        const discountPercentInput = document.getElementById("discount_percent");
-        const discountPriceInput = document.getElementById("discount_price");
-
-        let discountPercentVal = parseNumber(discountPercentInput.value);
-        let discountPriceVal = parseNumber(discountPriceInput.value);
-
         // Convert percents like 7, 40, 10 into 0.07, 0.40, 0.10
         const importPercent = importPercentVal / 100.0;
         const marginPercent = marginPercentVal / 100.0;
         const warrantyPercent = warrantyPercentVal / 100.0;
         const servicePercent = servicePercentVal / 100.0;
-        const discountPercent = discountPercentVal / 100.0;
 
         const baseTotal = basePrice + extras;
 
@@ -364,36 +324,10 @@
 
         const profitFinal = finalPrice - costTotal;
 
-        const rawDiscountPrice = finalPrice * (1 - discountPercent);
-        document.getElementById("calculated_discount_display").textContent = rawDiscountPrice.toFixed(2);
-
-        let finalDiscountPrice = 0;
-        if (source === discountPriceInput) {
-            finalDiscountPrice = discountPriceVal;
-        } else if (discountPercent > 0) {
-            finalDiscountPrice = applyRounding(rawDiscountPrice, 'discount');
-            discountPriceInput.value = finalDiscountPrice.toFixed(2);
-        } else {
-            finalDiscountPrice = discountPriceVal;
-        }
-
-        let profitDiscount = null;
-        if (finalDiscountPrice > 0) {
-            profitDiscount = finalDiscountPrice - costTotal;
-        }
-
         document.getElementById("cost_total_display").textContent = costTotal.toFixed(2);
         document.getElementById("calculated_price_display").textContent = calculatedPrice.toFixed(2);
         document.getElementById("profit_final_display").textContent = profitFinal.toFixed(2);
         document.getElementById("summary_final_price").textContent = finalPrice.toFixed(2);
-
-        if (finalDiscountPrice > 0) {
-            document.getElementById("profit_discount_display").textContent = profitDiscount.toFixed(2);
-            document.getElementById("summary_discount_price").textContent = finalDiscountPrice.toFixed(2);
-        } else {
-            document.getElementById("profit_discount_display").textContent = "–";
-            document.getElementById("summary_discount_price").textContent = "–";
-        }
     }
 
     // --- Currency Conversion Logic ---

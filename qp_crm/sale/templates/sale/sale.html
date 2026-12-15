@@ -86,7 +86,7 @@
             <th>{{ _('Category')|default('Kategorija') }}</th>
             <th>{{ _('Brand')|default('Brend') }}</th>
             <th>{{ _('Current Price')|default('Trenutna cena') }}</th>
-            <th>{{ _('Discount Price')|default('Popust') }}</th>
+            <th>Akcijska cena</th>
         </tr>
         {% for p in products %}
         <tr>
@@ -114,6 +114,7 @@
             <td>
                 {% if p.current_discount_price is not none %}
                 <span style="color: #3498db; font-weight: bold;">{{ format_amount(p.current_discount_price) }}</span>
+                {% if p.promotion_ends_on %}<br><span style="font-size:11px;color:var(--text-muted);">do {{ p.promotion_ends_on }}</span>{% endif %}
                 {% endif %}
             </td>
         </tr>

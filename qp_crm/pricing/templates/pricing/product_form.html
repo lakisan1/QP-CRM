@@ -8,11 +8,34 @@
 {% block content %}
 <h1>
     {% if product and product.id %}{{ _('Edit Product') }}{% else %}{{ _('Add Product') }}{% endif %}
+    {% if product and product.id %}
+    <span style="font-size:12px;background:{% if product.status == 'neaktivan' %}#c0392b{% elif product.status == 'privremen' %}#e67e22{% else %}#5d6d7e{% endif %};color:white;padding:3px 10px;border-radius:12px;vertical-align:middle;">
+        {{ product_status_labels.get(product.status, product.status) }}
+    </span>
+    {% endif %}
 </h1>
+{% if product and product.id and product.status == product_status_temp %}
+<p style="font-size:13px;color:var(--text-muted);">
+    Privremeni artikal čeka potvrdu u Cenovniku. Status možeš promeniti ispod.
+</p>
+{% endif %}
 {% if error %}
 <p style="color:red; font-weight:bold;">
     {{ error }}
 </p>
+{% endif %}
+{% if needs_similar_confirm %}
+<div class="card" style="border-left:5px solid #e67e22;">
+    <strong>Postoje slični artikli. Proveri da li je ovo isti proizvod:</strong>
+    <ul>
+        {% for candidate in similar_products %}
+        <li>
+            <a href="{{ url_for('pricing.edit_product', product_id=candidate.id) }}" target="_blank">{{ candidate.name }}</a>
+            <span style="color:var(--text-muted);">{{ candidate.brand or '' }} {{ candidate.category or '' }} {% if candidate.product_code %}· {{ candidate.product_code }}{% endif %} · {{ candidate.reasons|join(', ') }}</span>
+        </li>
+        {% endfor %}
+    </ul>
+</div>
 {% endif %}
 <div class="card">
     <form method="post" enctype="multipart/form-data">
@@ -90,15 +113,15 @@
                 <input type="text" name="product_code" class="long-input"
                     placeholder="npr. kataloški broj, šifra dobavljača"
                     value="{% if product %}{{ product.product_code or '' }}{% endif %}">
-                <br><small>{{ _('Optional — shown only on product pages, never in offers.') }}</small>
             </label>
         </p>
         <p>
             <label>Link ka sajtu (autoservisna oprema):<br>
-                <input type="url" name="website_url" class="long-input"
-                    placeholder="https://autoservisnaoprema.com/..."
-                    value="{% if product %}{{ product.website_url or '' }}{% endif %}">
-                <br><small>URL proizvoda na <strong>autoservisnaoprema.com</strong> — naš sajt sa kojim se radi sync (Sync Sajt ↔ CRM).</small>
+                {% if product and product.website_url %}
+                <a href="{{ product.website_url }}" target="_blank" rel="noopener noreferrer">{{ product.website_url }}</a>
+                {% else %}
+                <span style="color:var(--text-muted);">nije povezan</span>
+                {% endif %}
             </label>
         </p>
         <p>
@@ -106,7 +129,6 @@
                 <input type="url" name="manufacturer_url" class="long-input"
                     placeholder="https://manufacturer.com/product"
                     value="{% if product %}{{ product.manufacturer_url or '' }}{% endif %}">
-                <br><small>Opciono — stranica proizvođača (nije naš sajt).</small>
             </label>
         </p>
         <div id="tracking-qty-fields" style="display:none;">
@@ -156,6 +178,14 @@
                 </div>
             </label>
         </p>
+        {% if needs_similar_confirm %}
+        <p style="padding:8px 12px;border-radius:6px;background:rgba(230,126,34,0.12);">
+            <label style="display:flex;gap:8px;align-items:center;">
+                <input type="checkbox" name="confirm_similar" value="1" required style="width:auto;margin:0;">
+                <span>Proverio sam slične artikle i želim da nastavim sa snimanjem.</span>
+            </label>
+        </p>
+        {% endif %}
         <p>
             <button type="submit" class="btn btn-success" name="action" value="save">
                 {% if product and product.id %}{{ _('Save Changes') }}{% else %}{{ _('Save') }}{% endif %}
@@ -178,6 +208,13 @@
         </p>
     </form>
 </div>
+
+{% if product and product.id %}
+<div class="card" id="product-status-card" style="margin-top:18px;max-width:980px;">
+    <h2 style="margin-top:0;">Status artikla</h2>
+    {% include 'pricing/_product_status_form.html' %}
+</div>
+{% endif %}
 
 <script>
     document.addEventListener("DOMContentLoaded", function () {

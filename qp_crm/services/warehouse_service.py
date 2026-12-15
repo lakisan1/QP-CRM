@@ -65,12 +65,13 @@ def tracked_products(regime=None):
     cur = conn.cursor()
     if regime in TRACKING_REGIMES and regime != "untracked":
         cur.execute(
-            "SELECT * FROM products WHERE tracking_regime = ? ORDER BY name;",
+            "SELECT * FROM products WHERE merged_into IS NULL "
+            "AND tracking_regime = ? ORDER BY name;",
             (regime,))
     else:
         cur.execute(
-            "SELECT * FROM products WHERE tracking_regime IN ('qty', 'serialized') "
-            "ORDER BY name;")
+            "SELECT * FROM products WHERE merged_into IS NULL "
+            "AND tracking_regime IN ('qty', 'serialized') ORDER BY name;")
     rows = cur.fetchall()
     conn.close()
     return rows
@@ -86,7 +87,7 @@ def catalog_products():
         "SELECT id, name, tracking_regime, "
         "CASE WHEN tracking_regime = 'untracked' THEN 'qty' "
         "     ELSE tracking_regime END AS effective_regime "
-        "FROM products ORDER BY name;").fetchall()
+        "FROM products WHERE merged_into IS NULL ORDER BY name;").fetchall()
     conn.close()
     return rows
 

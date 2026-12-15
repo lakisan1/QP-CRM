@@ -70,7 +70,18 @@ def create_pricing_tables(cur):
                                      -- untracked = catalog-only, no stock ledger)
             min_stock REAL,          -- qty-regime reorder point (optional)
             unit_base TEXT,          -- practical unit ('kom', 'litar', 'metar', ...)
-            pack_size REAL           -- units per pack (optional)
+            pack_size REAL,          -- units per pack (optional)
+            -- Artikal lifecycle (2026-12-15). 'aktivan' | 'privremen' |
+            -- 'neaktivan'; merged_into is the technical archive marker for
+            -- a row that was merged into another product. It is deliberately
+            -- NOT a status: the target stays active and the source row is
+            -- hidden from pickers/search by the marker. No created_* columns:
+            -- who/when comes from the audit trigger.
+            status TEXT NOT NULL DEFAULT 'aktivan',
+            merged_into INTEGER,     -- target products.id; NULL = not merged
+            deactivated_at TEXT,     -- last deactivation (UTC ISO)
+            deactivation_note TEXT,  -- short reason for the last deactivation
+            replaced_by INTEGER      -- successor product id (not a merge)
         );
     """)
 
@@ -163,6 +174,8 @@ def create_pricing_tables(cur):
     # wsgi.py) and tests/conftest.py's temp_db -- gets it with no extra
     # call site to remember.
     create_product_aliases(cur)
+    create_product_suggestion_dismissals(cur)
+    create_product_promotions(cur)
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +215,62 @@ def create_product_aliases(cur):
         );
     """)
     cur.execute("CREATE INDEX IF NOT EXISTS idx_product_aliases_product ON product_aliases(product_id);")
+
+
+def create_product_suggestion_dismissals(cur):
+    """Pairs a temporary product's "nije isto" decision remembers.
+
+    The queue is intentionally conservative: a rejected suggestion must not
+    come back on the next page load, but it must not create an alias or merge
+    either. This tiny append-only table is that memory. The product rows stay
+    archive-only; deleting an unused product removes its internal suggestion
+    pairs in the same transaction.
+    """
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS product_suggestion_dismissals (
+            product_id INTEGER NOT NULL REFERENCES products(id),
+            candidate_id INTEGER NOT NULL REFERENCES products(id),
+            created_at TEXT,
+            PRIMARY KEY (product_id, candidate_id)
+        );
+    """)
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_product_dismissals_candidate "
+        "ON product_suggestion_dismissals(candidate_id);"
+    )
+
+
+def create_product_promotions(cur):
+    """Private sale actions (akcije) -- independent of price history.
+
+    One product may have at most one open (scheduled or current) action;
+    the service enforces it.  Each edit creates a new version and leaves the
+    old row in history (``superseded_by``).  The snapshot columns keep the
+    regular price, cost, discount and profit at the moment the action was
+    entered; live calculations use the current regular price.
+    """
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS product_promotions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id),
+            name TEXT,
+            sale_price REAL NOT NULL,
+            discount_percent REAL,
+            regular_price REAL,
+            cost_total REAL,
+            profit_discount REAL,
+            starts_on TEXT NOT NULL,       -- YYYY-MM-DD, inclusive
+            ends_on TEXT NOT NULL,         -- YYYY-MM-DD, inclusive
+            canceled_at TEXT,              -- UTC ISO; manual or auto stop
+            cancel_note TEXT,
+            superseded_by INTEGER,         -- next version id (edit history)
+            superseded_at TEXT
+        );
+    """)
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_product_promotions_product "
+        "ON product_promotions(product_id, starts_on, ends_on);"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -612,10 +681,37 @@ def migrate_pricing(cur):
     add_column_if_missing(cur, "products", "min_stock REAL")
     add_column_if_missing(cur, "products", "unit_base TEXT")
     add_column_if_missing(cur, "products", "pack_size REAL")
+
+    # Artikal lifecycle (2026-12-15): all existing rows are active. The
+    # marker and successor are plain integers because SQLite ALTER TABLE
+    # cannot add an FK/CHECK; the service layer is the integrity boundary.
+    # A legacy DB that already has merged aliases gets its source markers
+    # backfilled below.
+    add_column_if_missing(cur, "products", "status TEXT NOT NULL DEFAULT 'aktivan'")
+    add_column_if_missing(cur, "products", "merged_into INTEGER")
+    add_column_if_missing(cur, "products", "deactivated_at TEXT")
+    add_column_if_missing(cur, "products", "deactivation_note TEXT")
+    add_column_if_missing(cur, "products", "replaced_by INTEGER")
+    create_product_suggestion_dismissals(cur)
+    create_product_promotions(cur)
+    # 2026-12-15: old discount columns on prices are retired.  Existing
+    # test/live discounts are intentionally discarded (user decision); the
+    # new Akcija is a separate, date-bounded object.
+    cur.execute(
+        "UPDATE prices SET discount_percent = NULL, discount_price = NULL, "
+        "profit_discount = NULL "
+        "WHERE discount_percent IS NOT NULL OR discount_price IS NOT NULL "
+        "OR profit_discount IS NOT NULL;"
+    )
+
     cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_products_site_product_id ON products(site_product_id);")
     # Index for fast lookups by name when building the comparison table
     cur.execute("CREATE INDEX IF NOT EXISTS idx_products_name ON products(name);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_site_products_name ON site_products(name);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_products_status ON products(status, merged_into);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_products_merged_into ON products(merged_into);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_products_replaced_by ON products(replaced_by);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_products_product_code ON products(product_code);")
 
     # Phase 2 stage 3: the only data-safe new UNIQUE constraint. product
     # add/edit already reject duplicate names case-insensitively, so legacy
@@ -674,6 +770,59 @@ def migrate_pricing(cur):
         # Since we added columns to prices_old (step 2), schemas match
         cur.execute("INSERT INTO prices SELECT * FROM prices_old")
         cur.execute("DROP TABLE prices_old")
+
+    # Two one-way data repairs. Both are idempotent and both use the exact
+    # same normalization/resolution rules as product_alias_service.
+    from qp_crm.services.product_alias_service import normalize
+
+    alias_rows = cur.execute(
+        "SELECT alias, product_id FROM product_aliases;"
+    ).fetchall()
+    if alias_rows:
+        by_name = {row["alias"]: row["product_id"] for row in alias_rows}
+        product_rows = cur.execute("SELECT id, name FROM products;").fetchall()
+        named = {}
+        for row in product_rows:
+            named.setdefault(normalize(row["name"]), []).append(row["id"])
+        merged = {}
+        for row in product_rows:
+            key = normalize(row["name"])
+            target = by_name.get(key)
+            hits = named.get(key, [])
+            # A live product whose normalized name is an alias of a DIFFERENT
+            # product is the legacy merge source (add_alias refuses this
+            # collision). Ambiguous duplicate keys are left for a human.
+            if (target is not None and target != row["id"]
+                    and len(hits) == 1):
+                merged[row["id"]] = target
+        if merged:
+            def final_target(pid, seen=None):
+                seen = set() if seen is None else seen
+                while pid in merged and pid not in seen:
+                    seen.add(pid)
+                    pid = merged[pid]
+                return pid
+            for source_id, target_id in merged.items():
+                cur.execute(
+                    "UPDATE products SET merged_into = ? "
+                    "WHERE id = ? AND merged_into IS NULL;",
+                    (final_target(target_id), source_id),
+                )
+
+    # website_url is derived from the site link (2026-12-15): a linked
+    # product's site page is authoritative. Unlinked legacy values are left
+    # untouched (the field is still shown read-only on the form).
+    cur.execute("""
+        UPDATE products
+        SET website_url = (
+            SELECT url FROM site_products WHERE id = products.site_product_id
+        )
+        WHERE site_product_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM site_products WHERE id = products.site_product_id)
+          AND COALESCE(website_url, '') <> COALESCE((
+              SELECT url FROM site_products WHERE id = products.site_product_id
+          ), '');
+    """)
 
 
 def migrate_offer_tables(cur):
@@ -931,6 +1080,21 @@ ITEM_TYPES = (
 )
 ITEM_TYPE_VALUES = tuple(value for value, _label in ITEM_TYPES)
 ITEM_TYPE_LABELS = dict(ITEM_TYPES)
+
+# Artikal lifecycle (2026-12-15). This is the CATALOG row's status, never
+# the warehouse device status (equipment.status is a separate lifecycle).
+# 'privremen' is the queue state, 'neaktivan' is archive-only, and the
+# technical merged marker lives in products.merged_into -- not in this list.
+PRODUCT_STATUSES = (
+    ("aktivan", "Aktivan"),
+    ("privremen", "Privremen"),
+    ("neaktivan", "Neaktivan"),
+)
+PRODUCT_STATUS_VALUES = tuple(value for value, _label in PRODUCT_STATUSES)
+PRODUCT_STATUS_LABELS = dict(PRODUCT_STATUSES)
+PRODUCT_STATUS_TEMP = "privremen"
+PRODUCT_STATUS_ACTIVE = "aktivan"
+PRODUCT_STATUS_INACTIVE = "neaktivan"
 
 # WHAT a row is decides HOW it is tracked (user request 2026-12-11): the
 # product form no longer asks for a tracking regime, and services/software
@@ -1361,6 +1525,13 @@ def create_audit_tables(cur):
     cur.execute("CREATE INDEX IF NOT EXISTS idx_audit_log_ts ON audit_log(ts);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_audit_log_user ON audit_log(user_id);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_audit_log_table ON audit_log(table_name);")
+    # Queue reads the 'created' row for a page of product ids. The
+    # (table_name, action, row_id, ts) prefix makes that a bounded lookup
+    # instead of scanning the append-only log once per temporary product.
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_audit_log_table_action_row_ts "
+        "ON audit_log(table_name, action, row_id, ts);"
+    )
 
 
 def _quote_ident(name):

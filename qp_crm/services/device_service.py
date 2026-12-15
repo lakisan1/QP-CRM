@@ -62,30 +62,38 @@ def _today():
 # pickers (fast, indexed; the catalog is expected to reach ~10k rows)
 # ---------------------------------------------------------------------------
 
-def search_products(term="", limit=30, trackable_only=False):
+def search_products(term="", limit=30, trackable_only=False,
+                    include_inactive=False):
     """Prefix/substring search over the catalog for the pickers.
 
     `trackable_only=True` hides products whose regime is 'untracked' --
     services and software (2026-12-11: the item type decides tracking, and
-    those two never enter the warehouse). Returns only what a picker needs.
+    those two never enter the warehouse). New-entry pickers offer active +
+    temporary only; the out-flow picker passes `include_inactive=True` so
+    stock already on hand remains manageable. Merged-away rows are never
+    offered. Aliases are searchable and resolve to the surviving row once.
     Uses `norm()` (casefold + diacritics stripped) so "geodyna" finds
     "GEODYNA 7100 N". Ordering mirrors the device table: brand -> category ->
     name. LIMIT keeps the JSON small for ~10k products.
     """
     term = (term or "").strip()
     limit = max(1, min(int(limit or 30), 100))
-    where, params = [], []
+    where, params = ["merged_into IS NULL"], []
     if trackable_only:
         where.append("tracking_regime IN ('qty', 'serialized')")
+    if not include_inactive:
+        where.append("status IN ('aktivan', 'privremen')")
     if term:
         # norm() strips punctuation, so the LIKE pattern must be built on the
         # ALREADY-normalized term (passing '%x%' through norm() would delete
         # the wildcards).
         pattern = f"%{_sql_norm(term)}%"
         where.append("(norm(name) LIKE ? OR norm(COALESCE(brand, '')) LIKE ? "
-                     "OR norm(COALESCE(category, '')) LIKE ?)")
-        params.extend([pattern, pattern, pattern])
-    sql = ("SELECT id, name, brand, category, tracking_regime, "
+                     "OR norm(COALESCE(category, '')) LIKE ? "
+                     "OR EXISTS (SELECT 1 FROM product_aliases pa "
+                     "WHERE pa.product_id = products.id AND pa.alias LIKE ?))")
+        params.extend([pattern, pattern, pattern, pattern])
+    sql = ("SELECT id, name, brand, category, tracking_regime, status, "
            "CASE WHEN tracking_regime = 'untracked' THEN 'qty' "
            "     ELSE tracking_regime END AS effective_regime "
            "FROM products")

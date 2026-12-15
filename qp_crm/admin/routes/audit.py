@@ -26,6 +26,7 @@ TABLE_LABELS = {
     "products": "Proizvodi",
     "prices": "Cene",
     "product_aliases": "Aliasi proizvoda",
+    "product_suggestion_dismissals": "Odbijeni predlozi artikala",
     "offers": "Ponude",
     "offer_items": "Stavke ponude",
     "rent_contracts": "Ugovori (rent)",

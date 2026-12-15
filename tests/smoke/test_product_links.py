@@ -62,7 +62,8 @@ def _initialized_db(temp_db):
 
 # ---------- form round-trip ----------
 
-def test_add_product_persists_both_links():
+def test_add_product_ignores_manual_website_url():
+    """website_url is derived from product_sync, not a manual form field."""
     client = login_client(app.test_client(), "pricing")
     resp = _create_product(
         client, "Link Roundtrip Product",
@@ -72,7 +73,7 @@ def test_add_product_persists_both_links():
     assert resp.status_code == 200
 
     row = _product_row_by_name("Link Roundtrip Product")
-    assert row["website_url"] == "https://example.com/drill"
+    assert row["website_url"] is None
     assert row["manufacturer_url"] == "https://maker.example.com/drill"
 
 
@@ -84,7 +85,7 @@ def test_add_product_empty_links_store_null():
     assert row["manufacturer_url"] is None
 
 
-def test_edit_product_updates_and_clears_links():
+def test_edit_product_ignores_manual_website_url_and_clears_manufacturer():
     client = login_client(app.test_client(), "pricing")
     _create_product(
         client, "Editable Link Product",
@@ -110,23 +111,24 @@ def test_edit_product_updates_and_clears_links():
     assert resp.status_code == 200
 
     row = _product_row_by_name("Editable Link Product")
-    assert row["website_url"] == "https://new.example.com"
+    assert row["website_url"] is None
     assert row["manufacturer_url"] is None
 
 
-def test_product_form_renders_both_inputs_on_add_and_edit():
+def test_product_form_site_link_is_read_only():
     client = login_client(app.test_client(), "pricing")
     html = client.get("/pricing/products/add").data.decode()
-    assert 'name="website_url"' in html
+    assert 'name="website_url"' not in html
     assert 'name="manufacturer_url"' in html
+    assert "Link ka sajtu (autoservisna oprema)" in html
+    assert "ne unosi ručno" not in html
 
     _create_product(client, "Form Render Product",
                     website_url="https://render.example.com")
     product = _product_row_by_name("Form Render Product")
     html = client.get(f"/pricing/products/{product['id']}/edit").data.decode()
-    assert 'name="website_url"' in html
+    assert 'name="website_url"' not in html
     assert 'name="manufacturer_url"' in html
-    assert "https://render.example.com" in html
 
 
 # ---------- offer invisibility ----------
@@ -216,12 +218,21 @@ def test_links_visible_on_products_list_and_sale_view():
     # page 1 only while the catalogue is smaller than one page. Searching for
     # it makes this assertion independent of how many products OTHER test
     # modules have added to the shared suite database.
+    product = _product_row_by_name("Visible Link Product")
+    # product-facing views display the derived value; set it here without a
+    # manual form path so the render contract stays independent of sync I/O.
+    conn = get_db()
+    try:
+        conn.execute(
+            "UPDATE products SET website_url = ? WHERE id = ?;",
+            ("https://visible.example.com", product["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
     list_html = pricing.get(
         "/pricing/products?search=Visible+Link+Product").data.decode()
     assert "https://visible.example.com" in list_html
-    assert "https://visible-maker.example.com" in list_html
-
-    product = _product_row_by_name("Visible Link Product")
     sale_html = admin.get(f"/sale/product/{product['id']}").data.decode()
     assert "https://visible.example.com" in sale_html
     assert "https://visible-maker.example.com" in sale_html

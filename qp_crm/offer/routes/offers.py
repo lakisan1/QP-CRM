@@ -5,8 +5,10 @@ from flask import jsonify, redirect, render_template, request, session, url_for
 
 from ..app import bp, get_country_list, get_db, get_mandatory_fields, recalc_totals
 from qp_crm.services import contact_service
+from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services.offer_service import renumber_offer_items
 from qp_crm.shared.auth import get_db as _get_db
+from qp_crm.shared.schema import PRODUCT_STATUS_ACTIVE, TRACKING_BY_ITEM_TYPE
 
 
 def _directory_party_choices():
@@ -141,9 +143,12 @@ def list_offers():
     countries = get_country_list()
 
     # Fetch all products for the dropdown
+    # The offer-list item filter is historical: inactive articles stay
+    # filterable, but a merged-away source is not a separate catalogue item.
     cur.execute("""
         SELECT id, name, brand, category
         FROM products
+        WHERE merged_into IS NULL
         ORDER BY name;
     """)
     products = cur.fetchall()
@@ -612,11 +617,19 @@ def edit_offer(offer_id):
             quantity = float(request.form.get("quantity") or 1)
             unit_price_input = request.form.get("unit_price")
 
-            # Lookup product info
+            # Lookup product info. A new offer line may only use an active,
+            # non-merged article; existing lines keep their snapshots.
             prod_row = None
             if product_id:
-                cur.execute("SELECT * FROM products WHERE id = ?;", (product_id,))
+                cur.execute(
+                    "SELECT * FROM products WHERE id = ? AND status = ? "
+                    "AND merged_into IS NULL;",
+                    (product_id, PRODUCT_STATUS_ACTIVE),
+                )
                 prod_row = cur.fetchone()
+                if prod_row is None:
+                    conn.close()
+                    return "Artikal nije aktivan i ne može se dodati u novu stavku ponude.", 400
 
             item_name = (request.form.get("item_name") or "").strip()
             item_description = (request.form.get("item_description") or "").strip()
@@ -710,9 +723,11 @@ def edit_offer(offer_id):
                     new_prod_id = existing["id"]
                 else:
                     cur.execute("""
-                        INSERT INTO products (name, brand, category, description)
-                        VALUES (?, ?, ?, ?);
-                    """, (new_name, "TEMP", "TEMP", new_desc))
+                        INSERT INTO products (name, brand, category, description,
+                                              item_type, tracking_regime)
+                        VALUES (?, ?, ?, ?, 'proizvod', ?);
+                    """, (new_name, "TEMP", "TEMP", new_desc,
+                          TRACKING_BY_ITEM_TYPE["proizvod"]))
                     conn.commit()
                     new_prod_id = cur.lastrowid
 
@@ -785,8 +800,7 @@ def edit_offer(offer_id):
             ) AS latest_price
         FROM products p
     """
-    params = []
-    clauses = []
+    clauses, params = catalog.active_scope("p")
 
     if brand_filter:
         clauses.append("p.brand = ?")
@@ -797,11 +811,11 @@ def edit_offer(offer_id):
         params.append(category_filter)
 
     if search_term:
-        clauses.append("p.name LIKE ?")
-        params.append(f"%{search_term}%")
+        condition = catalog.name_or_alias_condition("p", search_term, params)
+        if condition:
+            clauses.append(condition)
 
-    if clauses:
-        query += " WHERE " + " AND ".join(clauses)
+    query += " WHERE " + " AND ".join(clauses)
 
     query += " ORDER BY p.name;"
 
@@ -1076,9 +1090,10 @@ def compare_offers():
                 LIMIT 1
             ) AS latest_price
         FROM products p
+        WHERE p.merged_into IS NULL AND p.status = ?
         ORDER BY p.name;
     """
-    cur.execute(query)
+    cur.execute(query, (PRODUCT_STATUS_ACTIVE,))
     products = cur.fetchall()
 
     # Brand options for dropdown

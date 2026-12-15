@@ -8,7 +8,7 @@
             <th scope="col">Category</th>
             <th scope="col">Brand</th>
             <th scope="col">{{ _('Current Price') }}</th>
-            <th scope="col">{{ _('Discount Price') }}</th>
+            <th scope="col">Akcijska cena</th>
             <th scope="col" style="width: 150px;">{{ _('Purchase Price') }}</th>
             <th scope="col" style="width: 150px;">{{ _('Additional Costs') }}</th>
             <th scope="col">Actions</th>
@@ -37,6 +37,7 @@
             <td>
                 {% if p.current_discount_price %}
                 <span style="color: #3498db; font-weight: bold;">{{ format_amount(p.current_discount_price) }}</span>
+                {% if p.promotion_ends_on %}<br><span style="font-size:11px;color:var(--text-muted);">do {{ p.promotion_ends_on }}</span>{% endif %}
                 {% endif %}
             </td>
 

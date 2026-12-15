@@ -1,20 +1,42 @@
 {% extends "pricing/base.html" %}
-{% block title %}Prices - {{ product.name }}{% endblock %}
+{% block title %}Cene i akcije - {{ product.name }}{% endblock %}
 {% block content %}
-<h1>Price history – {{ product.name }}</h1>
+<h1>Cene i akcije – {{ product.name }}</h1>
+
+<style>
+.price-history-table th,
+.price-history-table td {
+    text-align: center;
+    vertical-align: middle;
+}
+.price-history-table th.actions-head,
+.price-history-table td.actions-cell {
+    width: 150px;
+    white-space: nowrap;
+}
+.price-history-table .actions-cell .btn {
+    margin: 0 3px;
+}
+</style>
 
 <div class="card">
     <p><strong>Category:</strong> {{ product.category }} | <strong>Brand:</strong> {{ product.brand }}</p>
-
     <p>
         <a href="{{ url_for('pricing.new_price', product_id=product.id) }}" class="btn btn-primary">Dodaj novu cenu</a>
         <a href="{{ url_for('pricing.edit_product', product_id=product.id) }}" class="btn btn-secondary"
             style="margin-left: 10px;">{{ _('Edit Product') }}</a>
+        {% if not open_promotion and product.status == 'aktivan' %}
+        <a href="{{ url_for('pricing.new_promotion', product_id=product.id) }}"
+           class="btn btn-secondary" style="margin-left: 10px;">Nova akcija</a>
+        {% endif %}
     </p>
+</div>
 
-    <table class="larg-table" style="text-align: center;">
+<h2>Istorija cena</h2>
+<div class="card">
+    <table class="larg-table price-history-table">
         <tr>
-            <th scope="col" style="width: 70px;">Datum</th>
+            <th scope="col" style="width: 100px;">Datum</th>
             <th scope="col">{{ _('Cost to Us') }}</th>
             <th scope="col">{{ _('Additional Costs') }}</th>
             <th scope="col">Uvoz %</th>
@@ -24,18 +46,11 @@
             <th scope="col">{{ _('Calculated Price') }}</th>
             <th scope="col">{{ _('Final Price') }}</th>
             <th scope="col">{{ _('Profit (Final Price)') }}</th>
-            <th scope="col">{{ _('Discount %') }}</th>
-            <th scope="col">{{ _('Discounted Price') }}</th>
-            <th scope="col">{{ _('Profit (Discounted Price)') }}</th>
-            <th scope="col" style="width: 60px;">Actions</th>
+            <th scope="col" class="actions-head">Akcije</th>
         </tr>
         {% for r in prices %}
         <tr>
-            <td>
-                <a href="{{ url_for('pricing.edit_price', product_id=product.id, price_id=r.id) }}">
-                    {{ r.date | format_date }}
-                </a>
-            </td>
+            <td>{{ r.date | format_date }}</td>
             <td>{{ r.base_price | round(2) }}</td>
             <td>{{ r.extras | round(2) }}</td>
             <td>{{ ((r.import_percent or 0) * 100) | round(2) }}</td>
@@ -45,33 +60,65 @@
             <td>{{ (r.calculated_price or 0) | round(2) }}</td>
             <td style="color: #2ecc71; font-weight: bold;">{{ (r.final_price or 0) | round(2) }}</td>
             <td style="color: #2ecc71;">{{ (r.profit_final or 0) | round(2) }}</td>
-            <td>
-                {% if r.discount_percent is not none %}
-                {{ (r.discount_percent * 100) | round(2) }}
-                {% endif %}
-            </td>
-            <td>
-                {% if r.discount_price is not none %}
-                <span style="color: #3498db; font-weight: bold;">{{ r.discount_price | round(2) }}</span>
-                {% endif %}
-            </td>
-            <td style="color: #3498db;">
-                {% if r.profit_discount is not none %}
-                {{ r.profit_discount | round(2) }}
-                {% endif %}
-            </td>
-            <td>
+            <td class="actions-cell">
+                <a href="{{ url_for('pricing.edit_price', product_id=product.id, price_id=r.id) }}"
+                   class="btn btn-secondary btn-sm">Izmeni</a>
                 <form method="post" action="{{ url_for('pricing.delete_price', product_id=product.id, price_id=r.id) }}"
                     style="display:inline;"
                     onsubmit="return confirm('Are you sure you want to delete this price entry?');">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-danger btn-sm">Delete</button>
                 </form>
             </td>
         </tr>
+        {% endfor %}
+    </table>
+</div>
 
+<h2>Istorija akcija</h2>
+<div class="card">
+    {% if promotions %}
+    <table class="larg-table price-history-table">
+        <tr>
+            <th scope="col">Period</th>
+            <th scope="col">Status</th>
+            <th scope="col">Redovna (tada)</th>
+            <th scope="col">Akcijska cena</th>
+            <th scope="col">Popust (tada)</th>
+            <th scope="col">Zarada (tada)</th>
+            <th scope="col" class="actions-head">Akcije</th>
+        </tr>
+        {% for promo in promotions %}
+        <tr>
+            <td>{{ promo.starts_on }} – {{ promo.ends_on }}</td>
+            <td>
+                <span style="font-size:12px;padding:2px 8px;border-radius:10px;color:white;background:{% if promo.status == 'active' %}#2ecc71{% elif promo.status == 'scheduled' %}#e67e22{% elif promo.status == 'canceled' %}#e74c3c{% elif promo.status == 'superseded' %}#7f8c8d{% else %}#95a5a6{% endif %};">{{ promo.status_label }}</span>
+            </td>
+            <td>{{ promo.regular_price|round(2) if promo.regular_price is not none else '–' }}</td>
+            <td style="color:#3498db;font-weight:bold;">{{ promo.sale_price|round(2) }}</td>
+            <td>{{ ((promo.discount_percent or 0) * 100)|round(2) }}%</td>
+            <td style="color:{% if promo.profit_discount is not none and promo.profit_discount < 0 %}#e74c3c{% else %}#2ecc71{% endif %};">
+                {{ promo.profit_discount|round(2) if promo.profit_discount is not none else '–' }}
+            </td>
+            <td class="actions-cell">
+                {% if promo.can_edit %}
+                <a href="{{ url_for('pricing.edit_promotion', product_id=product.id, promotion_id=promo.id) }}"
+                   class="btn btn-secondary btn-sm">Izmeni</a>
+                {% endif %}
+                {% if promo.can_cancel %}
+                <form method="post" style="display:inline;"
+                      action="{{ url_for('pricing.cancel_promotion', product_id=product.id, promotion_id=promo.id) }}"
+                      onsubmit="return confirm('Da li si siguran da želiš da prekineš akciju?');">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-danger btn-sm">Prekini</button>
+                </form>
+                {% endif %}
+            </td>
         </tr>
         {% endfor %}
     </table>
+    {% else %}
+    <p>Nema istorije akcija.</p>
+    {% endif %}
 </div>
 {% endblock %}

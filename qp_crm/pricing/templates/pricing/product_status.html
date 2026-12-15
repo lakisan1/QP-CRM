@@ -1,0 +1,9 @@
+{% extends "pricing/base.html" %}
+{% block title %}Status artikla{% endblock %}
+{% block content %}
+<h1>Status artikla: {{ product.name }}</h1>
+<p><a href="{{ url_for('pricing.edit_product', product_id=product.id) }}">← Uredi artikal</a></p>
+<div class="card" style="max-width:720px;">
+    {% include 'pricing/_product_status_form.html' %}
+</div>
+{% endblock %}

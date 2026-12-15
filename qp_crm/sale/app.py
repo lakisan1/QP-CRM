@@ -10,6 +10,8 @@ from qp_crm.shared.db import get_db
 from qp_crm.shared.utils import format_amount
 from qp_crm.shared.schema import ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_VALUES
 from qp_crm.shared.web import get_theme, register_product_image, require_module
+from qp_crm.services import product_catalog_service as catalog
+from qp_crm.services import promotion_service
 
 # ---------------------------------------------------------------------------
 # Phase 2 stage 1: sale is a Blueprint on the single QP-CRM app.
@@ -121,10 +123,11 @@ def list_sale():
         count_query = "SELECT COUNT(*) AS total_count FROM products p"
 
         # Base query: products + latest price
-        query = """
+        query = f"""
             SELECT p.*,
                    pr.final_price AS current_price,
-                   pr.discount_price AS current_discount_price
+                   {promotion_service.active_sale_price_sql("p.id")} AS current_discount_price,
+                   {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
             FROM products p
             LEFT JOIN prices pr
               ON pr.id = (
@@ -133,7 +136,10 @@ def list_sale():
         """
         params = []
 
-        where_clauses = []
+        # The public catalogue only offers usable articles. A merged-away
+        # source is never a separate product; temporary/inactive stay visible
+        # in pricing and history, not here.
+        where_clauses, params = catalog.active_scope("p")
         if brand_filter:
             where_clauses.append("p.brand = ?")
             params.append(brand_filter)
@@ -141,16 +147,16 @@ def list_sale():
             where_clauses.append("p.category = ?")
             params.append(category_filter)
         if search_term:
-            where_clauses.append("p.name LIKE ?")
-            params.append(f"%{search_term}%")
+            condition = catalog.name_or_alias_condition("p", search_term, params)
+            if condition:
+                where_clauses.append(condition)
         if item_type_filter in ITEM_TYPE_VALUES:
             where_clauses.append("p.item_type = ?")
             params.append(item_type_filter)
 
-        if where_clauses:
-            where_stmt = " WHERE " + " AND ".join(where_clauses)
-            count_query += where_stmt
-            query += where_stmt
+        where_stmt = " WHERE " + " AND ".join(where_clauses)
+        count_query += where_stmt
+        query += where_stmt
 
         # Execute count before applying sort/limit
         cur.execute(count_query, params)
@@ -225,10 +231,11 @@ def view_product(product_id):
     conn = get_db()
     cur = conn.cursor()
 
-    query = """
+    query = f"""
         SELECT p.*,
                pr.final_price AS current_price,
-               pr.discount_price AS current_discount_price
+               {promotion_service.active_sale_price_sql("p.id")} AS current_discount_price,
+               {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
         FROM products p
         LEFT JOIN prices pr
           ON pr.id = (

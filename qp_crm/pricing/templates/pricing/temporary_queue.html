@@ -1,0 +1,123 @@
+{% extends "pricing/base.html" %}
+{% from '_pager.html' import pager %}
+{% block title %}Privremeni artikli{% endblock %}
+{% block content %}
+<h1>Privremeni artikli <span style="font-size:15px;color:var(--text-muted);">({{ total }} u redu čekanja)</span></h1>
+<p style="color:var(--text-muted);">
+    Ovo su artikli koje je magacin uneo, a Cenovnik još nije potvrdio.
+    Spoji ih sa postojećim artiklom, proglasi pravim artiklom ili ih deaktiviraj.
+    Ništa se ne briše.
+</p>
+
+{% if not rows %}
+<div class="card">Nema privremenih artikala.</div>
+{% endif %}
+
+{% for item in rows %}
+<div class="card" style="margin-bottom:18px;">
+    <div style="display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+        <div>
+            <strong style="font-size:17px;">{{ item.name }}</strong>
+            <span style="font-size:11px;background:#e67e22;color:white;padding:2px 8px;border-radius:10px;margin-left:6px;">{{ product_status_labels.get(item.status, item.status) }}</span>
+            <div style="font-size:13px;color:var(--text-muted);margin-top:4px;">
+                {% if item.brand %}{{ item.brand }}{% endif %}
+                {% if item.brand and item.category %} · {% endif %}
+                {% if item.category %}{{ item.category }}{% endif %}
+                {% if item.product_code %} · šifra: {{ item.product_code }}{% endif %}
+            </div>
+        </div>
+        <div style="font-size:13px;">
+            <div>
+                Uneto:
+                {% if item.created %}
+                <strong>{{ item.created.username or 'sistem' }}</strong>,
+                {{ item.created.ts_local or item.created.ts }}
+                <span style="color:var(--text-muted);">({{ item.created.source or '—' }})</span>
+                {% else %}
+                <em>nepoznato (import ili pre audita)</em>
+                {% endif %}
+            </div>
+            <div style="color:var(--text-muted);">
+                {% if item.created and item.created.age %}Čeka: {{ item.created.age }} · {% endif %}
+                <a href="{{ url_for('pricing.edit_product', product_id=item.id) }}">Uredi artikal</a>
+                ·
+                <a href="{{ url_for('pricing.product_status', product_id=item.id) }}">Promeni status</a>
+            </div>
+        </div>
+    </div>
+
+    <div style="margin-top:12px;padding:10px;border-radius:8px;background:var(--bg-input);font-size:13px;">
+        <strong>Zaliha i upotreba</strong>
+        {% if item.context.stock %}
+            {% for stock in item.context.stock %}
+            <div>{{ stock.warehouse_name }}: {{ stock.on_hand }}</div>
+            {% endfor %}
+        {% else %}
+            <div style="color:var(--text-muted);">Nema zabeležene količinske zalihe.</div>
+        {% endif %}
+        {% if item.context.equipment %}
+            <div style="margin-top:6px;">
+                {% for eq in item.context.equipment %}
+                <span style="margin-right:10px;">{{ eq.name_snapshot if eq.name_snapshot else 'Uređaj' }}:
+                    {% if eq.serial_number %}<strong>{{ eq.serial_number }}</strong>,{% endif %}
+                    {{ eq.status }}{% if eq.warehouse_name %} ({{ eq.warehouse_name }}){% endif %}
+                    {% if eq.customer_name %} → {{ eq.customer_name }}{% endif %}
+                </span>
+                {% endfor %}
+            </div>
+        {% endif %}
+        {% if item.context.reservations.count %}
+            <div style="margin-top:6px;">Otvorene rezervacije: {{ item.context.reservations.qty }} ({{ item.context.reservations.count }})</div>
+        {% endif %}
+    </div>
+
+    <div style="margin-top:12px;">
+        <strong>Predlozi</strong>
+        {% if item.suggestions %}
+        <table style="width:100%;margin-top:6px;font-size:13px;">
+            {% for suggestion in item.suggestions %}
+            <tr>
+                <td>
+                    <a href="{{ url_for('pricing.edit_product', product_id=suggestion.id) }}">{{ suggestion.name }}</a>
+                    <span style="color:var(--text-muted);"> {{ suggestion.brand or '' }} {{ suggestion.category or '' }}</span>
+                    {% if suggestion.reasons %}
+                    <span style="font-size:12px;color:var(--text-muted;">· {{ suggestion.reasons|join(', ') }}</span>
+                    {% endif %}
+                </td>
+                <td style="text-align:right;white-space:nowrap;">
+                    <a class="btn btn-primary btn-sm" href="{{ url_for('pricing.merge_product', product_id=item.id, target_id=suggestion.id) }}">Spoji</a>
+                    <form method="post" style="display:inline;" action="{{ url_for('pricing.dismiss_suggestion', product_id=item.id, candidate_id=suggestion.id) }}">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="next" value="{{ request.full_path }}">
+                        <button type="submit" class="btn btn-secondary btn-sm">Nije isto</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </table>
+        {% else %}
+        <div style="color:var(--text-muted);">Nema predloga.</div>
+        {% endif %}
+    </div>
+
+    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;">
+        <a class="btn btn-secondary" href="{{ url_for('pricing.merge_product', product_id=item.id) }}">Spoji sa drugim artiklom…</a>
+        <form method="post" action="{{ url_for('pricing.activate_product', product_id=item.id) }}"
+              onsubmit="return confirm('Da li si siguran da ovaj privremeni artikal proglasiš pravim?');">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ request.full_path }}">
+            <button type="submit" class="btn btn-success">Ovo je pravi artikal</button>
+        </form>
+        <form method="post" action="{{ url_for('pricing.deactivate_product', product_id=item.id) }}" style="display:flex;gap:6px;align-items:center;"
+              onsubmit="return confirm('Da li si siguran da ovaj artikal staviš u status neaktivan?');">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="next" value="{{ request.full_path }}">
+            <input type="text" name="note" placeholder="razlog (nije obavezno)" style="margin:0;min-width:180px;">
+            <button type="submit" class="btn btn-danger">Neaktivan</button>
+        </form>
+    </div>
+</div>
+{% endfor %}
+
+{{ pager(page, pages, url_for('pricing.temporary_products', page=page - 1) if page > 1 else '#', url_for('pricing.temporary_products', page=page + 1) if page < pages else '#') }}
+{% endblock %}

@@ -51,8 +51,6 @@ PRODUCT_REFERENCE_COLUMNS = (
 # re-pointed by a merge. Reported in the merge summary so nothing is skipped
 # silently.
 NOT_REPOINTED_REASONS = {
-    "products.site_product_id":
-        "referencira site_products(id), ne products(id) -- eksterni WP link ne prati spajanje.",
     "products.product_code":
         "slobodan kataloški kod, nije referenca na products(id).",
     "equipment.name_snapshot":
@@ -139,6 +137,121 @@ def _column_exists(cur, table, column):
         info["name"] == column
         for info in cur.execute(f"PRAGMA table_info({table});").fetchall()
     )
+
+
+def _site_url(cur, site_id):
+    """Current URL of a linked site snapshot, or None when unavailable."""
+    if site_id is None or not _column_exists(cur, "site_products", "url"):
+        return None
+    row = cur.execute(
+        "SELECT url FROM site_products WHERE id = ?;", (site_id,)
+    ).fetchone()
+    return row["url"] if row is not None else None
+
+
+def _merge_preflight(cur, source, target):
+    """The shared business checks for preview and execution.
+
+    Returns a refusal message or None.  The existing alias-chain checks stay
+    in merge_products; this adds the new lifecycle/site/stock invariants.
+    """
+    if (source["merged_into"] if "merged_into" in source.keys() else None) is not None:
+        return (
+            f"Izvor #{source['id']} je već spojen u "
+            f"#{source['merged_into']} -- spajanje bi napravilo lanac alijasa."
+        )
+    if (target["merged_into"] if "merged_into" in target.keys() else None) is not None:
+        return (
+            f"Cilj #{target['id']} je i sam spojen u "
+            f"#{target['merged_into']} -- koristite taj proizvod kao cilj."
+        )
+    if "status" in target.keys() and target["status"] != "aktivan":
+        return "Cilj spajanja mora biti aktivan artikal."
+    if "tracking_regime" in source.keys() and "tracking_regime" in target.keys():
+        if source["tracking_regime"] != target["tracking_regime"]:
+            return (
+                "Izvor i cilj moraju imati isti režim praćanja; ispravi vrstu "
+                "privremenog artikla pre spajanja."
+            )
+    if "site_product_id" in source.keys() and "site_product_id" in target.keys():
+        source_site = source["site_product_id"]
+        target_site = target["site_product_id"]
+        if source_site and target_site and source_site != target_site:
+            return (
+                "Oba artikla imaju različit link ka sajtu; spajanjem bi jedan "
+                "link bio izgubljen."
+            )
+    return None
+
+
+def merge_preview(source_id, target_id):
+    """Read-only merge summary: blockers, reference counts, site-link move.
+
+    Same preflight and same PRODUCT_REFERENCE_COLUMNS as merge_products, so
+    the user approves exactly what will happen.
+    """
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        source = cur.execute(
+            "SELECT * FROM products WHERE id = ?;", (source_id,)).fetchone()
+        if source is None:
+            return False, f"Izvor #{source_id} ne postoji."
+        target = cur.execute(
+            "SELECT * FROM products WHERE id = ?;", (target_id,)).fetchone()
+        if target is None:
+            return False, f"Cilj #{target_id} ne postoji."
+        if source_id == target_id:
+            return False, "Izvor i cilj su isti proizvod."
+        blocker = _merge_preflight(cur, source, target)
+        if blocker:
+            return False, blocker
+        counts = {}
+        for table, column in PRODUCT_REFERENCE_COLUMNS:
+            if not _column_exists(cur, table, column):
+                continue
+            counts[f"{table}.{column}"] = cur.execute(
+                f"SELECT COUNT(*) AS n FROM {table} WHERE {column} = ?;",
+                (source_id,),
+            ).fetchone()["n"]
+        if _column_exists(cur, "products", "replaced_by"):
+            counts["products.replaced_by"] = cur.execute(
+                "SELECT COUNT(*) AS n FROM products WHERE replaced_by = ?;",
+                (source_id,),
+            ).fetchone()["n"]
+        if _column_exists(cur, "products", "merged_into"):
+            counts["products.merged_into"] = cur.execute(
+                "SELECT COUNT(*) AS n FROM products WHERE merged_into = ?;",
+                (source_id,),
+            ).fetchone()["n"]
+        if _column_exists(cur, "product_aliases", "product_id"):
+            counts["product_aliases.product_id"] = cur.execute(
+                "SELECT COUNT(*) AS n FROM product_aliases WHERE product_id = ?;",
+                (source_id,),
+            ).fetchone()["n"]
+        source_site = (
+            source["site_product_id"] if "site_product_id" in source.keys() else None
+        )
+        target_site = (
+            target["site_product_id"] if "site_product_id" in target.keys() else None
+        )
+        return True, {
+            "source_id": source_id,
+            "source_name": source["name"],
+            "source_status": source["status"] if "status" in source.keys() else None,
+            "target_id": target_id,
+            "target_name": target["name"],
+            "target_status": target["status"] if "status" in target.keys() else None,
+            "counts": counts,
+            "site_link": {
+                "source": source_site,
+                "target": target_site,
+                "moves": bool(source_site and not target_site),
+                "url": _site_url(cur, source_site) if source_site else None,
+            },
+        }
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +352,10 @@ def merge_products(source_id, target_id):
          re-labelled);
       4. re-point aliases that already resolved to the source onto the
          target (no alias may end up pointing at a merged-away row);
-      5. leave the source row in place, untouched otherwise.
+      5. transfer the site link when only the source has one, and flatten
+         any rows whose merged_into marker pointed at the source;
+      6. mark the source with merged_into and leave its row in place
+         (nothing is deleted).
 
     Returns (ok, summary). On success summary is a dict:
         {"source_id", "target_id", "alias", "alias_id",
@@ -254,15 +370,19 @@ def merge_products(source_id, target_id):
     try:
         cur = conn.cursor()
         source = cur.execute(
-            "SELECT id, name FROM products WHERE id = ?;", (source_id,)).fetchone()
+            "SELECT * FROM products WHERE id = ?;", (source_id,)).fetchone()
         if source is None:
             return False, f"Izvor #{source_id} ne postoji."
         target = cur.execute(
-            "SELECT id, name FROM products WHERE id = ?;", (target_id,)).fetchone()
+            "SELECT * FROM products WHERE id = ?;", (target_id,)).fetchone()
         if target is None:
             return False, f"Cilj #{target_id} ne postoji."
         if source_id == target_id:
             return False, "Izvor i cilj su isti proizvod."
+
+        blocker = _merge_preflight(cur, source, target)
+        if blocker:
+            return False, blocker
 
         key = normalize(source["name"])
         if not key:
@@ -320,6 +440,63 @@ def merge_products(source_id, target_id):
         )
         aliases_repointed = cur.rowcount
 
+        # (5a) The site link is an external 1:1 map used by the later price
+        # push. With only one side linked it must travel with the surviving
+        # product; two different links were refused by the preflight.
+        site_link_moved = False
+        source_site = (
+            source["site_product_id"] if "site_product_id" in source.keys() else None
+        )
+        target_site = (
+            target["site_product_id"] if "site_product_id" in target.keys() else None
+        )
+        if source_site and not target_site:
+            site_url = _site_url(cur, source_site) or (
+                source["website_url"] if "website_url" in source.keys() else None
+            )
+            # Clear the source first: site_product_id is UNIQUE, so updating
+            # the target while the source still points at the same row would
+            # violate the index inside this transaction.
+            cur.execute(
+                "UPDATE products SET site_product_id = NULL WHERE id = ?;",
+                (source_id,),
+            )
+            cur.execute(
+                "UPDATE products SET site_product_id = ?, website_url = ? "
+                "WHERE id = ?;", (source_site, site_url, target_id),
+            )
+            site_link_moved = True
+
+        # (5b) If the source had already absorbed rows, their marker must
+        # follow the surviving target -- no marker may point at a hidden row.
+        cur.execute(
+            "UPDATE products SET merged_into = ? WHERE merged_into = ?;",
+            (target_id, source_id),
+        )
+
+        # (5c) Successor pointers are products(id) references too. They must
+        # not keep pointing at the hidden source (and the target must not end
+        # up as its own successor).
+        replaced_by_repointed = 0
+        if _column_exists(cur, "products", "replaced_by"):
+            cur.execute(
+                "UPDATE products SET replaced_by = NULL "
+                "WHERE id = ? AND replaced_by = ?;", (target_id, source_id),
+            )
+            cur.execute(
+                "UPDATE products SET replaced_by = ? "
+                "WHERE replaced_by = ? AND id <> ?;",
+                (target_id, source_id, target_id),
+            )
+            replaced_by_repointed = cur.rowcount
+
+        # (6) The source row remains in place and keeps its own status; the
+        # technical marker is what hides it from pickers/search.
+        cur.execute(
+            "UPDATE products SET merged_into = ? WHERE id = ?;",
+            (target_id, source_id),
+        )
+
         # Reference-like columns a merge deliberately leaves alone, reported
         # so the caller is never misled by silence.
         skipped.update(NOT_REPOINTED_REASONS)
@@ -339,6 +516,8 @@ def merge_products(source_id, target_id):
             "alias_id": alias_id,
             "repointed": repointed,
             "aliases_repointed": aliases_repointed,
+            "replaced_by_repointed": replaced_by_repointed,
+            "site_link_moved": site_link_moved,
             "skipped": skipped,
             "message": message,
         }
