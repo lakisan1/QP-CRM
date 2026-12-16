@@ -166,12 +166,15 @@ def _scope_text(structured):
     return "\n".join(structured["scope"])
 
 
-def _product_payload(name, structured, brand_about, media_id):
+def _product_payload(name, structured, brand_about, media_id,
+                     product_code=None):
     payload = {
         "name": name,
         "type": "simple",
         "status": "draft",
     }
+    if product_code:
+        payload["sku"] = product_code
     short_description = _short_description(structured)
     if short_description:
         payload["short_description"] = short_description
@@ -248,7 +251,7 @@ def _load_product(product_id):
 
 
 def _link_product(product_id, site_product_id, site_url, product_name,
-                  scope_text, image_url, modified):
+                  scope_text, image_url, modified, sku=None):
     conn = get_db()
     try:
         cur = conn.cursor()
@@ -260,8 +263,8 @@ def _link_product(product_id, site_product_id, site_url, product_name,
             """
             INSERT OR REPLACE INTO site_products
                 (id, name, url, brand_id, brand_name, cat_id, cat_name,
-                 image_url, modified, fetched_at, included_items)
-            VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?);
+                 image_url, modified, fetched_at, included_items, sku)
+            VALUES (?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?);
             """,
             (
                 site_product_id,
@@ -271,6 +274,7 @@ def _link_product(product_id, site_product_id, site_url, product_name,
                 modified,
                 datetime.now().isoformat(),
                 scope_text,
+                sku,
             ),
         )
         conn.commit()
@@ -366,7 +370,8 @@ def push_product_to_site(product_id):
             return _error(upload_error, 502)
 
     payload = _product_payload(
-        product["name"], structured, product["brand_about"], media_id)
+        product["name"], structured, product["brand_about"], media_id,
+        product_code=product["product_code"])
 
     try:
         resp = http_requests.post(
@@ -432,6 +437,7 @@ def push_product_to_site(product_id):
         scope_text,
         media_url,
         modified,
+        sku=product["product_code"],
     )
 
     return {

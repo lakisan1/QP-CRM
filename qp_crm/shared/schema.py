@@ -136,7 +136,8 @@ def create_pricing_tables(cur):
             image_url    TEXT,
             modified     TEXT,
             fetched_at   TEXT,
-            included_items TEXT                -- ACF 'Obim isporuke' (what's in the box)
+            included_items TEXT,               -- ACF 'Obim isporuke' (what's in the box)
+            sku          TEXT                  -- WooCommerce SKU (maps to products.product_code)
         );
     """)
 
@@ -702,6 +703,8 @@ def migrate_pricing(cur):
 
     # site_products.included_items for older DBs (was in init_db)
     add_column_if_missing(cur, "site_products", "included_items TEXT")
+    # site_products.sku: WooCommerce SKU snapshot (maps to product_code)
+    add_column_if_missing(cur, "site_products", "sku TEXT")
     # brands.about ("O proizvođaču") for older DBs
     add_column_if_missing(cur, "brands", "about TEXT")
 

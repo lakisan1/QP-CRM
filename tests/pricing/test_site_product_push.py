@@ -85,7 +85,8 @@ def _make_image(name, size=(1000, 1500)):
 
 
 def _make_product(name, *, structured=None, legacy_description="",
-                  photo_path=None, brand=None, status="aktivan"):
+                  photo_path=None, brand=None, status="aktivan",
+                  product_code=None):
     conn = get_db()
     try:
         cur = conn.cursor()
@@ -104,8 +105,8 @@ def _make_product(name, *, structured=None, legacy_description="",
             """
             INSERT INTO products
                 (name, description, description_data, brand, category,
-                 photo_path, item_type, tracking_regime, status)
-            VALUES (?, ?, ?, ?, ?, ?, 'proizvod', 'serialized', ?);
+                 photo_path, item_type, tracking_regime, status, product_code)
+            VALUES (?, ?, ?, ?, ?, ?, 'proizvod', 'serialized', ?, ?);
             """,
             (
                 name,
@@ -115,6 +116,7 @@ def _make_product(name, *, structured=None, legacy_description="",
                 "ZZPUSH Kategorija",
                 photo_path,
                 status,
+                product_code,
             ),
         )
         product_id = cur.lastrowid
@@ -259,6 +261,36 @@ def test_push_maps_description_image_scope_and_links(client, monkeypatch):
     assert snapshot["name"] == "ZZPUSH Push Product 1"
     assert snapshot["url"] == result["site_url"]
     assert snapshot["included_items"] == "Mašina\nPribor"
+
+
+def test_push_sends_and_stores_crm_product_code_as_sku(monkeypatch):
+    _set_credentials()
+    product_id = _make_product(
+        "ZZPUSH SKU Product",
+        structured={"subtitle": "", "intro": "", "specs": [], "scope": []},
+        product_code="ZZPUSH-SKU-42",
+    )
+    fake = FakeSite(product_payload={
+        "id": 779,
+        "permalink": "https://autoservisnaoprema.com/katalog/zzpush-sku/",
+        "date_modified": "2026-12-16T01:00:00",
+        "meta_data": [],
+    })
+    monkeypatch.setattr(service, "http_requests", fake)
+
+    result = service.push_product_to_site(product_id)
+    assert result["ok"] is True
+    payload = _payload_post(fake)
+    assert payload["sku"] == "ZZPUSH-SKU-42"
+
+    conn = get_db()
+    try:
+        snapshot = conn.execute(
+            "SELECT sku FROM site_products WHERE id = 779;"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert snapshot["sku"] == "ZZPUSH-SKU-42"
 
 
 def test_push_omits_missing_sections_and_skips_image(monkeypatch):

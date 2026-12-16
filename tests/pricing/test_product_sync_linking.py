@@ -13,6 +13,7 @@ User requests (2026-12-16):
 import pytest
 
 from conftest import login_client
+from qp_crm.pricing import api_v1
 from qp_crm.main import app
 from qp_crm.shared.db import get_db
 
@@ -79,7 +80,7 @@ def _insert_product(name, brand=None, status="aktivan", product_code=None):
         conn.close()
 
 
-def _insert_site(name, brand=None, category=None):
+def _insert_site(name, brand=None, category=None, sku=None):
     conn = get_db()
     try:
         cur = conn.cursor()
@@ -88,8 +89,10 @@ def _insert_site(name, brand=None, category=None):
         ).fetchone()[0]
         cur.execute(
             "INSERT INTO site_products "
-            "(id, name, url, brand_name, cat_name) VALUES (?, ?, ?, ?, ?);",
-            (site_id, name, f"https://example.com/{site_id}", brand, category),
+            "(id, name, url, brand_name, cat_name, sku) "
+            "VALUES (?, ?, ?, ?, ?, ?);",
+            (site_id, name, f"https://example.com/{site_id}", brand, category,
+             sku),
         )
         conn.commit()
         return site_id
@@ -106,6 +109,8 @@ def test_sync_page_offers_crm_to_site_link_dialog(client):
     assert "Poveži sa proizvodom na sajtu" in html
     assert "/api/v1/sync/site_products" in html
     assert "products?per_page=50&unlinked=1" in html
+    assert 'id="add-product-code"' in html
+    assert "r.data.product_code" in html
 
 
 def test_fetch_loading_indicator_has_animated_dots(client):
@@ -368,7 +373,7 @@ def test_ignore_buttons_and_double_click_guards_are_present(client):
     assert "saveBtn.disabled = true" in html
 
 
-def test_sync_rows_expose_product_code_and_both_ids(client):
+def test_sync_rows_expose_only_crm_product_code(client):
     product_id = _insert_product(
         PREFIX + " CRM with code", brand="EAE",
         product_code="ZZSYNCID42",
@@ -389,8 +394,96 @@ def test_sync_rows_expose_product_code_and_both_ids(client):
     assert any(r["site_id"] == site_id for r in site_data["site_only"])
 
     html = client.get("/pricing/products/product_sync").data.decode()
-    assert "Sajt ID:" in html
     assert "šifra:" in html
     assert 'class="sync-sub"' in html
     assert "crmSub" in html
-    assert "siteSub" in html
+    assert "Sajt ID:" not in html
+    assert "siteSub" not in html
+
+
+def test_add_crm_product_copies_site_sku_to_product_code(client):
+    site_id = _insert_site(PREFIX + " SKU site", brand="EAE",
+                           sku="ZZSYNC-SKU-001")
+    name = PREFIX + " SKU CRM"
+    resp = client.post("/api/v1/sync/add_product", json={
+        "site_id": site_id,
+        "name": name,
+        "description": "",
+        "brand": "EAE",
+        "category": "ZZSYNC Kategorija",
+        "image_url": "",
+    })
+    assert resp.status_code == 200
+    product_id = resp.get_json()["data"]["product_id"]
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT product_code FROM products WHERE id = ?;", (product_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row["product_code"] == "ZZSYNC-SKU-001"
+
+
+def test_add_crm_product_prefers_explicit_product_code(client):
+    site_id = _insert_site(PREFIX + " SKU site explicit", brand="EAE",
+                           sku="SITE-SKU")
+    name = PREFIX + " SKU CRM explicit"
+    resp = client.post("/api/v1/sync/add_product", json={
+        "site_id": site_id,
+        "name": name,
+        "description": "",
+        "brand": "EAE",
+        "category": "ZZSYNC Kategorija",
+        "image_url": "",
+        "product_code": "DIALOG-CODE",
+    })
+    assert resp.status_code == 200
+    product_id = resp.get_json()["data"]["product_id"]
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT product_code FROM products WHERE id = ?;", (product_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row["product_code"] == "DIALOG-CODE"
+
+
+def test_product_info_supplies_site_sku_as_product_code(client, monkeypatch):
+    site_id = _insert_site(PREFIX + " product info", brand="EAE", sku=None)
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._payload
+
+    def fake_get(url, **kwargs):
+        if url.endswith("/product_brand") or url.endswith("/product_cat"):
+            return FakeResponse([])
+        if "/wc/store/products/" in url:
+            return FakeResponse({"id": site_id, "sku": "STORE-SKU-9"})
+        if url.endswith(f"/product/{site_id}"):
+            return FakeResponse({
+                "id": site_id,
+                "title": {"rendered": PREFIX + " product info"},
+                "link": "https://example.com/site",
+                "product_brand": [],
+                "product_cat": [],
+                "featured_media": 0,
+                "excerpt": {"rendered": ""},
+                "content": {"rendered": ""},
+                "acf": {},
+            })
+        raise AssertionError("unexpected URL: " + url)
+
+    monkeypatch.setattr(api_v1.http_requests, "get", fake_get)
+    resp = client.get(f"/api/v1/sync/product_info?site_id={site_id}")
+    assert resp.status_code == 200
+    data = resp.get_json()["data"]
+    assert data["product_code"] == "STORE-SKU-9"

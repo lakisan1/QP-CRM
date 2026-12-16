@@ -299,6 +299,8 @@
         </p>
         <label>Naziv proizvoda</label>
         <input type="text" id="add-name">
+        <label>Šifra proizvoda (SKU sa sajta)</label>
+        <input type="text" id="add-product-code" autocomplete="off">
         {# Brand and category are REQUIRED for products created from the sync
            modal (user request 2026-11-06) — the API refuses them too, so a
            bypassed/blocked JS cannot save an unclassified product. #}
@@ -470,13 +472,7 @@
     }
 
     function crmSub(p) {
-        let text = 'ID: ' + esc(p.product_id);
-        if (p.product_code) text += ' · šifra: ' + esc(p.product_code);
-        return text;
-    }
-
-    function siteSub(s) {
-        return 'Sajt ID: ' + esc(s.site_id);
+        return p.product_code ? 'šifra: ' + esc(p.product_code) : '';
     }
 
     function emptySide(sideStart) {
@@ -546,7 +542,7 @@
                 },
                 right: isMissingSite ? null : {
                     name: p.site_name, url: p.site_url, brand: p.site_brand,
-                    category: p.site_cat, badge: '', sub: siteSub(p),
+                    category: p.site_cat, badge: '',
                 },
                 actions: actions,
             });
@@ -580,7 +576,7 @@
                 left: null,
                 right: {
                     name: s.site_name, url: s.site_url, brand: s.site_brand,
-                    category: s.site_cat, badge: badge, sub: siteSub(s),
+                    category: s.site_cat, badge: badge,
                 },
                 actions: actions,
             });
@@ -1250,6 +1246,7 @@
         document.getElementById('add-site-name').textContent = siteName || ('Proizvod #' + siteId);
         document.getElementById('add-site-id').textContent = String(siteId);
         document.getElementById('add-name').value = '';
+        document.getElementById('add-product-code').value = '';
         document.getElementById('add-subtitle').value = '';
         document.getElementById('add-intro').value = '';
         document.getElementById('add-source-short').value = '';
@@ -1288,6 +1285,7 @@
             }
             document.getElementById('add-site-name').textContent = r.data.name || ('Proizvod #' + siteId);
             document.getElementById('add-name').value = r.data.name || '';
+            document.getElementById('add-product-code').value = r.data.product_code || '';
             addImageUrl = r.data.image_url || null;
             if (addImageUrl) {
                 const img = document.getElementById('add-img');
@@ -1395,6 +1393,7 @@
         }).filter(Boolean);
         const body = {
             name: name,
+            product_code: document.getElementById('add-product-code').value.trim(),
             brand: brand,
             category: category,
             site_id: addSiteId,

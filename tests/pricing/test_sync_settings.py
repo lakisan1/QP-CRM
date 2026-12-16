@@ -282,6 +282,45 @@ def test_sync_fetch_uses_saved_settings(admin_key, monkeypatch):
     assert kwargs["timeout"] == 9
 
 
+def test_sync_fetch_enriches_products_with_woocommerce_store_sku(monkeypatch):
+    import qp_crm.pricing.api_v1 as api_v1
+
+    def fake_get(url, **kwargs):
+        if "/wp-json/wc/store/products" in url:
+            return _FakeResponse(
+                [{"id": 1, "sku": "ZZ-SKU-1"}, {"id": 2, "sku": ""}],
+                {"X-WP-TotalPages": "1"},
+            )
+        return _FakeResponse(
+            [
+                {
+                    "id": product_id,
+                    "status": "publish",
+                    "title": {"rendered": f"Product {product_id}"},
+                    "product_brand": [],
+                    "product_cat": [],
+                    "featured_media": 0,
+                    "modified": "2026-01-01T00:00:00",
+                    "excerpt": {"rendered": ""},
+                    "content": {"rendered": ""},
+                    "acf": {},
+                }
+                for product_id in (1, 2)
+            ],
+            {"X-WP-TotalPages": "1"},
+        )
+
+    monkeypatch.setattr(api_v1.http_requests, "get", fake_get)
+    products = api_v1._fetch_all_site_products({
+        "base_url": "https://shop.example",
+        "api_base": "https://shop.example/wp-json/wp/v2",
+        "per_page": 100,
+        "timeout": 5,
+        "retries": 0,
+    })
+    assert {p["id"]: p["sku"] for p in products} == {1: "ZZ-SKU-1", 2: ""}
+
+
 def test_build_description_uses_saved_max_len(admin_key):
     resp = _bearer_put("/api/v1/sync/settings", admin_key, {"max_desc_len": 100})
     assert resp.status_code == 200

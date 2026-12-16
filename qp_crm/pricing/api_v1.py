@@ -1561,6 +1561,69 @@ PULL_RETRY_BASE_SECONDS = 0.5
 PULL_RETRY_MAX_SECONDS = 8.0
 
 
+def _fetch_store_skus(settings=None):
+    """Best-effort id -> SKU map from the public WooCommerce Store API.
+
+    The WP REST product endpoint used for the snapshot does not expose the
+    WooCommerce SKU, while the Store API does.  This is deliberately a
+    best-effort enrichment: if the Store API is disabled or unreachable the
+    snapshot still works and SKU stays empty.
+    """
+    settings = settings or {}
+    base_url = settings.get("base_url")
+    if not base_url:
+        return {}
+    url = base_url.rstrip("/") + "/wp-json/wc/store/products"
+    timeout = settings.get("timeout", 15)
+    skus = {}
+    page = 1
+    while True:
+        try:
+            resp = http_requests.get(
+                url,
+                params={"per_page": 100, "page": page},
+                timeout=timeout,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception:
+            return skus
+        if not isinstance(data, list):
+            return skus
+        for item in data:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            sku = str(item.get("sku") or "").strip()
+            if sku:
+                skus[int(item["id"])] = sku
+        headers = getattr(resp, "headers", {}) or {}
+        total_pages = int(headers.get("X-WP-TotalPages", "1") or 1)
+        if not data or page >= total_pages:
+            break
+        page += 1
+    return skus
+
+
+def _fetch_store_product_sku(site_id, settings=None):
+    """Best-effort fresh SKU lookup for one WooCommerce product."""
+    settings = settings or {}
+    base_url = settings.get("base_url")
+    if not base_url:
+        return ""
+    try:
+        resp = http_requests.get(
+            f"{base_url.rstrip('/')}/wp-json/wc/store/products/{site_id}",
+            timeout=settings.get("timeout", 15),
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    return str(data.get("sku") or "").strip()
+
+
 def _fetch_all_site_products(settings=None):
     """
     Fetch ALL publish products from the site (paginated).
@@ -1627,6 +1690,9 @@ def _fetch_all_site_products(settings=None):
         # pause between pages (plus jitter) instead of a tight request loop.
         pace(PULL_PAGE_DELAY_SECONDS, PULL_PAGE_JITTER_SECONDS)
         page += 1
+    skus = _fetch_store_skus(settings) if products else {}
+    for product in products:
+        product["sku"] = skus.get(product.get("id"), "")
     return products
 
 
@@ -1935,7 +2001,7 @@ def sync_fetch():
             p.get("brand_id"), names["brands"].get(p.get("brand_id")),
             p.get("cat_id"), names["cats"].get(p.get("cat_id")),
             p.get("image_url"), p.get("modified"), fetched_at,
-            p.get("included_items"),
+            p.get("included_items"), p.get("sku") or "",
         ))
 
     # Count new/changed by comparing to existing snapshot
@@ -1944,7 +2010,8 @@ def sync_fetch():
     if existing_ids:
         for p in products:
             cur.execute(
-                "SELECT name, url, brand_name, cat_name, image_url, modified, included_items FROM site_products WHERE id = ?;",
+                "SELECT name, url, brand_name, cat_name, image_url, modified, "
+                "included_items, sku FROM site_products WHERE id = ?;",
                 (p["id"],),
             )
             row = cur.fetchone()
@@ -1956,15 +2023,16 @@ def sync_fetch():
                 if (row["name"] != p["name"] or row["url"] != p.get("url") or
                     row["brand_name"] != new_name or row["cat_name"] != new_cat or
                     row["image_url"] != p.get("image_url") or row["modified"] != p.get("modified") or
-                    row["included_items"] != p.get("included_items")):
+                    row["included_items"] != p.get("included_items") or
+                    (row["sku"] or "") != (p.get("sku") or "")):
                     changed_count += 1
 
     # Replace-all in a transaction (only commit when fully built)
     cur.execute("DELETE FROM site_products;")
     cur.executemany(
         """INSERT INTO site_products
-        (id, name, url, brand_id, brand_name, cat_id, cat_name, image_url, modified, fetched_at, included_items)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);""",
+        (id, name, url, brand_id, brand_name, cat_id, cat_name, image_url, modified, fetched_at, included_items, sku)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);""",
         new_rows,
     )
     new_ids = {p["id"] for p in products}
@@ -2625,6 +2693,10 @@ def sync_product_info():
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
+        "SELECT sku FROM site_products WHERE id = ?;", (site_id,))
+    sku_row = cur.fetchone()
+    product_code = (sku_row["sku"] or "").strip() if sku_row else ""
+    cur.execute(
         "SELECT id, brand, category FROM products "
         "WHERE name = ? COLLATE NOCASE AND status = 'aktivan' "
         "AND merged_into IS NULL LIMIT 1;",
@@ -2636,6 +2708,10 @@ def sync_product_info():
         crm_match_brand = row["brand"] or ""
         crm_match_category = row["category"] or ""
     conn.close()
+    if not product_code:
+        # Snapshot predates the SKU capture or was refreshed before the shop
+        # exposed it; ask the Store API for this one product.
+        product_code = _fetch_store_product_sku(site_id, settings)
 
     return jsonify({
         "success": True,
@@ -2648,6 +2724,7 @@ def sync_product_info():
             "image_url": image_url,
             "url": item.get("link"),
             "included_items": site_product.get("included_items") or "",
+            "product_code": product_code,
             "crm_match_id": crm_id,
             "crm_match_brand": crm_match_brand,
             "crm_match_category": crm_match_category,
@@ -2726,6 +2803,7 @@ def sync_add_product():
     brand = (data.get("brand") or "").strip()
     category = (data.get("category") or "").strip()
     image_url = (data.get("image_url") or "").strip()
+    product_code = (data.get("product_code") or "").strip()
 
     if not site_id:
         return jsonify({"success": False, "error": "site_id is required."}), 400
@@ -2757,11 +2835,14 @@ def sync_add_product():
     cur = conn.cursor()
 
     # Verify site product exists in snapshot
-    cur.execute("SELECT id, url FROM site_products WHERE id = ?;", (site_id,))
+    cur.execute(
+        "SELECT id, url, sku FROM site_products WHERE id = ?;", (site_id,))
     site_row = cur.fetchone()
     if site_row is None:
         conn.close()
         return jsonify({"success": False, "error": "Site product not found in snapshot."}), 404
+    if not product_code:
+        product_code = (site_row["sku"] or "").strip()
 
     # Check duplicate name (including resolved aliases)
     existing = catalog.find_exact_product(cur, name)
@@ -2788,10 +2869,11 @@ def sync_add_product():
     # Create the CRM product
     cur.execute("""
         INSERT INTO products (name, description, category, brand, photo_path,
-                              website_url, item_type, tracking_regime,
+                              website_url, product_code, item_type, tracking_regime,
                               description_data)
-        VALUES (?, ?, ?, ?, ?, ?, 'proizvod', ?, ?);
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'proizvod', ?, ?);
     """, (name, description, category, brand, photo_path, site_row["url"],
+          product_code or None,
           TRACKING_BY_ITEM_TYPE.get("proizvod", "serialized"), description_data))
     new_id = cur.lastrowid
 
