@@ -114,6 +114,13 @@
     .sync-table td img {
         max-height: 50px; max-width: 50px; border-radius: 4px;
     }
+    .sync-table .sync-sub {
+        display: block;
+        margin-top: 2px;
+        font-size: 11px;
+        font-weight: 400;
+        color: var(--text-muted, #888);
+    }
 
     /* Modal / dialog */
     .modal-overlay {
@@ -450,7 +457,7 @@
         return '<td>' + esc(value) + '</td>';
     }
 
-    function sideNameCell(name, url, badge, sideStart, external) {
+    function sideNameCell(name, url, badge, sideStart, external, sub) {
         const cls = sideStart ? ' class="side-start"' : '';
         let inner = esc(name);
         if (url) {
@@ -458,7 +465,18 @@
                 ? siteNameLink(name, url)
                 : '<a href="' + esc(url) + '">' + esc(name) + '</a>';
         }
-        return '<td' + cls + '>' + inner + (badge || '') + '</td>';
+        return '<td' + cls + '>' + inner + (badge || '')
+            + (sub ? '<span class="sync-sub">' + sub + '</span>' : '') + '</td>';
+    }
+
+    function crmSub(p) {
+        let text = 'ID: ' + esc(p.product_id);
+        if (p.product_code) text += ' · šifra: ' + esc(p.product_code);
+        return text;
+    }
+
+    function siteSub(s) {
+        return 'Sajt ID: ' + esc(s.site_id);
     }
 
     function emptySide(sideStart) {
@@ -524,10 +542,11 @@
                 left: {
                     name: p.name, brand: p.brand, category: p.category,
                     badge: leftBadge, url: crmProductUrl(p.product_id),
+                    sub: crmSub(p),
                 },
                 right: isMissingSite ? null : {
                     name: p.site_name, url: p.site_url, brand: p.site_brand,
-                    category: p.site_cat, badge: '',
+                    category: p.site_cat, badge: '', sub: siteSub(p),
                 },
                 actions: actions,
             });
@@ -561,7 +580,7 @@
                 left: null,
                 right: {
                     name: s.site_name, url: s.site_url, brand: s.site_brand,
-                    category: s.site_cat, badge: badge,
+                    category: s.site_cat, badge: badge, sub: siteSub(s),
                 },
                 actions: actions,
             });
@@ -589,6 +608,7 @@
                         ? ' <span class="badge badge-ignored">ignorisan</span>'
                         : '',
                     url: crmProductUrl(c.product_id),
+                    sub: crmSub(c),
                 },
                 right: null,
                 actions: actions,
@@ -602,7 +622,8 @@
         let html = '<tr>';
         if (row.left) {
             html += sideNameCell(
-                row.left.name, row.left.url, row.left.badge, false, false);
+                row.left.name, row.left.url, row.left.badge, false, false,
+                row.left.sub);
             html += valueCell(row.left.brand);
             html += valueCell(row.left.category);
         } else {
@@ -610,7 +631,8 @@
         }
         if (row.right) {
             html += sideNameCell(
-                row.right.name, row.right.url, row.right.badge, true, true);
+                row.right.name, row.right.url, row.right.badge, true, true,
+                row.right.sub);
             html += valueCell(row.right.brand);
             html += valueCell(row.right.category);
         } else {

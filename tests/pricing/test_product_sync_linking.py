@@ -366,3 +366,31 @@ def test_ignore_buttons_and_double_click_guards_are_present(client):
     assert "Potvrdi vezu" in html
     assert "if (btn && btn.disabled) return;" in html
     assert "saveBtn.disabled = true" in html
+
+
+def test_sync_rows_expose_product_code_and_both_ids(client):
+    product_id = _insert_product(
+        PREFIX + " CRM with code", brand="EAE",
+        product_code="ZZSYNCID42",
+    )
+    site_id = _insert_site(PREFIX + " Site with id", brand="EAE")
+
+    data = client.get(
+        f"/api/v1/sync/table?filter=site_missing&q={PREFIX}"
+    ).get_json()["data"]
+    row = next(
+        r for r in data["crm_only"] if r["product_id"] == product_id
+    )
+    assert row["product_code"] == "ZZSYNCID42"
+
+    site_data = client.get(
+        f"/api/v1/sync/table?filter=crm_missing&q={PREFIX}"
+    ).get_json()["data"]
+    assert any(r["site_id"] == site_id for r in site_data["site_only"])
+
+    html = client.get("/pricing/products/product_sync").data.decode()
+    assert "Sajt ID:" in html
+    assert "šifra:" in html
+    assert 'class="sync-sub"' in html
+    assert "crmSub" in html
+    assert "siteSub" in html

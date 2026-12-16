@@ -2022,14 +2022,14 @@ def sync_table():
         search_params = []
         condition = catalog.name_or_alias_condition("p", q, search_params)
         cur.execute(
-            "SELECT id, name, brand, category, status FROM products p "
+            "SELECT id, name, brand, category, status, product_code FROM products p "
             "WHERE merged_into IS NULL AND " + (condition or "0 = 1") +
             " ORDER BY p.name;",
             search_params,
         )
     else:
         cur.execute(
-            "SELECT id, name, brand, category, status FROM products "
+            "SELECT id, name, brand, category, status, product_code FROM products "
             "WHERE merged_into IS NULL ORDER BY name;")
     crm_rows = cur.fetchall()
 
@@ -2124,7 +2124,8 @@ def sync_table():
             used_site.add(site_id)
             pairs.append({
                 "type": "linked",
-                "product_id": crm["id"], "name": crm["name"],
+                "product_id": crm["id"], "product_code": crm["product_code"],
+                "name": crm["name"],
                 "brand": crm["brand"], "category": crm["category"],
                 "site_id": site["id"], "site_name": site["name"],
                 "site_brand": site["brand_name"], "site_cat": site["cat_name"],
@@ -2136,7 +2137,8 @@ def sync_table():
             # Linked site product vanished from snapshot -> show in 'fali na sajtu'
             pairs.append({
                 "type": "linked_missing_site",
-                "product_id": crm["id"], "name": crm["name"],
+                "product_id": crm["id"], "product_code": crm["product_code"],
+                "name": crm["name"],
                 "brand": crm["brand"], "category": crm["category"],
                 "site_id": site_id, "site_name": None,
                 "site_brand": None, "site_cat": None,
@@ -2178,7 +2180,8 @@ def sync_table():
         site = site_by_id[suggestion["site_id"]]
         pairs.append({
             "type": "linked",  # shown as pair (suggestion)
-            "product_id": crm["id"], "name": crm["name"],
+            "product_id": crm["id"], "product_code": crm["product_code"],
+            "name": crm["name"],
             "brand": crm["brand"], "category": crm["category"],
             "site_id": site["id"], "site_name": site["name"],
             "site_brand": site["brand_name"], "site_cat": site["cat_name"],
@@ -2202,7 +2205,8 @@ def sync_table():
             continue
         ignored_pairs_rows.append({
             "type": "ignored_pair",
-            "product_id": crm["id"], "name": crm["name"],
+            "product_id": crm["id"], "product_code": crm["product_code"],
+            "name": crm["name"],
             "brand": crm["brand"], "category": crm["category"],
             "site_id": site["id"], "site_name": site["name"],
             "site_brand": site["brand_name"], "site_cat": site["cat_name"],
@@ -2217,7 +2221,8 @@ def sync_table():
         if crm["id"] not in used_crm:
             row = {
                 "type": "crm_only",
-                "product_id": crm["id"], "name": crm["name"],
+                "product_id": crm["id"], "product_code": crm["product_code"],
+                "name": crm["name"],
                 "brand": crm["brand"], "category": crm["category"],
                 "status": crm["status"],
             }
