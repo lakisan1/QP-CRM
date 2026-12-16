@@ -95,7 +95,6 @@ TRANSLATIONS = {
         'Category List': 'Spisak kategorija',
         'Quick Update': 'Brzo Ažuriranje',
         'Offers': 'Ponude',
-        'Compare Offers': 'Uporedi ponude',
         'Logout': 'Odjavi se',
         'View Landing Page': 'Početna strana',
         'Home': 'Početna strana',

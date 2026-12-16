@@ -124,7 +124,7 @@ def update_settings():
         
     date_fmt = request.form.get("date_format")
     theme = request.form.get("theme")
-    allow_dup = request.form.get("allow_duplicate_names")
+    section = request.form.get("settings_section")
     
     conn = get_db()
     cur = conn.cursor()
@@ -136,13 +136,30 @@ def update_settings():
     # cookie (single store -- shared/web.get_theme). The dashboard Theme
     # select below sets the same cookie /settings sets.
         
-    # Checkbox: if present = "true", if missing = "false"
-    allow_dup_val = "true" if allow_dup == "true" else "false"
-    cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('allow_duplicate_names', ?);", (allow_dup_val,))
+    # Offer checkboxes live on the Offer Settings page. Each card posts its
+    # own section marker; saving one form (or email/rent settings) must not
+    # silently turn these flags off just because their checkboxes were not
+    # submitted.
+    if section == "offers":
+        enable_prod_disc = request.form.get("enable_product_discount")
+        enable_prod_disc_val = "true" if enable_prod_disc == "true" else "false"
+        cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('enable_product_discount', ?);", (enable_prod_disc_val,))
 
-    enable_prod_disc = request.form.get("enable_product_discount")
-    enable_prod_disc_val = "true" if enable_prod_disc == "true" else "false"
-    cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('enable_product_discount', ?);", (enable_prod_disc_val,))
+        # Mandatory fields
+        for field in MANDATORY_FIELD_KEYS:
+            val = "true" if request.form.get(field) == "true" else "false"
+            cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES (?, ?);", (field, val))
+    elif section == "offer_naming":
+        auto_val = "true" if request.form.get("auto_offer_numbering") == "true" else "false"
+        cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('auto_offer_numbering', ?);", (auto_val,))
+
+        # Duplicate numbers are mutually exclusive with automatic numbering.
+        if auto_val == "true":
+            allow_dup_val = "false"
+        else:
+            allow_dup = request.form.get("allow_duplicate_names")
+            allow_dup_val = "true" if allow_dup == "true" else "false"
+        cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('allow_duplicate_names', ?);", (allow_dup_val,))
 
     lang = request.form.get("language")
     if lang:
@@ -172,11 +189,6 @@ def update_settings():
     items_per_page = request.form.get("default_items_per_page")
     if items_per_page:
         cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('default_items_per_page', ?);", (items_per_page,))
-
-    # Mandatory fields
-    for field in MANDATORY_FIELD_KEYS:
-        val = "true" if request.form.get(field) == "true" else "false"
-        cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES (?, ?);", (field, val))
 
     # Rent module defaults
     rent_num_keys = list(RENT_DEFAULT_KEYS)

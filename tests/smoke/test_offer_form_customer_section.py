@@ -31,3 +31,21 @@ def test_moved_customer_fields_still_submit_with_the_header_form():
         assert f'name="{name}"' in html
     # country + site picker are associated too
     assert 'name="country"' in html and 'name="picked_site_ref"' in html
+
+
+def test_customer_edit_pill_sits_above_the_customer_information():
+    client = login_client(app.test_client(), "admin")
+    html = client.get("/offer/offers/new").get_data(as_text=True)
+    summary = html[html.index('class="musterija-summary"'):]
+    summary = summary[:summary.index("</summary>")]
+    assert 'class="ms-edit"' in summary and 'class="ms-main"' in summary
+    assert summary.index('class="ms-edit"') < summary.index('class="ms-main"')
+
+
+def test_new_customer_shortcut_is_small_blue_and_asks_for_confirmation():
+    client = login_client(app.test_client(), "admin")
+    html = client.get("/offer/offers/new").get_data(as_text=True)
+    assert 'class="btn btn-primary btn-sm" id="btn-new-musterija"' in html
+    assert "Da li ste sigurni da želite da dodate novu musteriju?" in html
+    # the button sits below the directory picker, aligned left
+    assert html.index('id="contact-select"') < html.index('id="btn-new-musterija"')

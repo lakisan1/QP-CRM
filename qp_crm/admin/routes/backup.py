@@ -385,7 +385,7 @@ def factory_reset():
             # P5 warehouse (children first)
             "stock_movements", "equipment_shortfalls", "reservations",
             "equipment", "product_aliases",
-            "products", "prices", "offers", "offer_items", "brands",
+            "products", "prices", "offers", "offer_items", "offer_number_counters", "brands",
             "category_pricing_defaults", "text_presets", "price_rounding_rules",
             "rent_clients", "rent_contracts",
             "rent_contract_documents", "rent_templates",
@@ -410,6 +410,7 @@ def factory_reset():
         defaults = {
             'date_format': 'YYYY-MM-DD',
             'theme': 'dark',
+            'auto_offer_numbering': 'false',
             'allow_duplicate_names': 'false',
             'enable_product_discount': 'true',
             'language': 'en',

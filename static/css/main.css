@@ -1718,15 +1718,16 @@ label > .device-muted {
 /* The collapsible summary IS the customer card. */
 .musterija-summary {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
     cursor: pointer;
 }
 
 .ms-main {
     display: flex;
     flex-direction: column;
+    width: 100%;
     min-width: 0;
     gap: 2px;
 }
@@ -1792,6 +1793,20 @@ body:has(.offer-save-bar) {
 
 .save-state.saved {
     color: var(--accent-success);
+}
+
+.save-bar-template-toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 auto 0 0;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.save-bar-template-toggle input {
+    width: auto;
+    margin: 0;
 }
 
 /* Totals appear only once the items table has scrolled under the sticky
@@ -2119,13 +2134,52 @@ body:has(.offer-save-bar) {
    with the two remaining sections side by side below it. */
 .info-card-row {
     display: grid;
-    grid-template-columns: 2fr 1fr;
+    grid-template-columns: 1fr;
     gap: 16px;
     align-items: end;
 }
 
 .info-card-row input {
     margin-bottom: 0;
+}
+
+.auto-offer-number {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-sizing: border-box;
+    width: 100%;
+    margin-bottom: 0;
+    padding: 10px 14px;
+    background-color: var(--bg-input);
+    border: 1px dashed var(--border-color);
+    border-radius: var(--radius-main);
+    color: var(--text-muted);
+    font-size: 15px;
+    cursor: default;
+}
+
+.auto-offer-number-value {
+    color: var(--text-main);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.auto-offer-number-placeholder {
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.auto-offer-number-badge {
+    flex-shrink: 0;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--accent-primary);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
 }
 
 .info-template-toggle {
@@ -2207,7 +2261,7 @@ body:has(.offer-save-bar) {
 
 .info-card-actions {
     display: flex;
-    justify-content: flex-end;
+    justify-content: flex-start;
     margin-top: 16px;
 }
 

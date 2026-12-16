@@ -3,7 +3,7 @@
 from flask import render_template, redirect, url_for
 import time
 
-from ..app import bp, get_db, get_country_list, fetch_mandatory_fields, fetch_rent_defaults, DEFAULT_RENT_EMAIL
+from ..app import bp, get_db, get_country_list, fetch_mandatory_fields
 from qp_crm.shared.web import get_theme
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -17,81 +17,35 @@ def logout():
     # Unified logout everywhere (Phase 3 step 3).
     return redirect(url_for("auth.logout"))
 
+def _get_setting(cur, key, default):
+    cur.execute("SELECT value FROM global_settings WHERE key = ?;", (key,))
+    row = cur.fetchone()
+    return row["value"] if row else default
+
+
+def _presets_by_category(cur):
+    cur.execute("SELECT * FROM text_presets ORDER BY name ASC;")
+    presets_by_cat = {'delivery': [], 'payment': [], 'note': [], 'extra': []}
+    for p in cur.fetchall():
+        if p['category'] in presets_by_cat:
+            presets_by_cat[p['category']].append(p)
+    return presets_by_cat
+
+
 @bp.route("/")
 def index():
     conn = get_db()
     cur = conn.cursor()
-    
-    # Get current settings
-    cur.execute("SELECT value FROM global_settings WHERE key = 'date_format';")
-    row = cur.fetchone()
-    current_date_format = row["value"] if row else "YYYY-MM-DD"
+
+    current_date_format = _get_setting(cur, "date_format", "YYYY-MM-DD")
 
     # Theme is a per-browser cookie (the single store; /settings and the
     # dashboard Theme select write it). The old global_settings 'theme' row
     # is no longer read anywhere -- dashboard renders the cookie exactly
     # like every other screen page.
     current_theme = get_theme()
-    
-    cur.execute("SELECT value FROM global_settings WHERE key = 'allow_duplicate_names';")
-    row = cur.fetchone()
-    allow_duplicate_names = row["value"] if row else "false"
-
-    cur.execute("SELECT value FROM global_settings WHERE key = 'enable_product_discount';")
-    row = cur.fetchone()
-    enable_product_discount = row["value"] if row else "true"
-
-    cur.execute("SELECT value FROM global_settings WHERE key = 'language';")
-    row = cur.fetchone()
-    current_language = row["value"] if row else "en"
-
-    cur.execute("SELECT value FROM global_settings WHERE key = 'default_vat_percent';")
-    row = cur.fetchone()
-    default_vat_percent = row["value"] if row else "20"
-
-    cur.execute("SELECT value FROM global_settings WHERE key = 'default_validity_days';")
-    row = cur.fetchone()
-    default_validity_days = row["value"] if row else "10"
-
-    cur.execute("SELECT value FROM global_settings WHERE key = 'default_country';")
-    row = cur.fetchone()
-    default_country = row["value"] if row else "Srbija"
-
-    cur.execute("SELECT value FROM global_settings WHERE key = 'email_offer_subject';")
-    row = cur.fetchone()
-    email_offer_subject = row["value"] if row else "Ponuda br. {offer_number}"
-
-    cur.execute("SELECT value FROM global_settings WHERE key = 'email_offer_body';")
-    row = cur.fetchone()
-    email_offer_body = row["value"] if row else "Postovani,\n\nU prilogu vam saljemo ponudu br. {offer_number}.\n\nSrdacan pozdrav,\nVas Tim"
-
-    cur.execute("SELECT value FROM global_settings WHERE key = 'default_items_per_page';")
-    row = cur.fetchone()
-    default_items_per_page = row["value"] if row else "25"
-
-    # Fetch rent module defaults (shared key map + reader)
-    rent_defaults = fetch_rent_defaults(cur)
-
-    # Fetch rent email preset
-    _DEFAULT_RENT_EMAIL = DEFAULT_RENT_EMAIL
-    cur.execute("SELECT value FROM global_settings WHERE key = 'rent_email_preset';")
-    row = cur.fetchone()
-    rent_email_preset = row["value"] if row else _DEFAULT_RENT_EMAIL
-
-    # Fetch all presets and group by category
-    cur.execute("SELECT * FROM text_presets ORDER BY name ASC;")
-    all_presets = cur.fetchall()
-    presets_by_cat = {'delivery': [], 'payment': [], 'note': [], 'extra': []}
-    for p in all_presets:
-        if p['category'] in presets_by_cat:
-            presets_by_cat[p['category']].append(p)
-
-    # Fetch mandatory fields settings (shared reader)
-    mandatory_fields = fetch_mandatory_fields(cur)
-
-    # API key management lives exclusively in Admin -> API Keys
-    # (/admin/api_keys) -- the dashboard no longer renders the legacy
-    # global-key panel, so the key values are not fetched here anymore.
+    current_language = _get_setting(cur, "language", "en")
+    default_items_per_page = _get_setting(cur, "default_items_per_page", "25")
 
     conn.close()
 
@@ -99,6 +53,40 @@ def index():
         "admin/admin_dashboard.html",
         current_date_format=current_date_format,
         current_theme=current_theme,
+        current_language=current_language,
+        default_items_per_page=default_items_per_page,
+        timestamp=int(time.time()),
+        theme=current_theme,
+    )
+
+
+@bp.route("/offers_settings")
+def offers_settings():
+    conn = get_db()
+    cur = conn.cursor()
+
+    current_theme = get_theme()
+    auto_offer_numbering = _get_setting(cur, "auto_offer_numbering", "false")
+    allow_duplicate_names = _get_setting(cur, "allow_duplicate_names", "false")
+    enable_product_discount = _get_setting(cur, "enable_product_discount", "true")
+    current_language = _get_setting(cur, "language", "en")
+    default_vat_percent = _get_setting(cur, "default_vat_percent", "20")
+    default_validity_days = _get_setting(cur, "default_validity_days", "10")
+    default_country = _get_setting(cur, "default_country", "Srbija")
+    email_offer_subject = _get_setting(cur, "email_offer_subject", "Ponuda br. {offer_number}")
+    email_offer_body = _get_setting(
+        cur,
+        "email_offer_body",
+        "Postovani,\n\nU prilogu vam saljemo ponudu br. {offer_number}.\n\nSrdacan pozdrav,\nVas Tim",
+    )
+    presets_by_cat = _presets_by_category(cur)
+    mandatory_fields = fetch_mandatory_fields(cur)
+
+    conn.close()
+
+    return render_template(
+        "admin/offers_settings.html",
+        auto_offer_numbering=auto_offer_numbering,
         allow_duplicate_names=allow_duplicate_names,
         enable_product_discount=enable_product_discount,
         current_language=current_language,
@@ -110,9 +98,6 @@ def index():
         mandatory_fields=mandatory_fields,
         email_offer_subject=email_offer_subject,
         email_offer_body=email_offer_body,
-        default_items_per_page=default_items_per_page,
-        rent_defaults=rent_defaults,
-        rent_email_preset=rent_email_preset,
         timestamp=int(time.time()),
-        theme=current_theme
+        theme=current_theme,
     )

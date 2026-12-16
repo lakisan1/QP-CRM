@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ theme|default('dark') }}">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Offer Settings</title>
+    <link rel="icon" type="image/png" href="/app_assets/favicon.png">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+    <style>
+        /* Presets Management Styles */
+        .tabs {
+            overflow: hidden;
+            border-bottom: 1px solid var(--border-color);
+            margin-bottom: 20px;
+        }
+
+        .tab-link {
+            background-color: inherit;
+            float: left;
+            border: none;
+            outline: none;
+            cursor: pointer;
+            padding: 14px 16px;
+            transition: 0.3s;
+            color: var(--text-main);
+            font-weight: 500;
+        }
+
+        .tab-link:hover {
+            background-color: var(--bg-hover);
+        }
+
+        .tab-link.active {
+            border-bottom: 2px solid var(--accent-primary);
+            color: var(--accent-primary);
+        }
+
+        .tab-content {
+            display: none;
+            animation: fadeEffect 1s;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        @keyframes fadeEffect {
+            from {
+                opacity: 0;
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        .preset-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 20px;
+        }
+
+        .preset-table th,
+        .preset-table td {
+            border-bottom: 1px solid var(--border-color);
+            padding: 8px;
+            text-align: left;
+        }
+
+        .preset-table th {
+            color: var(--text-muted);
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+
+<body>
+    {% set active = 'offers_settings' %}{% include 'admin/_nav.html' %}
+
+    <div class="container">
+        <h1>Offer Settings</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        {% for category, message in messages %}
+        <div class="alert alert-{{ 'success' if category == 'success' else 'error' }}">
+            {{ message }}
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        <!-- Offer defaults -->
+        <div class="card">
+            <h3>Offer Defaults</h3>
+            <form action="{{ url_for('admin.update_settings') }}" method="POST">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="settings_section" value="offers">
+                <input type="hidden" name="redirect_to" value="{{ url_for('admin.offers_settings') }}">
+                <div class="grid-2-col-asymmetric" style="grid-template-columns: 1fr 1fr 1fr; gap: 20px;">
+                    <div>
+                        <label>Default VAT % (PDV)</label>
+                        <input type="number" name="default_vat_percent" step="0.1" value="{{ default_vat_percent }}"
+                            placeholder="20">
+                    </div>
+                    <div>
+                        <label>Default Offer Validity (Days)</label>
+                        <input type="number" name="default_validity_days" step="1" value="{{ default_validity_days }}"
+                            placeholder="10">
+                    </div>
+                    <div>
+                        <label>Default Country</label>
+                        <select name="default_country" required style="width: 100%;">
+                            <option value="">-- {% if current_language == 'en' %}Choose a country{% else %}Izaberite
+                                državu{% endif %} --</option>
+                            {% for c in countries %}
+                            <option value="{{ c.name }}" {% if default_country==c.name %}selected{% endif %}>
+                                {% if current_language == 'en' %}{{ c.name_en }}{% else %}{{ c.name }}{% endif %} ({{
+                                c.code }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+
+                <div style="margin-top: 15px;">
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                        <input type="checkbox" name="enable_product_discount" value="true" {% if
+                            enable_product_discount=='true' %}checked{% endif %}>
+                        Enable Discount per Product
+                    </label>
+                    <small style="color: var(--text-muted); display: block; margin-top: 4px;">
+                        If unchecked, the discount field per product will be hidden when editing items in an offer.
+                    </small>
+                </div>
+
+                <div style="margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 15px;">
+                    <label style="font-weight: 600; margin-bottom: 10px; display: block;">Mandatory Fields in
+                        Offer</label>
+                    <div class="grid-2-col-asymmetric"
+                        style="grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px;">
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                            <input type="checkbox" name="req_client_address" value="true" {% if
+                                mandatory_fields.req_client_address %}checked{% endif %}>
+                            Client Address
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                            <input type="checkbox" name="req_client_email" value="true" {% if
+                                mandatory_fields.req_client_email %}checked{% endif %}>
+                            Client Email
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                            <input type="checkbox" name="req_client_phone" value="true" {% if
+                                mandatory_fields.req_client_phone %}checked{% endif %}>
+                            Client Phone
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                            <input type="checkbox" name="req_client_pib" value="true" {% if
+                                mandatory_fields.req_client_pib %}checked{% endif %}>
+                            Client PIB
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                            <input type="checkbox" name="req_client_mb" value="true" {% if
+                                mandatory_fields.req_client_mb %}checked{% endif %}>
+                            Client MB
+                        </label>
+                    </div>
+                </div>
+
+                <div style="margin-top: 16px;">
+                    <label style="color: var(--accent-warning);">Confirm Current Admin Password</label>
+                    <input type="password" name="current_admin_password" required>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Save Offer Settings</button>
+            </form>
+        </div>
+
+        <!-- Offer Naming -->
+        <div class="card">
+            <h3>Offer Naming</h3>
+            <form action="{{ url_for('admin.update_settings') }}" method="POST">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="settings_section" value="offer_naming">
+                <input type="hidden" name="redirect_to" value="{{ url_for('admin.offers_settings') }}">
+                <div>
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                        <input type="checkbox" id="auto-offer-numbering" name="auto_offer_numbering" value="true" {% if
+                            auto_offer_numbering=='true' %}checked{% endif %}>
+                        Enable Automatic Offer Numbering
+                    </label>
+                    <small style="color: var(--text-muted); display: block; margin-top: 4px;">
+                        New offers get a unique number in the format <code>PO-YYMMNNNN</code>
+                        (e.g. <code>PO-26010001</code>), with the sequence reset each year.
+                        The number is assigned once and does not change when the offer date is edited later.
+                    </small>
+                </div>
+
+                <div style="margin-top: 15px;">
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                        <input type="checkbox" id="allow-duplicate-names" name="allow_duplicate_names" value="true" {% if
+                            allow_duplicate_names=='true' %}checked{% endif %}>
+                        Allow Duplicate Offer Numbers
+                    </label>
+                    <small style="color: var(--text-muted); display: block; margin-top: 4px;">
+                        If unchecked (default), you cannot create offers with the same number/name.
+                        This option cannot be enabled while automatic numbering is on.
+                    </small>
+                </div>
+
+                <div style="margin-top: 18px; padding: 12px 14px; border-left: 4px solid var(--accent-warning); background: var(--bg-input); border-radius: 6px;">
+                    <strong style="display: block; margin-bottom: 6px;">Important: switching this option</strong>
+                    <ul style="margin: 0; padding-left: 18px; color: var(--text-muted); font-size: 0.85rem; line-height: 1.5;">
+                        <li>Turning automatic numbering off and on again does <strong>not</strong> reset the yearly
+                            counter. The next automatic number continues from the saved counter for that year; it
+                            does not start again at 0001. Deleted numbers are not reused.</li>
+                        <li>Existing offers are never renamed &mdash; free-form numbers and any duplicates created
+                            while the mode was off stay as they are.</li>
+                        <li>While the mode is off, manual numbering and duplicate numbers can be used. Those
+                            duplicates remain after turning automatic numbering back on.</li>
+                        <li>Turning automatic numbering on always forces &ldquo;Allow Duplicate Offer Numbers&rdquo; off.</li>
+                    </ul>
+                </div>
+
+                <div style="margin-top: 16px;">
+                    <label style="color: var(--accent-warning);">Confirm Current Admin Password</label>
+                    <input type="password" name="current_admin_password" required>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Save Naming Settings</button>
+            </form>
+        </div>
+
+        <!-- Email Configuration -->
+        <div class="card">
+            <h3>Email Configuration</h3>
+            <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">
+                Configure the default Subject and Body for the "Print and send" email feature.
+                <br>Available placeholders: <code>{offer_number}</code>, <code>{client_name}</code>,
+                <code>{offer_date}</code>
+            </p>
+            <form action="{{ url_for('admin.update_settings') }}" method="POST">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="settings_section" value="email">
+                <input type="hidden" name="redirect_to" value="{{ url_for('admin.offers_settings') }}">
+                <div style="margin-bottom: 15px;">
+                    <label>Email Subject</label>
+                    <input type="text" name="email_offer_subject" value="{{ email_offer_subject }}"
+                        style="width: 100%;">
+                </div>
+                <div style="margin-bottom: 15px;">
+                    <label>Email Body</label>
+                    <textarea name="email_offer_body" rows="6" style="width: 100%;">{{ email_offer_body }}</textarea>
+                </div>
+
+                <div style="margin-top: 16px;">
+                    <label style="color: var(--accent-warning);">Confirm Current Admin Password</label>
+                    <input type="password" name="current_admin_password" required>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Save Email Settings</button>
+            </form>
+        </div>
+
+        <!-- Text Presets Management -->
+        <div class="card">
+            <h3>Text Presets</h3>
+            <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">
+                Manage preset text for Offer fields. Set defaults to auto-fill new offers.
+            </p>
+
+            <div class="tabs">
+                <button class="tab-link active" onclick="openTab(event, 'tab-delivery')">Delivery Terms (Uslovi
+                    isporuke)</button>
+                <button class="tab-link" onclick="openTab(event, 'tab-payment')">Payment Conditions (Uslovi
+                    plaćanja)</button>
+                <button class="tab-link" onclick="openTab(event, 'tab-note')">Notes (Napomena)</button>
+                <button class="tab-link" onclick="openTab(event, 'tab-extra')">Extra Text (Dodatni tekst)</button>
+            </div>
+
+            {% for cat_key, cat_label in [('delivery', 'Uslovi isporuke'), ('payment', 'Uslovi plaćanja'), ('note',
+            'Napomena'), ('extra', 'Dodatni
+            tekst')] %}
+            <div id="tab-{{ cat_key }}" class="tab-content {{ 'active' if loop.first else '' }}">
+                <h4 style="margin-top: 0;">{{ cat_label }} - Presets</h4>
+
+                <table class="preset-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 20%;">Name</th>
+                            <th style="width: 50%;">Content</th>
+                            <th style="width: 10%;">Default</th>
+                            <th style="width: 20%;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% set presets = presets_by_cat[cat_key] if presets_by_cat else [] %}
+                        {% if presets %}
+                        {% for p in presets %}
+                        <tr>
+                            <td><strong>{{ p.name }}</strong></td>
+                            <td><small>{{ p.content | truncate(60) }}</small></td>
+                            <td>
+                                {% if p.is_default %}
+                                <span style="color: var(--accent-success); font-weight: bold;">✓ Default</span>
+                                {% else %}
+                                <form action="{{ url_for('admin.set_default_preset') }}" method="POST"
+                                    style="display:inline;">
+                                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="category" value="{{ cat_key }}">
+                                    <input type="hidden" name="preset_id" value="{{ p.id }}">
+                                    <button type="submit" class="btn btn-sm btn-secondary"
+                                        style="padding: 2px 6px; font-size: 0.7rem;">Set Default</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <form action="{{ url_for('admin.delete_preset') }}" method="POST" style="display:inline;"
+                                    onsubmit="return confirm('Delete this preset?');">
+                                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="preset_id" value="{{ p.id }}">
+                                    <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        {% else %}
+                        <tr>
+                            <td colspan="4" style="text-align: center; color: var(--text-muted);">No presets found. Add
+                                one below.</td>
+                        </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+
+                <div style="background: var(--bg-input); padding: 15px; border-radius: 6px;">
+                    <h5>Add New {{ cat_label }}</h5>
+                    <form action="{{ url_for('admin.add_preset') }}" method="POST">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="category" value="{{ cat_key }}">
+                        <div class="grid-2-col-asymmetric" style="grid-template-columns: 1fr 2fr; gap: 10px;">
+                            <div>
+                                <input type="text" name="name" placeholder="Preset Name (e.g. Standard)" required
+                                    style="width: 100%;">
+                            </div>
+                            <div>
+                                <textarea name="content" rows="2" placeholder="Content text..." required
+                                    style="width: 100%;"></textarea>
+                            </div>
+                        </div>
+                        <div style="margin-top: 10px;">
+                            <label style="display: inline-flex; align-items: center; gap: 5px; margin-right: 15px;">
+                                <input type="checkbox" name="is_default" value="1"> Make Default
+                            </label>
+                            <button type="submit" class="btn btn-sm btn-success">Add Preset</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <script>
+        function openTab(evt, tabName) {
+            var i, tabcontent, tablinks;
+            tabcontent = document.getElementsByClassName("tab-content");
+            for (i = 0; i < tabcontent.length; i++) {
+                tabcontent[i].style.display = "none";
+            }
+            tablinks = document.getElementsByClassName("tab-link");
+            for (i = 0; i < tablinks.length; i++) {
+                tablinks[i].className = tablinks[i].className.replace(" active", "");
+            }
+            document.getElementById(tabName).style.display = "block";
+            evt.currentTarget.className += " active";
+        }
+    </script>
+    <script>
+        (function () {
+            const autoBox = document.getElementById('auto-offer-numbering');
+            const dupBox = document.getElementById('allow-duplicate-names');
+            if (!autoBox || !dupBox) return;
+
+            function syncDuplicateOption() {
+                if (autoBox.checked) {
+                    dupBox.checked = false;
+                    dupBox.disabled = true;
+                } else {
+                    dupBox.disabled = false;
+                }
+            }
+
+            autoBox.addEventListener('change', syncDuplicateOption);
+            syncDuplicateOption();
+
+            const namingForm = autoBox.closest('form');
+            const initialAuto = autoBox.checked;
+            namingForm.addEventListener('submit', function (event) {
+                if (autoBox.checked === initialAuto) return;
+                const warning =
+                    "Switching automatic offer numbering does NOT reset the yearly counter. " +
+                    "Existing offers keep their numbers. " +
+                    "While the option is off, manual or duplicate numbers can be created and will remain after re-enabling. " +
+                    "Continue?";
+                if (!window.confirm(warning)) event.preventDefault();
+            });
+        })();
+    </script>
+</body>
+
+</html>

@@ -23,7 +23,6 @@
     {% from '_banner.html' import banner with context %}
     {% call banner() %}
         <a href="{{ url_for('offer.list_offers') }}" {% if request.endpoint=='offer.list_offers' %}class="active" {% endif %}>{{ _('Offers') }}</a>
-        <a href="{{ url_for('offer.compare_offers') }}" {% if request.endpoint=='offer.compare_offers' %}class="active" {% endif %}>{{ _('Compare Offers') }}</a>
     {% endcall %}
     {% endif %}
 

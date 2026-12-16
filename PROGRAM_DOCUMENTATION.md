@@ -242,7 +242,7 @@ Upravlja ponudama, stavkama, PDF generisanjem, poređenjem proizvoda i email-om.
 
 ### 4.1 `offer/app.py` — Glavna aplikacija za ponude
 
-**Uloga:** Kreiranje/izmena/brisanje ponuda, stavke, PDF, duplikati, poređenje.
+**Uloga:** Kreiranje/izmena/brisanje ponuda, stavke, PDF, duplikati.
 
 **Kako radi:**
 - Dostupna pod prefiksom `/offer` (preko DispatcherMiddleware).
@@ -256,7 +256,6 @@ Upravlja ponudama, stavkama, PDF generisanjem, poređenjem proizvoda i email-om.
   - `duplicate_offer(offer_id)` — duplira ponudu + stavke.
   - `delete_offer(offer_id)` — briše ponudu + stavke.
   - `update_item_order(offer_id)` — reorder stavki (JSON).
-  - `compare_offers()` — alat za poređenje proizvoda (JS, bez čuvanja u bazi).
 - **PDF generisanje:**
   - Koristi `weasyprint` (`HTML(...).write_pdf()`).
   - Ako postoji aktivni PDF template (iz `pdf_templates`), renderuje header/body/footer iz baze.
@@ -272,7 +271,6 @@ Upravlja ponudama, stavkama, PDF generisanjem, poređenjem proizvoda i email-om.
   - `/offers/<id>/duplicate` — duplikat
   - `/offers/<id>/delete` — brisanje
   - `/offers/<id>/reorder` — reorder
-  - `/compare` — poređenje
 - **Email:** čita `email_offer_subject` i `email_offer_body` iz `global_settings`.
 
 ---
@@ -474,7 +472,6 @@ pozivi šalju header. `api_v1.*` je izuzet (Bearer auth, ne cookie).
 legacy per-app lozinke su migrirane i obrisane; svaki login/API poziv je
 audited (`login_audit` / `api_audit`); brute-force je usporen in-process
 lockoutom (5 neuspeha / 15 min po IP+username paru → 15 min lockout).
-
 
 
 

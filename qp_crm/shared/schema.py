@@ -429,6 +429,15 @@ def create_offer_tables(cur):
     cur.execute("CREATE INDEX IF NOT EXISTS idx_offers_offer_number ON offers(offer_number);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_offer_items_offer_id ON offer_items(offer_id);")
 
+    # Automatic offer numbering: one high-water mark per calendar year so the
+    # sequence resets every year and a deleted offer number is never reused.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS offer_number_counters (
+            year INTEGER PRIMARY KEY,
+            last_seq INTEGER NOT NULL
+        );
+    """)
+
 
 # ---------------------------------------------------------------------------
 # admin module tables

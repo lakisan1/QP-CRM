@@ -75,6 +75,25 @@ def test_offer_info_is_its_own_card_like_step_one():
     assert 'class="grid-3-col" id="offer-grid"' not in html
 
 
+def test_template_toggle_lives_in_the_footer_on_existing_offers():
+    """Sačuvaj kao šablon moved out of the info card: it now sits in the
+    sticky print footer of an existing offer (and still posts with the
+    header form). A brand-new offer has no footer yet."""
+    import re
+
+    client = login_client(app.test_client(), "admin")
+    new_html = client.get("/offer/offers/new").get_data(as_text=True)
+    assert not re.search(r'<input[^>]*name="is_template"', new_html)
+
+    offer_id = _make_offer()
+    edit_html = client.get(f"/offer/offers/{offer_id}/edit").get_data(as_text=True)
+    assert edit_html.index('class="offer-save-bar"') < edit_html.index(
+        'name="is_template"')
+    checkbox = re.search(
+        r'<input[^>]*name="is_template"[^>]*>', edit_html, re.S).group(0)
+    assert 'form="offer-header-form"' in checkbox
+
+
 def test_rare_discounts_are_visible_but_secondary():
     import re
     client = login_client(app.test_client(), "admin")

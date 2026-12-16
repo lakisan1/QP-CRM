@@ -11,8 +11,8 @@
    everything and loses it by navigating away to create the musterija. #}
 <div class="card" id="musterija-card">
     <h2 style="margin-top:0;">1. Musterija</h2>
-    <div id="musterija-step" style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
-        <p style="margin: 0; flex: 1; min-width: 260px;">
+    <div id="musterija-step" style="display: flex; flex-direction: column; align-items: flex-start; gap: 10px;">
+        <p style="margin: 0; width: 100%;">
             <label>Izaberi iz imenika:<br>
                 <select name="picked_party_ref" id="contact-select" class="searchable-select long-input">
                     <option value="">-- izaberi musteriju --</option>
@@ -22,17 +22,17 @@
                 </select>
             </label>
         </p>
-        <a href="{{ url_for('contacts.new_contact', return_to=request.path) }}" class="btn btn-success" id="btn-new-musterija" style="margin-bottom: 1px;">+ Dodaj novu musteriju</a>
+        <a href="{{ url_for('contacts.new_contact', return_to=request.path) }}" class="btn btn-primary btn-sm" id="btn-new-musterija">+ Dodaj novu musteriju</a>
     </div>
                 <div id="musterija-rest" style="display: none;">
                     <details class="musterija-details">
                         <summary class="musterija-summary">
+                            <span class="ms-edit">Izmeni</span>
                             <span class="ms-main">
                                 <span class="ms-name" id="ms-name">{{ offer.client_name if offer else 'Musterija' }}</span>
                                 <span class="ms-meta" id="ms-meta">{% if offer and offer.client_pib %}PIB {{ offer.client_pib }}{% endif %}{% if offer and offer.client_mb %}{% if offer.client_pib %} · {% endif %}MB {{ offer.client_mb }}{% endif %}</span>
                                 <span class="ms-contact" id="ms-contact">{% if offer %}{{ offer.client_address or '' }}{% if offer.client_email %}{% if offer.client_address %} · {% endif %}{{ offer.client_email }}{% endif %}{% endif %}</span>
                             </span>
-                            <span class="ms-edit">Izmeni</span>
                         </summary>
                 <p>
                     <label>Naziv musterije:<br>
@@ -108,19 +108,34 @@
     <h2 style="margin-top: 0;">2. Informacije o ponudi</h2>
     <div class="info-card-row">
         <label>Broj / ime ponude<br>
-            <input form="offer-header-form" type="text" name="offer_number" required
+            {% if auto_offer_numbering %}
+            <input type="hidden" form="offer-header-form" name="offer_number"
                 value="{{ offer.offer_number if offer else '' }}">
+            <div class="auto-offer-number" title="Automatski broj ponude">
+                <span class="auto-offer-number-value{% if not offer or not offer.offer_number %} auto-offer-number-placeholder{% endif %}">
+                    {% if offer and offer.offer_number %}
+                        {{ offer.offer_number }}
+                    {% elif offer and offer.id %}
+                        Biće dodeljen pri prvom čuvanju
+                    {% else %}
+                        Automatski (PO-YYMMNNNN)
+                    {% endif %}
+                </span>
+                <span class="auto-offer-number-badge">AUTO</span>
+            </div>
+            <small style="color: var(--text-muted); display: block; margin-top: 4px;">
+                Broj se dodeljuje automatski pri kreiranju i ostaje nepromenjen.
+            </small>
+            {% else %}
+            <input form="offer-header-form" type="text" name="offer_number"
+                required value="{{ offer.offer_number if offer else '' }}">
+            {% endif %}
         </label>
         <label>Datum<br>
             <input form="offer-header-form" type="date" name="date"
                 value="{{ offer.date if offer else today }}">
         </label>
     </div>
-    <label class="info-template-toggle">
-        <input form="offer-header-form" type="checkbox" name="is_template" value="1"
-            {% if offer and offer.is_template %}checked{% endif %}>
-        <span>Sačuvaj kao šablon</span>
-    </label>
     {% if not offer or not offer.id %}
     <div class="info-card-actions">
         <button type="submit" form="offer-header-form" class="btn btn-success"
@@ -463,6 +478,11 @@
 {% endif %}
 {% if offer and offer.id %}
 <div class="offer-save-bar" id="offer-save-bar" data-saved="{{ '1' if request.args.get('saved') == '1' else '0' }}">
+    <label class="save-bar-template-toggle">
+        <input form="offer-header-form" type="checkbox" name="is_template" value="1"
+            {% if offer and offer.is_template %}checked{% endif %}>
+        <span>Sačuvaj kao šablon</span>
+    </label>
     <span class="save-state" id="save-state"></span>
     <a href="{{ url_for('offer.offer_pdf_cenovnik', offer_id=offer.id) }}"
         id="btn-print-no-totals" class="btn btn-warning" target="_blank">Print Cenovnik</a>
@@ -1379,6 +1399,25 @@
                         e.preventDefault();
                     }
                 }
+            });
+        }
+
+        // --- New customer shortcut confirmation ---
+        // The link leaves the offer form for the Imenik; make sure that is
+        // deliberate and do not ask a second time via beforeunload after the
+        // user already confirmed losing the unsaved offer input.
+        const newMusterijaLink = document.getElementById('btn-new-musterija');
+        if (newMusterijaLink) {
+            newMusterijaLink.addEventListener('click', function (event) {
+                const confirmed = confirm(
+                    "Da li ste sigurni da želite da dodate novu musteriju? " +
+                    "Nesačuvane izmene ponude neće biti sačuvane."
+                );
+                if (!confirmed) {
+                    event.preventDefault();
+                    return;
+                }
+                hasUnsavedChanges = false;
             });
         }
 

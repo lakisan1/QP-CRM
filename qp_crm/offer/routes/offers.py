@@ -1,4 +1,4 @@
-"""Offer CRUD routes: list, new, edit, view, duplicate, delete, reorder, compare."""
+"""Offer CRUD routes: list, new, edit, view, duplicate, delete, reorder."""
 from datetime import date
 
 from flask import jsonify, redirect, render_template, request, session, url_for
@@ -8,6 +8,10 @@ from qp_crm.services import contact_service
 from qp_crm.services import price_settings_service
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services.offer_service import renumber_offer_items
+from qp_crm.services.offer_naming_service import (
+    auto_offer_numbering_enabled,
+    generate_offer_number,
+)
 from qp_crm.shared.auth import get_db as _get_db
 from qp_crm.shared.schema import PRODUCT_STATUS_ACTIVE, TRACKING_BY_ITEM_TYPE
 
@@ -120,6 +124,7 @@ def _offer_form_settings(cur):
         default_vat_percent=float(_setting("default_vat_percent", 20.0)),
         default_validity_days=int(_setting("default_validity_days", 10)),
         default_country=_setting("default_country", "Srbija"),
+        auto_offer_numbering=_setting("auto_offer_numbering", "false") == "true",
         mandatory_fields=get_mandatory_fields(),
         countries=get_country_list(),
         party_choices=_directory_party_choices(),
@@ -390,9 +395,12 @@ def new_offer():
         # (fetch) and an empty duplicate both bypass HTML validation, and an
         # empty name must never be written (the list then falls back to the
         # numeric id -- user report 2026-11-04).
+        conn = get_db()
+        cur = conn.cursor()
+        auto_numbering = auto_offer_numbering_enabled(cur)
         mandatory = get_mandatory_fields()
         errors = []
-        if not offer_number:
+        if not auto_numbering and not offer_number:
             errors.append("Offer name is required.")
         if mandatory.get('req_client_address') and not client_address:
             errors.append("Address is required.")
@@ -434,8 +442,6 @@ def new_offer():
         }
 
         if errors:
-            conn = get_db()
-            cur = conn.cursor()
             form_ctx = _offer_form_settings(cur)
             conn.close()
             return render_template("offer/offer_form.html", offer=preserved_offer,
@@ -445,29 +451,32 @@ def new_offer():
                                    prefill={},
                                    **form_ctx)
 
-        conn = get_db()
-        cur = conn.cursor()
-        # Validate duplicates if not allowed
-        cur.execute("SELECT value FROM global_settings WHERE key = 'allow_duplicate_names';")
-        row_dup = cur.fetchone()
-        allow_dup = row_dup["value"] == "true" if row_dup else False
+        if auto_numbering:
+            # The number is server-owned: ignore any submitted value and use
+            # the offer date from this create (it is frozen afterwards).
+            offer_number = generate_offer_number(date_str)
+        else:
+            # Validate duplicates if not allowed
+            cur.execute("SELECT value FROM global_settings WHERE key = 'allow_duplicate_names';")
+            row_dup = cur.fetchone()
+            allow_dup = row_dup["value"] == "true" if row_dup else False
 
-        if not allow_dup:
-            cur.execute("SELECT id FROM offers WHERE offer_number = ?;", (offer_number,))
-            if cur.fetchone():
-                # Same context as any other form render: the duplicate
-                # branch used to reference current_language before it was
-                # bound and to omit presets_by_cat/mandatory_fields, which
-                # made this path answer HTTP 500 instead of explaining why
-                # the save did not happen.
-                form_ctx = _offer_form_settings(cur)
-                conn.close()
-                return render_template("offer/offer_form.html", offer=preserved_offer,
-                                       today=date.today().isoformat(),
-                                       error="Offer name already exists. Duplicate offer names are disabled in Admin -> Settings.",
-                                       selected_contact_id=contact_id,
-                                       prefill={},
-                                       **form_ctx)
+            if not allow_dup:
+                cur.execute("SELECT id FROM offers WHERE offer_number = ?;", (offer_number,))
+                if cur.fetchone():
+                    # Same context as any other form render: the duplicate
+                    # branch used to reference current_language before it was
+                    # bound and to omit presets_by_cat/mandatory_fields, which
+                    # made this path answer HTTP 500 instead of explaining why
+                    # the save did not happen.
+                    form_ctx = _offer_form_settings(cur)
+                    conn.close()
+                    return render_template("offer/offer_form.html", offer=preserved_offer,
+                                           today=date.today().isoformat(),
+                                           error="Offer name already exists. Duplicate offer names are disabled in Admin -> Settings.",
+                                           selected_contact_id=contact_id,
+                                           prefill={},
+                                           **form_ctx)
 
         cur.execute("""
             INSERT INTO offers (
@@ -545,6 +554,12 @@ def edit_offer(offer_id):
         if action == "update_header":
             date_str = request.form.get("date") or date.today().isoformat()
             offer_number = (request.form.get("offer_number") or "").strip()
+            auto_numbering = auto_offer_numbering_enabled(cur)
+            if auto_numbering:
+                # The number is frozen: editing the date (or posting a
+                # different value) never renames an existing offer. A legacy
+                # blank number is filled in once, after validation passes.
+                offer_number = (offer["offer_number"] or "").strip()
             client_name = (request.form.get("client_name") or "").strip()
             client_address = (request.form.get("client_address") or "").strip()
             client_email = (request.form.get("client_email") or "").strip()
@@ -579,7 +594,7 @@ def edit_offer(offer_id):
             # marks required but the background fetch-save bypasses).
             mandatory = get_mandatory_fields()
             errors = []
-            if not offer_number:
+            if not auto_numbering and not offer_number:
                 errors.append("Offer name is required.")
             if mandatory.get('req_client_address') and not client_address:
                 errors.append("Address is required.")
@@ -605,22 +620,26 @@ def edit_offer(offer_id):
                 session["error_message"] = message
                 return redirect(url_for("offer.edit_offer", offer_id=offer_id))
 
-            # Validate duplicates if not allowed
-            cur.execute("SELECT value FROM global_settings WHERE key = 'allow_duplicate_names';")
-            row_dup = cur.fetchone()
-            allow_dup = row_dup["value"] == "true" if row_dup else False
+            if auto_numbering:
+                if not offer_number:
+                    offer_number = generate_offer_number(date_str)
+            else:
+                # Validate duplicates if not allowed
+                cur.execute("SELECT value FROM global_settings WHERE key = 'allow_duplicate_names';")
+                row_dup = cur.fetchone()
+                allow_dup = row_dup["value"] == "true" if row_dup else False
 
-            if not allow_dup:
-                cur.execute("SELECT id FROM offers WHERE offer_number = ? AND id != ?;", (offer_number, offer_id))
-                if cur.fetchone():
-                    message = "Offer name already exists. Duplicate offer names are disabled in Admin -> Settings."
-                    if _is_ajax_header_save():
+                if not allow_dup:
+                    cur.execute("SELECT id FROM offers WHERE offer_number = ? AND id != ?;", (offer_number, offer_id))
+                    if cur.fetchone():
+                        message = "Offer name already exists. Duplicate offer names are disabled in Admin -> Settings."
+                        if _is_ajax_header_save():
+                            conn.close()
+                            return jsonify({"ok": False, "error": message}), 409
                         conn.close()
-                        return jsonify({"ok": False, "error": message}), 409
-                    conn.close()
-                    # For edit, we must use session to persist error across redirect
-                    session["error_message"] = message
-                    return redirect(url_for("offer.edit_offer", offer_id=offer_id))
+                        # For edit, we must use session to persist error across redirect
+                        session["error_message"] = message
+                        return redirect(url_for("offer.edit_offer", offer_id=offer_id))
 
             cur.execute("""
                 UPDATE offers
@@ -921,6 +940,10 @@ def edit_offer(offer_id):
     row = cur.fetchone()
     current_language = row["value"] if row else "en"
 
+    cur.execute("SELECT value FROM global_settings WHERE key = 'auto_offer_numbering';")
+    row = cur.fetchone()
+    auto_offer_numbering = row["value"] == "true" if row else False
+
     conn.close()
 
     return render_template(
@@ -942,6 +965,7 @@ def edit_offer(offer_id):
         email_offer_body=email_offer_body,
         countries=get_country_list(),
         current_language=current_language,
+        auto_offer_numbering=auto_offer_numbering,
         party_choices=_directory_party_choices(),
         selected_contact_id=offer["contact_id"],
         prefill={}
@@ -1005,10 +1029,13 @@ def duplicate_offer(offer_id):
         return "Offer not found", 404
 
     # 2. Insert new offer based on original
-    # We set is_template=0 for the new offer, and clear the offer_number so user can set a new one
-    # Also set today's date. contact_id is carried over so the copy stays
+    # We set is_template=0 for the new offer. With automatic numbering the
+    # copy gets today's next number; otherwise clear offer_number so the
+    # user can set a new one. contact_id is carried over so the copy stays
     # linked to the same directory party as the original.
     today = date.today().isoformat()
+    auto_numbering = auto_offer_numbering_enabled(cur)
+    new_offer_number = generate_offer_number(today) if auto_numbering else ""
 
     cur.execute("""
         INSERT INTO offers (
@@ -1024,7 +1051,7 @@ def duplicate_offer(offer_id):
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?);
     """, (
-        "", today,
+        new_offer_number, today,
         offer["client_name"], offer["client_address"], offer["client_email"], offer["client_phone"], offer["client_pib"], offer["client_mb"],
         offer["currency"], offer["exchange_rate"],
         offer["discount_percent"], offer["special_discount_percent"], offer["third_discount_percent"], offer["vat_percent"],
@@ -1124,59 +1151,3 @@ def update_item_order(offer_id):
         conn.close()
 
     return jsonify({"success": True})
-
-@bp.route("/compare")
-def compare_offers():
-    """Comparison tool - pure JS based, no DB saving."""
-    conn = get_db()
-    cur = conn.cursor()
-    
-    # Build products query with latest price
-    query = """
-        SELECT 
-            p.id, 
-            p.name, 
-            p.brand, 
-            p.category, 
-            p.description,
-            p.photo_path,
-            (
-                SELECT pr.final_price 
-                FROM prices pr 
-                WHERE pr.product_id = p.id 
-                ORDER BY pr.date DESC 
-                LIMIT 1
-            ) AS latest_price
-        FROM products p
-        WHERE p.merged_into IS NULL AND p.status = ?
-        ORDER BY p.name;
-    """
-    cur.execute(query, (PRODUCT_STATUS_ACTIVE,))
-    products = cur.fetchall()
-
-    # Brand options for dropdown
-    cur.execute("""
-        SELECT DISTINCT brand
-        FROM products
-        WHERE brand IS NOT NULL AND brand != ''
-        ORDER BY brand;
-    """)
-    brand_rows = cur.fetchall()
-    brand_options = [row["brand"] for row in brand_rows]
-
-    # Category options for dropdown
-    cur.execute("""
-        SELECT DISTINCT category
-        FROM products
-        WHERE category IS NOT NULL AND category != ''
-        ORDER BY category;
-    """)
-    cat_rows = cur.fetchall()
-    category_options = [row["category"] for row in cat_rows]
-
-    conn.close()
-    
-    return render_template("offer/compare.html", 
-                           products=products, 
-                           brand_options=brand_options, 
-                           category_options=category_options)

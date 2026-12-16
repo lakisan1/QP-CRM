@@ -13,7 +13,7 @@ def add_preset():
 
     if not category or not name:
         flash("Category and Name are required.", "error")
-        return redirect(url_for("admin.index"))
+        return redirect(url_for("admin.offers_settings"))
 
     conn = get_db()
     cur = conn.cursor()
@@ -31,13 +31,13 @@ def add_preset():
     conn.close()
     
     flash("Preset added successfully.", "success")
-    return redirect(url_for("admin.index"))
+    return redirect(url_for("admin.offers_settings"))
 
 @bp.route("/delete_preset", methods=["POST"])
 def delete_preset():
     preset_id = request.form.get("preset_id")
     if not preset_id:
-        return redirect(url_for("admin.index"))
+        return redirect(url_for("admin.offers_settings"))
 
     conn = get_db()
     cur = conn.cursor()
@@ -46,7 +46,7 @@ def delete_preset():
     conn.close()
     
     flash("Preset deleted.", "success")
-    return redirect(url_for("admin.index"))
+    return redirect(url_for("admin.offers_settings"))
 
 @bp.route("/set_default_preset", methods=["POST"])
 def set_default_preset():
@@ -54,7 +54,7 @@ def set_default_preset():
     preset_id = request.form.get("preset_id")
     
     if not category or not preset_id:
-        return redirect(url_for("admin.index"))
+        return redirect(url_for("admin.offers_settings"))
 
     conn = get_db()
     cur = conn.cursor()
@@ -66,4 +66,4 @@ def set_default_preset():
     conn.close()
     
     flash("Default preset updated.", "success")
-    return redirect(url_for("admin.index"))
+    return redirect(url_for("admin.offers_settings"))
