@@ -27,7 +27,7 @@ admin / sale / settings, merged by `qp_crm/main.py`) runs in one container on
 
 ```bash
 cp .env.example .env
-# fill in all six Flask secret keys; for Website Sync also set QP_CRED_KEY:
+# fill in all six Flask secret keys:
 #   python3 -c "import secrets; print(secrets.token_hex(32))"
 docker compose up -d
 ```

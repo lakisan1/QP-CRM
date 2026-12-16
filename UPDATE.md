@@ -117,20 +117,23 @@ longer.
 
 ### Optional Website Sync setup
 
-1. In `.env` set a random `QP_CRED_KEY` (for example with
-   `python3 -c "import secrets; print(secrets.token_hex(32))"`). It encrypts
-   the WooCommerce and WordPress credentials stored in the database. If it
-   is omitted, the app falls back to a built-in development key. Changing it
-   later makes already-saved site credentials unreadable; re-enter them.
-2. Recreate the container after changing `.env` (`./deploy.sh` or
-   `docker compose up -d --force-recreate`).
-3. Open **Admin → Website Sync** and enter:
+No extra encryption key is required: WooCommerce/WordPress credentials are
+encrypted with a key derived from the existing app secrets (`QP_SECRET_KEY`
+if set, otherwise `ADMIN_SECRET_KEY`). An optional `QP_CRED_KEY` can be set
+for a dedicated key; if it is changed later, the stored site credentials must
+be entered again. If the fallback app secret changes, the same applies.
+
+If `QP_SECRET_KEY` was not set before this update, the merged app now uses
+`ADMIN_SECRET_KEY` as its session-signing fallback instead of the development
+default, so existing browser sessions are logged out once.
+
+1. Open **Admin → Website Sync** and enter:
    - the WooCommerce **Consumer key + secret** with **Read/Write**
      permissions (used for price push and product creation);
    - for **Dodaj na sajt** with images, a WordPress username and
      **Application Password** (WordPress user profile → Application
      Passwords). The WooCommerce key alone cannot upload local image files.
-4. The automatic price-push schedule is **off** by default. Configure it if
+2. The automatic price-push schedule is **off** by default. Configure it if
    wanted; no cron job is needed.
 
 ### Product descriptions and images

@@ -231,14 +231,17 @@ _SECRET_PREFIX = "enc:v1:"
 def _credential_fernet():
     """Fernet key derived from the app secret (never stored in the DB).
 
-    QP_CRED_KEY can be set explicitly; otherwise the already-deployed
-    QP_SECRET_KEY is the root. Changing the root makes previously stored
-    secrets undecryptable, which surfaces as "re-enter the WooCommerce
-    credentials" instead of silently sending garbage.
+    QP_CRED_KEY can be set explicitly for a dedicated credential key.
+    Otherwise the already-deployed QP_SECRET_KEY is the root, falling back
+    to the existing ADMIN_SECRET_KEY so a normal six-key install needs no
+    extra secret. Changing the root makes previously stored secrets
+    undecryptable, which surfaces as "re-enter the credentials" instead of
+    silently sending garbage.
     """
     root = (
         os.environ.get("QP_CRED_KEY")
         or os.environ.get("QP_SECRET_KEY")
+        or os.environ.get("ADMIN_SECRET_KEY")
         or "qp_crm_unified_secret_key_change_me"
     )
     key = base64.urlsafe_b64encode(
@@ -314,7 +317,8 @@ def get_woocommerce_credentials(conn=None):
         if consumer_secret is None:
             error = (
                 "The stored WooCommerce consumer secret cannot be decrypted "
-                "(was QP_SECRET_KEY changed?). Enter the credentials again."
+                "(the app credential-encryption key changed?). Enter the "
+                "credentials again."
             )
     return {
         "consumer_key": consumer_key,
@@ -383,7 +387,7 @@ def get_wordpress_credentials(conn=None):
         if app_password is None:
             error = (
                 "The stored WordPress Application Password cannot be decrypted "
-                "(was QP_SECRET_KEY changed?). Enter it again."
+                "(the app credential-encryption key changed?). Enter it again."
             )
     return {
         "username": username,

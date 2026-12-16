@@ -297,3 +297,17 @@ def test_build_description_uses_saved_max_len(admin_key):
     # 100 chars + the "...\n" truncation suffix
     assert len(description) <= 104
     assert description.endswith("...")
+
+
+def test_credential_encryption_falls_back_to_admin_secret(monkeypatch):
+    import qp_crm.shared.site_sync_settings as settings
+
+    monkeypatch.delenv("QP_CRED_KEY", raising=False)
+    monkeypatch.delenv("QP_SECRET_KEY", raising=False)
+    monkeypatch.setenv("ADMIN_SECRET_KEY", "admin-secret-for-test")
+    token = settings.encrypt_woocommerce_secret("secret-value")
+    assert token.startswith("enc:v1:")
+    assert settings.decrypt_woocommerce_secret(token) == "secret-value"
+
+    monkeypatch.setenv("ADMIN_SECRET_KEY", "another-admin-secret")
+    assert settings.decrypt_woocommerce_secret(token) is None

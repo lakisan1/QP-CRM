@@ -30,7 +30,8 @@ from qp_crm.shared.config import BASE_DIR, STATIC_DIR, APP_ASSETS_DIR
 # its own session cookie (pricing_session, offer_session, rent_session,
 # admin_session, sale_readonly_session, settings' default "session"). There
 # is now ONE session cookie ("qp_session") signed with ONE secret
-# (QP_SECRET_KEY). Per-module login state is kept in per-module session
+# (QP_SECRET_KEY, falling back to the existing ADMIN_SECRET_KEY).
+# Per-module login state is kept in per-module session
 # flags (pricing_authenticated, offer_authenticated, rent_authenticated,
 # admin_authenticated), so logging into one module still does not unlock
 # another. Existing users are logged out once when the cookie name changes
@@ -45,7 +46,11 @@ from qp_crm.shared.config import BASE_DIR, STATIC_DIR, APP_ASSETS_DIR
 # 'templates' would resolve against qp_crm/ (this module's root_path), but the
 # landing templates live at <repo root>/templates/ — anchored via BASE_DIR.
 app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'), static_folder=STATIC_DIR, static_url_path='/static')
-app.secret_key = os.environ.get("QP_SECRET_KEY", "qp_crm_unified_secret_key_change_me")
+app.secret_key = (
+    os.environ.get("QP_SECRET_KEY")
+    or os.environ.get("ADMIN_SECRET_KEY")
+    or "qp_crm_unified_secret_key_change_me"
+)
 app.config['SESSION_COOKIE_NAME'] = 'qp_session'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
