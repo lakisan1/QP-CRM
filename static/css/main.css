@@ -1988,16 +1988,22 @@ body:has(.offer-save-bar) {
 .offer-add-main {
     display: grid;
     /* Product picker on its own full-width row (user request 2026-12-14);
-       quantity, price and the add button sit below it. */
-    grid-template-columns: 90px 130px max-content;
+       quantity/price sit on the next row and the add button always gets its
+       own row below them. The picker has a stable large width instead of
+       growing with the selected product name. */
+    grid-template-columns: 90px 130px minmax(0, 1fr);
+    width: min(100%, 600px);
     gap: 10px;
     align-items: end;
     justify-content: start;
 }
 
 .offer-add-main > button {
+    grid-column: 1 / -1;
+    grid-row: 3;
     width: auto;
     justify-self: start;
+    white-space: nowrap;
 }
 
 .offer-add-filter-row {
@@ -2008,6 +2014,27 @@ body:has(.offer-save-bar) {
 
 .offer-add-search {
     grid-column: 1 / -1;
+    width: 100%;
+}
+
+.offer-add-search .ts-wrapper {
+    width: 100%;
+}
+
+.offer-add-qty,
+.offer-add-price {
+    width: 100%;
+}
+
+#stale-price-hint {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: start;
+    align-self: center;
+    width: max-content;
+    white-space: nowrap;
+    font-size: 14px;
+    padding: 6px 14px;
 }
 
 .offer-add-main select,
@@ -2059,17 +2086,28 @@ body:has(.offer-save-bar) {
 
 @media (max-width: 1200px) {
     .offer-add-main {
-        grid-template-columns: 90px 130px max-content;
+        grid-template-columns: 90px 130px minmax(0, 1fr);
     }
 }
 
 @media (max-width: 700px) {
     .offer-add-main {
         grid-template-columns: 1fr;
+        width: 100%;
     }
 
     .offer-add-search {
         grid-column: auto;
+    }
+
+    .offer-add-main > button {
+        grid-column: auto;
+        grid-row: auto;
+    }
+
+    #stale-price-hint {
+        grid-column: auto;
+        grid-row: auto;
     }
 
     .offer-add-extra-grid {

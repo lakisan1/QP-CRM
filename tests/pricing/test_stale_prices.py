@@ -2,6 +2,7 @@
 
 import re
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
@@ -9,6 +10,7 @@ from conftest import csrf_token_for, login_client
 from qp_crm.main import app
 from qp_crm.services import price_settings_service
 from qp_crm.shared.db import get_db
+from qp_crm.shared.config import STATIC_DIR
 
 PREFIX = "ZZSTALE"
 
@@ -237,3 +239,12 @@ def test_offer_form_marks_stale_picker_option_without_pdf_change():
         r'<option value="' + str(fresh_id) + r'"[^>]*data-stale="0"',
         html,
     )
+
+
+def test_offer_add_layout_keeps_button_on_own_row_and_compact_hint():
+    css = Path(STATIC_DIR, "css", "main.css").read_text()
+    assert "grid-template-columns: 90px 130px minmax(0, 1fr);" in css
+    assert "width: min(100%, 600px);" in css
+    assert "grid-row: 3;" in css
+    assert "white-space: nowrap;" in css
+    assert "width: max-content;" in css
