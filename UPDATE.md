@@ -107,6 +107,45 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.5.0)
+
+No manual database migration is required. On first boot the app adds the
+`site_products.sku` column (WooCommerce SKU snapshot) and creates the small
+tables used by persistent **Ignoriši** decisions on the Product Sync page.
+
+### Product Sync
+
+- WooCommerce **SKU** is mapped to the CRM **šifra** (`product_code`) in both
+  directions: SKU is captured from the site (snapshot + Store API fallback)
+  when adding a product to CRM, and the CRM code is sent as SKU when creating
+  a product on the site.
+- The comparison table shows only the CRM **šifra** under the CRM name; the
+  internal IDs and site ID are no longer displayed there.
+- Suggestions, **Ignoriši**, bidirectional **Poveži** and the **Ignorisani**
+  filter are available as before.
+
+### Sale pricelist
+
+- The `/sale/pricelist` table mirrors `/pricing/products` without the edit
+  actions: the product name opens its description, the current price shows
+  its date, and website/manufacturer links are shown when present.
+
+### Price settings / stale prices
+
+- **Admin → Price settings** (`/admin/price_settings`) replaces the old
+  rounding-rules page title; `/admin/rounding_rules` remains a working alias.
+- New **Zastarele cene** setting: on/off plus days (`1–999`, default `180`).
+  A price is stale when its current price date is at least that many days
+  old.
+- **Zastarela cena** filter is available on `/pricing/products`,
+  `/sale/pricelist` and `/pricing/products/quick_update`.
+- Stale prices show red pills around the price date and value; the price
+  history page shows a warning for a stale current price.
+- The offer form shows a small internal **„Zastarela cena“** hint in the
+  product picker; nothing is added to offer PDFs.
+
+---
+
 ## First run after this update (v1.4.1)
 
 No manual migration is required. The Product Sync comparison table now shows
