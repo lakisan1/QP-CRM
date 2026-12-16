@@ -12,6 +12,8 @@ Rows created here use a ZZSYNC prefix / fixed site id and are cleaned up so
 the shared session temp DB catalogue is not polluted.
 """
 
+import json
+
 import pytest
 
 from conftest import login_client
@@ -83,13 +85,60 @@ def test_add_to_crm_returns_edit_url_and_opens_edit_form(client):
         # and the product really is linked to the site product (1:1)
         conn = get_db()
         row = conn.execute(
-            "SELECT site_product_id, brand, category FROM products WHERE id = ?;",
+            "SELECT site_product_id, brand, category, description, description_data "
+            "FROM products WHERE id = ?;",
             (product_id,),
         ).fetchone()
         conn.close()
         assert row["site_product_id"] == SITE_ID
         assert row["brand"] == "ZZTEST BREND"
         assert row["category"] == "ZZTEST KATEGORIJA"
+        assert row["description"] == "Opis sa sajta"
+        assert row["description_data"] is None
+    finally:
+        _cleanup(name)
+
+
+def test_add_to_crm_stores_structured_description(client):
+    name = "ZZSYNC AddToCrm Structured"
+    _cleanup(name)
+    _site_row()
+    try:
+        resp = client.post("/api/v1/sync/add_product", json={
+            "site_id": SITE_ID,
+            "name": name,
+            "brand": "ZZTEST BREND",
+            "category": "ZZTEST KATEGORIJA",
+            "image_url": "",
+            "description_structured": {
+                "subtitle": "Kratak opis sa sajta",
+                "intro": "Uvodni tekst sa sajta.",
+                "specifications": [
+                    {"parameter": "Nosivost", "specification": "5 t"}
+                ],
+                "scope_of_delivery": ["Mašina", "Pribor"],
+            },
+        })
+        assert resp.status_code == 200
+        product_id = resp.get_json()["data"]["product_id"]
+        conn = get_db()
+        row = conn.execute(
+            "SELECT description, description_data, site_product_id "
+            "FROM products WHERE id = ?;",
+            (product_id,),
+        ).fetchone()
+        conn.close()
+        data = json.loads(row["description_data"])
+        assert data["subtitle"] == "Kratak opis sa sajta"
+        assert data["intro"] == "Uvodni tekst sa sajta."
+        assert data["specs"] == [
+            {"name": "Nosivost", "description": "5 t"}
+        ]
+        assert data["scope"] == ["Mašina", "Pribor"]
+        assert row["site_product_id"] == SITE_ID
+        assert row["description"].startswith(f"**{name}**")
+        assert "**TEHNIČKE SPECIFIKACIJE:**" in row["description"]
+        assert "**OBIM ISPORUKE:**" in row["description"]
     finally:
         _cleanup(name)
 
@@ -143,6 +192,25 @@ def test_product_sync_js_redirects_and_requires_brand_category(client):
     assert "Kategorija je obavezna" in html
     assert 'id="add-brand" required' in html
     assert 'id="add-cat" required' in html
+    for marker in (
+        'id="add-source-short"',
+        'id="add-source-long"',
+        'id="add-source-scope"',
+        'data-copy-target="add-source-short"',
+        'id="add-subtitle"',
+        'id="add-intro"',
+        'id="add-specs-rows"',
+        'id="add-scope-rows"',
+        'id="add-spec-row-template"',
+        'id="add-scope-row-template"',
+        "/api/v1/sync/product_source?site_id=",
+        "js/description_rows.js",
+        "description_structured",
+        "specifications: specifications",
+        "scope_of_delivery: scopeOfDelivery",
+    ):
+        assert marker in html
+    assert 'id="add-desc"' not in html
 
 
 def test_link_modal_load_callback_passes_options_as_single_argument(client):

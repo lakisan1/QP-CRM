@@ -8,6 +8,7 @@ from flask import render_template, request, send_file, url_for
 from weasyprint import HTML, CSS
 
 from qp_crm.shared.utils import format_amount, format_date
+from qp_crm.services import product_description_service as description_service
 
 from ..app import bp, BASE_DIR, APP_ASSETS_DIR, IMAGE_DIR, get_country_list, get_date_format, get_db
 
@@ -52,6 +53,8 @@ def offer_pdf(offer_id):
                 d["item_photo_uri"] = None
         else:
             d["item_photo_uri"] = None
+        d["item_description"] = description_service.strip_duplicate_title(
+            d.get("item_description") or "", d.get("item_name") or "")
         items_for_pdf.append(d)
 
     # ---- Template Selection ----
@@ -191,6 +194,8 @@ def offer_pdf_cenovnik(offer_id):
                                    if os.path.isfile(full_path) else None)
         else:
             d["item_photo_uri"] = None
+        d["item_description"] = description_service.strip_duplicate_title(
+            d.get("item_description") or "", d.get("item_name") or "")
         items_for_pdf.append(d)
     cur.execute("SELECT value FROM global_settings WHERE key = 'language';")
     row = cur.fetchone()

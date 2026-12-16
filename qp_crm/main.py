@@ -263,6 +263,13 @@ if __name__ == "__main__":
 
     init_all_modules()
 
+    # Background Website Sync price scheduler (off unless an admin sets a
+    # 2 h / 24 h interval). Under gunicorn the same thread is started in
+    # gunicorn.conf.py's post_fork hook.
+    from qp_crm.services.site_price_sync_service import start_site_price_scheduler
+
+    start_site_price_scheduler()
+
     # We use run_simple to run the WSGI application
     # This replaces app.run() for the combined app
     print("-------------------------------------------------------")

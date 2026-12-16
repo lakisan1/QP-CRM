@@ -14,6 +14,7 @@ from qp_crm.shared.schema import (
 )
 from qp_crm.shared.utils import _, get_current_language
 from qp_crm.services import product_catalog_service as catalog
+from qp_crm.services import product_description_service as description_service
 from qp_crm.services import promotion_service
 
 from ..app import (
@@ -56,6 +57,141 @@ def _tracking_for_item_type(item_type):
     fixed.
     """
     return TRACKING_BY_ITEM_TYPE.get(item_type, "untracked")
+
+
+# ---------- STRUCTURED PRODUCT DESCRIPTION (2026-12-15) ----------
+# The description form manages structured fields; the generated Markdown stays
+# in products.description for every existing consumer (offers, API, search).
+# Rows with description_data IS NULL keep their old free-text description as
+# "legacy" until the user explicitly converts them.
+
+def _stored_description_data(product):
+    if product is None:
+        return None
+    try:
+        raw = product["description_data"]
+    except (KeyError, IndexError, TypeError):
+        raw = None
+    return description_service.parse_stored_description_data(raw)
+
+
+def _description_context(product, *, structured_override=None,
+                         conversion_pending=False):
+    if structured_override is not None:
+        return {
+            "structured_description":
+                description_service.normalize_description_data(structured_override),
+            "is_legacy_description": False,
+            "legacy_description": "",
+            "description_conversion_pending": conversion_pending,
+        }
+    stored = _stored_description_data(product)
+    if stored is not None:
+        return {
+            "structured_description": stored,
+            "is_legacy_description": False,
+            "legacy_description": "",
+            "description_conversion_pending": conversion_pending,
+        }
+    legacy = ""
+    if product is not None:
+        try:
+            legacy = product["description"] or ""
+        except (KeyError, IndexError, TypeError):
+            legacy = ""
+    if legacy.strip():
+        return {
+            "structured_description":
+                description_service.empty_description_data(),
+            "is_legacy_description": True,
+            "legacy_description": legacy,
+            "description_conversion_pending": False,
+        }
+    return {
+        "structured_description":
+            description_service.empty_description_data(),
+        "is_legacy_description": False,
+        "legacy_description": "",
+        "description_conversion_pending": False,
+    }
+
+
+def _extra_urls_from_product(product):
+    values = []
+    for index in range(1, 4):
+        try:
+            values.append(product[f"extra_url_{index}"] or "")
+        except (KeyError, IndexError, TypeError):
+            values.append("")
+    return values
+
+
+def _render_product_form(product, categories, brand_options, **extra):
+    structured_override = extra.pop("structured_override", None)
+    conversion_pending = extra.pop("conversion_pending", False)
+    conversion_unrecognized = extra.pop("conversion_unrecognized", False)
+    legacy_source_description = extra.pop("legacy_source_description", None)
+    extra_urls = extra.pop("extra_urls", None)
+    if legacy_source_description is None:
+        legacy_source_description = request.form.get("conversion_source") or None
+    if request.form.get("conversion_unrecognized") == "1":
+        conversion_unrecognized = True
+    if legacy_source_description:
+        conversion_pending = True
+    if extra_urls is None:
+        extra_urls = _extra_urls_from_product(product)
+    context = _description_context(
+        product,
+        structured_override=structured_override,
+        conversion_pending=conversion_pending,
+    )
+    return render_template(
+        "pricing/product_form.html",
+        categories=categories,
+        brand_options=brand_options,
+        product=product,
+        extra_urls=extra_urls,
+        legacy_source_description=legacy_source_description or "",
+        conversion_unrecognized=conversion_unrecognized,
+        **context,
+        **extra,
+    )
+
+
+def _description_from_post(form, product, name):
+    """Resolve the posted description into generated text + stored JSON.
+
+    The new form always posts ``description_mode=structured``.  Direct
+    posts that only carry the old ``description`` field stay legacy so API /
+    import-style callers keep their old behaviour.
+    """
+    hint = (form.get("description_mode") or "").strip().lower()
+    has_structured = description_service.form_has_structured_fields(form)
+    current = _stored_description_data(product)
+
+    if hint == "structured" or (hint != "legacy" and has_structured):
+        structured = description_service.extract_description_form(form)
+        return (
+            description_service.build_description(name, structured),
+            description_service.dump_description_data(structured),
+        )
+    if hint == "legacy" or "description" in form:
+        raw = (form.get("description") or "") if "description" in form else ""
+        if not raw and product is not None and "description" not in form:
+            raw = product["description"] or ""
+        return raw, None
+    if current is not None:
+        return (
+            description_service.build_description(name, current),
+            description_service.dump_description_data(current),
+        )
+    if product is not None:
+        return product["description"] or "", None
+    structured = description_service.empty_description_data()
+    return (
+        description_service.build_description(name, structured),
+        description_service.dump_description_data(structured),
+    )
 
 
 # ---------- PRICE CALCULATION HELPERS ----------
@@ -774,7 +910,9 @@ def add_product():
     if request.method == "POST":
         lang = get_current_language()
         name = (request.form.get("name") or "").strip()
-        description = request.form.get("description") or ""
+        description, description_data = _description_from_post(
+            request.form, None, name)
+        extra_urls = description_service.extract_extra_urls(request.form)
         category = request.form.get("category") or ""
         brand = request.form.get("brand") or ""
         # website_url is derived from the site link (product_sync); a
@@ -799,52 +937,61 @@ def add_product():
 
         if item_type not in ITEM_TYPE_VALUES:
             conn.close()
-            return render_template(
-                "pricing/product_form.html",
-                categories=categories,
-                brand_options=brand_options,
+            return _render_product_form(
                 product={
                     "name": name, "description": description, "category": category,
+                    "description_data": description_data,
                     "brand": brand, "website_url": website_url,
                     "manufacturer_url": manufacturer_url, "product_code": product_code,
                     "item_type": item_type, "id": None,
                     "tracking_regime": tracking_regime, "min_stock": min_stock,
                     "unit_base": unit_base, "pack_size": pack_size,
+                    "extra_url_1": extra_urls[0],
+                    "extra_url_2": extra_urls[1],
+                    "extra_url_3": extra_urls[2],
                 },
+                categories=categories,
+                brand_options=brand_options,
                 error="Vrsta stavke je obavezna: fizički proizvod ili usluga."
             )
 
         if not category:
             conn.close()
-            return render_template(
-                "pricing/product_form.html",
-                categories=categories,
-                brand_options=brand_options,
+            return _render_product_form(
                 product={
                     "name": name, "description": description, "category": category,
+                    "description_data": description_data,
                     "brand": brand, "website_url": website_url,
                     "manufacturer_url": manufacturer_url, "product_code": product_code,
                     "item_type": item_type, "id": None,
                     "tracking_regime": tracking_regime, "min_stock": min_stock,
                     "unit_base": unit_base, "pack_size": pack_size,
+                    "extra_url_1": extra_urls[0],
+                    "extra_url_2": extra_urls[1],
+                    "extra_url_3": extra_urls[2],
                 },
+                categories=categories,
+                brand_options=brand_options,
                 error="Kategorija je obavezna."
             )
 
         if not brand:
             conn.close()
-            return render_template(
-                "pricing/product_form.html",
-                categories=categories,
-                brand_options=brand_options,
+            return _render_product_form(
                 product={
                     "name": name, "description": description, "category": category,
+                    "description_data": description_data,
                     "brand": brand, "website_url": website_url,
                     "manufacturer_url": manufacturer_url, "product_code": product_code,
                     "item_type": item_type, "id": None,
                     "tracking_regime": tracking_regime, "min_stock": min_stock,
                     "unit_base": unit_base, "pack_size": pack_size,
+                    "extra_url_1": extra_urls[0],
+                    "extra_url_2": extra_urls[1],
+                    "extra_url_3": extra_urls[2],
                 },
+                categories=categories,
+                brand_options=brand_options,
                 error="Brend je obavezan."
             )
 
@@ -856,11 +1003,21 @@ def add_product():
 
         if existing:
             conn.close()
-            return render_template(
-                "pricing/product_form.html",
+            return _render_product_form(
+                product={
+                    "name": name, "description": description, "category": category,
+                    "description_data": description_data,
+                    "brand": brand, "website_url": website_url,
+                    "manufacturer_url": manufacturer_url, "product_code": product_code,
+                    "item_type": item_type, "id": None,
+                    "tracking_regime": tracking_regime, "min_stock": min_stock,
+                    "unit_base": unit_base, "pack_size": pack_size,
+                    "extra_url_1": extra_urls[0],
+                    "extra_url_2": extra_urls[1],
+                    "extra_url_3": extra_urls[2],
+                },
                 categories=categories,
                 brand_options=brand_options,
-                product=None,
                 error=_("A product with this name already exists.", lang)
             )
 
@@ -873,18 +1030,21 @@ def add_product():
         if similar and request.form.get("confirm_similar") != "1":
             temp_product = {
                 "name": name, "description": description, "category": category,
+                "description_data": description_data,
                 "brand": brand, "website_url": None,
                 "manufacturer_url": manufacturer_url, "product_code": product_code,
                 "item_type": item_type, "id": None,
                 "tracking_regime": tracking_regime, "min_stock": min_stock,
                 "unit_base": unit_base, "pack_size": pack_size,
+                "extra_url_1": extra_urls[0],
+                "extra_url_2": extra_urls[1],
+                "extra_url_3": extra_urls[2],
             }
             conn.close()
-            return render_template(
-                "pricing/product_form.html",
+            return _render_product_form(
+                temp_product,
                 categories=categories,
                 brand_options=brand_options,
-                product=temp_product,
                 similar_products=similar,
                 needs_similar_confirm=True,
             )
@@ -916,6 +1076,7 @@ def add_product():
             temp_product = {
                 "name": name,
                 "description": description,
+                "description_data": description_data,
                 "category": category,
                 "brand": brand,
                 "website_url": website_url,
@@ -926,25 +1087,31 @@ def add_product():
                 "min_stock": min_stock,
                 "unit_base": unit_base,
                 "pack_size": pack_size,
+                "extra_url_1": extra_urls[0],
+                "extra_url_2": extra_urls[1],
+                "extra_url_3": extra_urls[2],
                 "id": None
             }
             conn.close()
-            return render_template(
-                "pricing/product_form.html",
+            return _render_product_form(
+                temp_product,
                 categories=categories,
                 brand_options=brand_options,
-                product=temp_product,
                 error=str(e)
             )
 
         cur.execute("""
             INSERT INTO products (name, description, category, brand, photo_path,
                                   manufacturer_url, product_code, item_type,
-                                  tracking_regime, min_stock, unit_base, pack_size)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                                  tracking_regime, min_stock, unit_base, pack_size,
+                                  description_data, extra_url_1, extra_url_2,
+                                  extra_url_3)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """, (name, description, category, brand, photo_path,
               manufacturer_url, product_code, item_type,
-              tracking_regime, min_stock, unit_base, pack_size))
+              tracking_regime, min_stock, unit_base, pack_size,
+              description_data, extra_urls[0] or None,
+              extra_urls[1] or None, extra_urls[2] or None))
         
         new_product_id = cur.lastrowid
         conn.commit()
@@ -978,17 +1145,22 @@ def add_product():
             product["photo_path"] = None
             product["photo_url"] = ""
             product["id"] = None
+            if (product.get("description_data") is None
+                    and (product.get("description") or "").strip()):
+                converted = description_service.parse_legacy_description(
+                    product["description"], row["name"])
+                product["description_data"] = (
+                    description_service.dump_description_data(converted))
             
     conn.close()
 
     categories = [row["category"] for row in cat_rows]
     brand_options = [row["name"] for row in brand_rows]
 
-    return render_template(
-        "pricing/product_form.html",
+    return _render_product_form(
+        product,
         categories=categories,
         brand_options=brand_options,
-        product=product
     )
 
 @bp.route("/products/<int:product_id>/edit", methods=["GET", "POST"])
@@ -1014,7 +1186,9 @@ def edit_product(product_id):
     if request.method == "POST":
         lang = get_current_language()
         name = (request.form.get("name") or "").strip()
-        description = request.form.get("description") or ""
+        description, description_data = _description_from_post(
+            request.form, product, name)
+        extra_urls = description_service.extract_extra_urls(request.form)
         category = request.form.get("category") or ""
         brand = request.form.get("brand") or ""
         # Keep the site-derived cache; never accept a manual URL.
@@ -1039,17 +1213,20 @@ def edit_product(product_id):
             product_dict = dict(product)
             product_dict.update({
                 "name": name, "description": description, "category": category,
+                "description_data": description_data,
                 "brand": brand, "website_url": website_url,
                 "manufacturer_url": manufacturer_url, "product_code": product_code,
                 "item_type": item_type,
                 "tracking_regime": tracking_regime, "min_stock": min_stock,
                 "unit_base": unit_base, "pack_size": pack_size,
+                "extra_url_1": extra_urls[0],
+                "extra_url_2": extra_urls[1],
+                "extra_url_3": extra_urls[2],
             })
-            return render_template(
-                "pricing/product_form.html",
+            return _render_product_form(
+                product_dict,
                 categories=categories,
                 brand_options=brand_options,
-                product=product_dict,
                 error="Vrsta stavke je obavezna: fizički proizvod ili usluga."
             )
 
@@ -1057,17 +1234,20 @@ def edit_product(product_id):
             product_dict = dict(product)
             product_dict.update({
                 "name": name, "description": description, "category": category,
+                "description_data": description_data,
                 "brand": brand, "website_url": website_url,
                 "manufacturer_url": manufacturer_url, "product_code": product_code,
                 "item_type": item_type,
                 "tracking_regime": tracking_regime, "min_stock": min_stock,
                 "unit_base": unit_base, "pack_size": pack_size,
+                "extra_url_1": extra_urls[0],
+                "extra_url_2": extra_urls[1],
+                "extra_url_3": extra_urls[2],
             })
-            return render_template(
-                "pricing/product_form.html",
+            return _render_product_form(
+                product_dict,
                 categories=categories,
                 brand_options=brand_options,
-                product=product_dict,
                 error="Kategorija je obavezna."
             )
 
@@ -1075,17 +1255,20 @@ def edit_product(product_id):
             product_dict = dict(product)
             product_dict.update({
                 "name": name, "description": description, "category": category,
+                "description_data": description_data,
                 "brand": brand, "website_url": website_url,
                 "manufacturer_url": manufacturer_url, "product_code": product_code,
                 "item_type": item_type,
                 "tracking_regime": tracking_regime, "min_stock": min_stock,
                 "unit_base": unit_base, "pack_size": pack_size,
+                "extra_url_1": extra_urls[0],
+                "extra_url_2": extra_urls[1],
+                "extra_url_3": extra_urls[2],
             })
-            return render_template(
-                "pricing/product_form.html",
+            return _render_product_form(
+                product_dict,
                 categories=categories,
                 brand_options=brand_options,
-                product=product_dict,
                 error="Brend je obavezan."
             )
 
@@ -1109,6 +1292,7 @@ def edit_product(product_id):
             product_dict = dict(product)
             product_dict["name"] = name
             product_dict["description"] = description
+            product_dict["description_data"] = description_data
             product_dict["category"] = category
             product_dict["brand"] = brand
             product_dict["website_url"] = website_url
@@ -1119,12 +1303,14 @@ def edit_product(product_id):
             product_dict["min_stock"] = min_stock
             product_dict["unit_base"] = unit_base
             product_dict["pack_size"] = pack_size
+            product_dict["extra_url_1"] = extra_urls[0]
+            product_dict["extra_url_2"] = extra_urls[1]
+            product_dict["extra_url_3"] = extra_urls[2]
             
-            return render_template(
-                "pricing/product_form.html",
+            return _render_product_form(
+                product_dict,
                 categories=categories,
                 brand_options=brand_options,
-                product=product_dict,
                 error=_("Another product with this name already exists.", lang)
             )
 
@@ -1144,18 +1330,21 @@ def edit_product(product_id):
             product_dict = dict(product)
             product_dict.update({
                 "name": name, "description": description, "category": category,
+                "description_data": description_data,
                 "brand": brand, "website_url": website_url,
                 "manufacturer_url": manufacturer_url, "product_code": product_code,
                 "item_type": item_type,
                 "tracking_regime": tracking_regime, "min_stock": min_stock,
                 "unit_base": unit_base, "pack_size": pack_size,
+                "extra_url_1": extra_urls[0],
+                "extra_url_2": extra_urls[1],
+                "extra_url_3": extra_urls[2],
             })
             conn.close()
-            return render_template(
-                "pricing/product_form.html",
+            return _render_product_form(
+                product_dict,
                 categories=categories,
                 brand_options=brand_options,
-                product=product_dict,
                 similar_products=similar,
                 needs_similar_confirm=True,
             )
@@ -1212,6 +1401,7 @@ def edit_product(product_id):
             product = dict(product)
             product["name"] = name
             product["description"] = description
+            product["description_data"] = description_data
             product["category"] = category
             product["brand"] = brand
             product["website_url"] = website_url
@@ -1222,14 +1412,16 @@ def edit_product(product_id):
             product["min_stock"] = min_stock
             product["unit_base"] = unit_base
             product["pack_size"] = pack_size
+            product["extra_url_1"] = extra_urls[0]
+            product["extra_url_2"] = extra_urls[1]
+            product["extra_url_3"] = extra_urls[2]
             product["photo_url"] = photo_url # Carry over the failed URL so user can see/fix it
             
             conn.close()
-            return render_template(
-                "pricing/product_form.html",
+            return _render_product_form(
+                product,
                 categories=categories,
                 brand_options=brand_options,
-                product=product,
                 error=str(e)
             )
 
@@ -1246,11 +1438,16 @@ def edit_product(product_id):
             UPDATE products
             SET name = ?, description = ?, category = ?, brand = ?, photo_path = ?,
                 manufacturer_url = ?, product_code = ?, item_type = ?,
-                tracking_regime = ?, min_stock = ?, unit_base = ?, pack_size = ?
+                tracking_regime = ?, min_stock = ?, unit_base = ?, pack_size = ?,
+                description_data = ?, extra_url_1 = ?, extra_url_2 = ?,
+                extra_url_3 = ?
             WHERE id = ?;
         """, (name, description, category, brand, photo_path,
               manufacturer_url, product_code, item_type,
-              tracking_regime, min_stock, unit_base, pack_size, product_id))
+              tracking_regime, min_stock, unit_base, pack_size,
+              description_data, extra_urls[0] or None,
+              extra_urls[1] or None, extra_urls[2] or None,
+              product_id))
         conn.commit()
         conn.close()
 
@@ -1270,13 +1467,31 @@ def edit_product(product_id):
     brand_rows = cur.fetchall()
     brand_options = [row["name"] for row in brand_rows]
 
+    conversion_pending = False
+    conversion_unrecognized = False
+    legacy_source_description = ""
+    if (request.args.get("convert_description")
+            and product["description_data"] is None
+            and (product["description"] or "").strip()):
+        legacy_source_description = product["description"]
+        converted = description_service.parse_legacy_description(
+            product["description"], product["name"])
+        conversion_unrecognized = (
+            not converted["specs"] and not converted["scope"])
+        product = dict(product)
+        product["description_data"] = (
+            description_service.dump_description_data(converted))
+        conversion_pending = True
+
     conn.close()
 
-    return render_template(
-        "pricing/product_form.html",
+    return _render_product_form(
+        product,
         categories=categories,
         brand_options=brand_options,
-        product=product
+        conversion_pending=conversion_pending,
+        conversion_unrecognized=conversion_unrecognized,
+        legacy_source_description=legacy_source_description,
     )
 
 

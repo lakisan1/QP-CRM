@@ -132,13 +132,17 @@ def brands():
     if request.method == "POST":
         name = (request.form.get("name") or "").strip()
         old_name = (request.form.get("old_name") or "").strip()
+        about = (request.form.get("about") or "").strip()
 
         if name:
             if old_name and old_name != name:
                 # Rename brand: update brands table and products that use it
                 try:
-                    # Update brand name
-                    cur.execute("UPDATE brands SET name = ? WHERE name = ?;", (name, old_name))
+                    # Update brand name and its "O proizvođaču" text
+                    cur.execute(
+                        "UPDATE brands SET name = ?, about = ? WHERE name = ?;",
+                        (name, about, old_name),
+                    )
                     # Update products that referenced the old brand
                     cur.execute("UPDATE products SET brand = ? WHERE brand = ?;", (name, old_name))
                     conn.commit()
@@ -146,15 +150,16 @@ def brands():
                     # New name already exists as a brand – do nothing or handle as needed
                     conn.rollback()
             else:
-                # Just insert new brand (ignore if it already exists)
+                # Insert a new brand, or update its "O proizvođaču" text when
+                # the same brand is saved again from the edit form.
                 cur.execute("""
-                    INSERT INTO brands (name)
-                    VALUES (?)
-                    ON CONFLICT(name) DO NOTHING;
-                """, (name,))
+                    INSERT INTO brands (name, about)
+                    VALUES (?, ?)
+                    ON CONFLICT(name) DO UPDATE SET about = excluded.about;
+                """, (name, about))
                 conn.commit()
 
-    cur.execute("SELECT name FROM brands ORDER BY name;")
+    cur.execute("SELECT name, about FROM brands ORDER BY name;")
     rows = cur.fetchall()
     conn.close()
 

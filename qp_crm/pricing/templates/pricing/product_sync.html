@@ -1,31 +1,108 @@
 {% extends "pricing/base.html" %}
+{% from "pricing/_description_rows.html" import spec_row, scope_row %}
 {% block title %}Sync Sajt ↔ CRM{% endblock %}
 {% block content %}
 <style>
+    .sync-controls-card { padding: 18px 24px; }
     .sync-toolbar {
         display: flex;
         flex-wrap: wrap;
         gap: 10px;
         align-items: center;
-        margin-bottom: 16px;
     }
-    .sync-toolbar input[type="text"] {
-        padding: 8px;
-        min-width: 240px;
-        border: 1px solid var(--input-border, #444);
-        border-radius: 6px;
-        background: var(--bg-input, #2a2a2a);
-        color: var(--text-main, #eee);
+    .sync-toolbar .btn { white-space: nowrap; }
+    .sync-search-row { margin-top: 14px; }
+    .sync-search-row input[type="text"] {
+        margin-bottom: 0;
+        width: 280px;
     }
-    .sync-toolbar .btn {
+    .sync-table-card { padding: 20px 24px; }
+    .sync-meta { color: var(--text-muted, #888); margin-bottom: 12px; }
+    .sync-table {
+        table-layout: fixed;
+        width: 100%;
+        margin-top: 0;
+        border-top-left-radius: 0;
+        border-top-right-radius: 0;
+    }
+    .sync-table th, .sync-table td {
+        padding: 9px 10px;
+        vertical-align: middle;
+    }
+    .sync-table .side-start {
+        border-left: 2px solid var(--accent-primary, #3498db);
+    }
+    /* Big, sticky CRM / WEB / Akcija heading strip above the table. The
+       percentages match the table's colgroup (18+11+12 = 41% per side,
+       18% action), so the labels stay aligned with their halves while
+       scrolling. */
+    .sync-sticky-head {
+        position: sticky;
+        top: var(--app-header-offset, 68px);
+        z-index: 20;
+        display: grid;
+        grid-template-columns: 41% 41% 18%;
+        background-color: var(--bg-card, #2c2c2c);
+        border: 1px solid var(--border-color, #444);
+        border-bottom: none;
+        border-radius: 8px 8px 0 0;
+        overflow: hidden;
+    }
+    .sync-sticky-head > div {
+        padding: 10px 12px;
+        text-align: center;
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+    }
+    .sync-sticky-crm {
+        color: var(--accent-primary, #3498db);
+        border-bottom: 2px solid var(--accent-primary, #3498db);
+    }
+    .sync-sticky-web {
+        color: var(--accent-success, #2ecc71);
+        border-left: 2px solid var(--accent-primary, #3498db);
+        border-bottom: 2px solid var(--accent-success, #2ecc71);
+    }
+    .sync-sticky-action {
+        color: var(--accent-warning, #dfa537);
+        border-left: 2px solid var(--accent-warning, #dfa537);
+        border-bottom: 2px solid var(--accent-warning, #dfa537);
+        background-color: var(--bg-input, #3a3a3a);
+    }
+    .sync-table th.action-head {
+        color: var(--accent-warning, #dfa537);
+        border-left: 2px solid var(--accent-warning, #dfa537);
+        background-color: var(--bg-input, #3a3a3a);
+    }
+    .sync-table .empty-col,
+    .sync-table .empty-side {
+        color: var(--text-muted, #888);
+        font-style: italic;
+    }
+    .sync-table .empty-side { text-align: center; }
+    .sync-table .action-cell {
         white-space: nowrap;
+        border-left: 2px solid var(--accent-warning, #dfa537);
+        background-color: var(--bg-input, #3a3a3a);
     }
-    .filter-group { display: flex; gap: 4px; }
-    .filter-group .btn { padding: 6px 12px; }
-    .filter-group .btn.active {
-        outline: 2px solid var(--accent-primary, #3498db);
-        outline-offset: 2px;
+    .sync-table tr:hover .action-cell {
+        background-color: var(--table-hover, #37373d);
     }
+    .sync-table .action-cell .btn { margin: 2px 4px 2px 0; }
+    .sync-table .sync-note { color: var(--text-muted, #888); font-size: 12px; }
+    .sync-table col.col-name { width: 18%; }
+    .sync-table col.col-brand { width: 11%; }
+    .sync-table col.col-cat { width: 12%; }
+    .sync-table col.col-action { width: 18%; }
+    .sync-empty {
+        color: var(--text-muted, #888);
+        text-align: center;
+        padding: 28px 10px;
+        margin: 0;
+    }
+    .sync-muted { color: var(--text-muted, #888); }
     .badge {
         display: inline-block; padding: 2px 8px;
         border-radius: 10px; font-size: 12px;
@@ -33,17 +110,9 @@
     .badge-suggest { background: var(--accent-warning, #f1c40f); color: #222; }
     .badge-missing { background: var(--accent-danger, #e74c3c); color: #fff; }
 
-    .sync-table td, .sync-table th { padding: 8px 10px; vertical-align: middle; }
     .sync-table td img {
         max-height: 50px; max-width: 50px; border-radius: 4px;
     }
-    .sync-table .empty-col { color: #888; font-style: italic; }
-    .section-header {
-        margin-top: 24px; font-weight: bold;
-        color: var(--accent-primary, #3498db);
-    }
-    .section-header .count { color: var(--text-muted, #888); font-weight: normal; }
-    .action-cell { white-space: nowrap; }
 
     /* Modal / dialog */
     .modal-overlay {
@@ -68,6 +137,43 @@
     .modal-box img { max-height: 120px; border-radius: 6px; margin-top: 6px; }
     .modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
 
+    .add-modal-box { max-width: 1160px; width: 96%; }
+    .add-modal-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+        gap: 18px;
+        align-items: start;
+        margin-top: 14px;
+    }
+    .add-source-pane, .add-target-pane { min-width: 0; }
+    .add-pane-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 8px;
+    }
+    .add-pane-head h4 { margin: 0; }
+    .add-meta-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+    }
+    .add-meta-row > div { min-width: 0; }
+    .add-source-pane .site-source-block:first-of-type { margin-top: 0; }
+    .add-modal-box .site-source-text { min-height: 70px; }
+    .add-source-pane .description-hint { margin-bottom: 8px; }
+    .add-source-status.is-error {
+        color: var(--accent-danger, #e74c3c);
+    }
+    .add-target-pane .description-block { margin-top: 14px; }
+    .add-target-pane .description-subheading { margin: 0; }
+    @media (max-width: 900px) {
+        .add-modal-grid { grid-template-columns: 1fr; }
+        .add-meta-row { grid-template-columns: 1fr; }
+    }
+
     .msg { padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; font-weight: bold; }
     .msg-error { background: var(--accent-danger, #e74c3c); color: #fff; }
     .msg-success { background: var(--accent-success, #2ecc71); color: #fff; }
@@ -75,23 +181,42 @@
 </style>
 
 <h2>Sync Sajt ↔ CRM (Proizvodi)</h2>
-<p style="color: var(--text-muted, #888);">
-    Ručno poređenje proizvoda iz CRM-a i sa sajta autoservisnaoprema.com.
-    Podaci sa sajta se povlače <strong>samo</strong> klikom na „Osveži sa sajta" — nikad automatski.
-    Kada se proizvod poveže sa sajtom, njegov <strong>website_url</strong> se
-    automatski prepisuje iz veze; ručno se ne unosi.
-</p>
 
-<div class="sync-toolbar">
-    <button class="btn btn-primary" id="btn-fetch">🔄 Osveži sa sajta</button>
-    <div class="filter-group">
-        <button class="btn btn-secondary filter-btn active" data-filter="all">Svi</button>
-        <button class="btn btn-secondary filter-btn" data-filter="unlinked">Nepovezani</button>
-        <button class="btn btn-secondary filter-btn" data-filter="crm_missing">Fali u CRM-u</button>
-        <button class="btn btn-secondary filter-btn" data-filter="site_missing">Fali na sajtu</button>
+<div class="card sync-controls-card">
+    <div class="sync-toolbar">
+        <button class="btn btn-primary" id="btn-fetch">🔄 Osveži sa sajta</button>
     </div>
-    <input type="text" id="search-q" placeholder="Pretraga po imenu (obe strane)...">
-    <button class="btn btn-secondary" id="btn-search">Pretraži</button>
+
+    <div class="itemtype-row">
+        <span class="itemtype-row-label">Filteri:</span>
+        <div class="itemtype-chips" role="radiogroup" aria-label="Filter proizvoda">
+            <label class="type-chip">
+                <input type="radio" name="sync-filter" value="all">
+                <span>Svi</span>
+            </label>
+            <label class="type-chip">
+                <input type="radio" name="sync-filter" value="suggested" checked>
+                <span>Predlozi</span>
+            </label>
+            <label class="type-chip">
+                <input type="radio" name="sync-filter" value="crm_missing">
+                <span>Fali u CRM-u</span>
+            </label>
+            <label class="type-chip">
+                <input type="radio" name="sync-filter" value="site_missing">
+                <span>Fali na sajtu</span>
+            </label>
+        </div>
+    </div>
+
+    <div class="filter-row sync-search-row">
+        <label style="display:flex;flex-direction:row;align-items:center;gap:10px;">
+            <span style="font-weight:500;font-size:14px;white-space:nowrap;">Pretraga:</span>
+            <input type="text" id="search-q" placeholder="Pretraga po imenu (min. 3 znaka)..."
+                   aria-label="Pretraga po imenu" autocomplete="off" style="margin-bottom:0;width:280px;">
+        </label>
+        <button type="button" class="btn btn-secondary" id="btn-reset-search">Resetuj pretragu</button>
+    </div>
 </div>
 
 <div id="msg-area"></div>
@@ -115,41 +240,140 @@
 
 <!-- Dodaj u CRM modal -->
 <div class="modal-overlay" id="add-modal">
-    <div class="modal-box">
+    <div class="modal-box add-modal-box">
         <h3>Dodaj u CRM</h3>
         <p style="color: var(--text-muted, #888);">
             Sajt proizvod: <strong id="add-site-name"></strong> (ID: <span id="add-site-id"></span>)
         </p>
         <label>Naziv proizvoda</label>
         <input type="text" id="add-name">
-        <label>Opis</label>
-        <textarea id="add-desc"></textarea>
         {# Brand and category are REQUIRED for products created from the sync
            modal (user request 2026-11-06) — the API refuses them too, so a
            bypassed/blocked JS cannot save an unclassified product. #}
-        <label>Brend <span style="color: var(--accent-danger, #e25555);">*</span></label>
-        <select id="add-brand" required><option value="">— izaberi brend —</option></select>
-        <label>Kategorija <span style="color: var(--accent-danger, #e25555);">*</span></label>
-        <select id="add-cat" required><option value="">— izaberi kategoriju —</option></select>
+        <div class="add-meta-row">
+            <div>
+                <label>Brend <span style="color: var(--accent-danger, #e25555);">*</span></label>
+                <select id="add-brand" required><option value="">— izaberi brend —</option></select>
+            </div>
+            <div>
+                <label>Kategorija <span style="color: var(--accent-danger, #e25555);">*</span></label>
+                <select id="add-cat" required><option value="">— izaberi kategoriju —</option></select>
+            </div>
+        </div>
         <img id="add-img" alt="Slika proizvoda" style="display:none;">
         <div id="add-generating" style="display:none;margin-top:10px;color:var(--accent-primary,#3498db);font-weight:bold;">
-            ⏳ Generišem podatke sa sajta...
+            ⏳ Učitavam podatke sa sajta...
+        </div>
+        <div class="add-modal-grid">
+            <section class="add-source-pane" aria-label="Podaci sa sajta">
+                <div class="add-pane-head">
+                    <h4>Podaci sa sajta</h4>
+                    <button type="button" class="btn btn-sm btn-secondary"
+                        id="add-source-reload">Ponovo učitaj</button>
+                </div>
+                <p class="description-hint">
+                    Kopiraj tekstove sa sajta u polja desno. Ništa se ne upisuje automatski.
+                </p>
+                <p class="description-hint add-source-status" id="add-source-status"
+                    role="status">Učitavam tekst sa sajta...</p>
+                <div class="site-source-block">
+                    <div class="site-source-block-head">
+                        <label for="add-source-short">Kratak opis sa sajta</label>
+                        <button type="button"
+                            class="btn btn-sm btn-primary site-source-copy"
+                            data-copy-target="add-source-short">Kopiraj</button>
+                    </div>
+                    <textarea id="add-source-short" class="site-source-text"
+                        readonly spellcheck="false" rows="3"></textarea>
+                </div>
+                <div class="site-source-block">
+                    <div class="site-source-block-head">
+                        <label for="add-source-long">Opis sa sajta</label>
+                        <button type="button"
+                            class="btn btn-sm btn-primary site-source-copy"
+                            data-copy-target="add-source-long">Kopiraj</button>
+                    </div>
+                    <textarea id="add-source-long" class="site-source-text"
+                        readonly spellcheck="false" rows="8"></textarea>
+                </div>
+                <div class="site-source-block">
+                    <div class="site-source-block-head">
+                        <label for="add-source-scope">Obim isporuke sa sajta</label>
+                        <button type="button"
+                            class="btn btn-sm btn-primary site-source-copy"
+                            data-copy-target="add-source-scope">Kopiraj</button>
+                    </div>
+                    <textarea id="add-source-scope" class="site-source-text"
+                        readonly spellcheck="false" rows="3"></textarea>
+                </div>
+            </section>
+            <section class="add-target-pane" aria-label="Strukturirani opis">
+                <div class="add-pane-head">
+                    <h4>Opis proizvoda</h4>
+                </div>
+                <label for="add-subtitle">Podnaslov</label>
+                <input type="text" id="add-subtitle" autocomplete="off">
+                <label for="add-intro">Uvodni opis</label>
+                <textarea id="add-intro" rows="5"></textarea>
+                <div class="description-block" id="add-specs-block">
+                    <div class="description-block-head">
+                        <h3 class="description-subheading">Tehničke specifikacije</h3>
+                        <small class="description-counter" id="add-specs-row-counter"
+                            aria-live="polite"></small>
+                    </div>
+                    <div class="description-rows-scroll">
+                        <table class="description-rows-table" id="add-specs-table">
+                            <thead>
+                                <tr>
+                                    <th>Parametar</th>
+                                    <th>Specifikacija</th>
+                                    <th class="description-actions-head"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="add-specs-rows"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <template id="add-spec-row-template">{{ spec_row() }}</template>
+                <div class="description-block" id="add-scope-block">
+                    <div class="description-block-head">
+                        <h3 class="description-subheading">Obim isporuke</h3>
+                        <small class="description-counter" id="add-scope-row-counter"
+                            aria-live="polite"></small>
+                    </div>
+                    <div class="description-rows-scroll">
+                        <table class="description-rows-table" id="add-scope-table">
+                            <thead>
+                                <tr>
+                                    <th>Stavka</th>
+                                    <th class="description-actions-head"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="add-scope-rows"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <template id="add-scope-row-template">{{ scope_row() }}</template>
+            </section>
         </div>
         <div class="modal-actions">
             <button class="btn btn-secondary" id="add-cancel">Otkaži</button>
-            <button class="btn btn-success" id="add-save">Dodaj u CRM</button>
+            <button class="btn btn-primary" id="add-save">Dodaj u CRM</button>
         </div>
     </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/description_rows.js') }}"></script>
 <script>
     // Same-origin calls to /api/v1 authenticate by the logged-in session
     // (the legacy global API key was removed) -- no key in the page source.
-    let currentFilter = 'all';
+    let currentFilter = 'suggested';
     let currentQ = '';
     let brands = [];
     let categories = [];
     let currentTableData = null;
+    let tableRequestId = 0;
+    const crmProductUrlTemplate = {{ url_for('pricing.price_history', product_id=0)|tojson }};
 
     function apiFetch(url, opts) {
         opts = opts || {};
@@ -171,9 +395,25 @@
         return div.innerHTML;
     }
 
-    function rowCell(text, empty) {
-        if (empty) return '<td class="empty-col">—</td>';
-        return '<td>' + esc(text) + '</td>';
+    function valueCell(value) {
+        if (value == null || value === '') return '<td class="empty-col">—</td>';
+        return '<td>' + esc(value) + '</td>';
+    }
+
+    function sideNameCell(name, url, badge, sideStart, external) {
+        const cls = sideStart ? ' class="side-start"' : '';
+        let inner = esc(name);
+        if (url) {
+            inner = external
+                ? siteNameLink(name, url)
+                : '<a href="' + esc(url) + '">' + esc(name) + '</a>';
+        }
+        return '<td' + cls + '>' + inner + (badge || '') + '</td>';
+    }
+
+    function emptySide(sideStart) {
+        return '<td colspan="3" class="empty-side' +
+            (sideStart ? ' side-start' : '') + '">—</td>';
     }
 
     // Render site product name as a hyperlink to the site when url is available
@@ -184,103 +424,145 @@
         return '<a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer" title="Otvori proizvod na sajtu">' + safeName + '</a>';
     }
 
+    function crmProductUrl(productId) {
+        return crmProductUrlTemplate.replace('/0/', '/' + productId + '/');
+    }
+
     // Render the full table from the API response
+    function buildSyncRows(data) {
+        const rows = [];
+        for (const p of (data.pairs || [])) {
+            const isSuggested = p.suggested;
+            const isMissingSite = p.type === 'linked_missing_site';
+            let leftBadge = '';
+            if (isSuggested) {
+                leftBadge = ' <span class="badge badge-suggest">predlog</span>';
+            }
+            if (isMissingSite) {
+                leftBadge = ' <span class="badge badge-missing">fali na sajtu</span>'
+                    + (p.note ? ' <span class="sync-note">' + esc(p.note) + '</span>' : '');
+            }
+            let actions = '';
+            if (isMissingSite) {
+                actions += '<button class="btn btn-secondary btn-sm" data-unlink="'
+                    + p.product_id + '">Raskini vezu</button>';
+            } else {
+                if (isSuggested) {
+                    actions += '<button class="btn btn-success btn-sm" data-confirm="'
+                        + p.product_id + ',' + p.site_id + '">Potvrdi</button>';
+                }
+                actions += '<button class="btn btn-danger btn-sm" data-unlink="'
+                    + p.product_id + '">Raskini vezu</button>';
+            }
+            rows.push({
+                sortKey: (p.name || p.site_name || '').toLowerCase(),
+                left: {
+                    name: p.name, brand: p.brand, category: p.category,
+                    badge: leftBadge, url: crmProductUrl(p.product_id),
+                },
+                right: isMissingSite ? null : {
+                    name: p.site_name, url: p.site_url, brand: p.site_brand,
+                    category: p.site_cat, badge: '',
+                },
+                actions: actions,
+            });
+        }
+
+        for (const s of (data.site_only || [])) {
+            const badge = s.crm_linked_missing
+                ? ' <span class="badge badge-missing">CRM proizvod obrisan, veza sačuvana</span>'
+                : '';
+            rows.push({
+                sortKey: (s.site_name || '').toLowerCase(),
+                left: null,
+                right: {
+                    name: s.site_name, url: s.site_url, brand: s.site_brand,
+                    category: s.site_cat, badge: badge,
+                },
+                actions:
+                    '<button class="btn btn-secondary btn-sm" data-link="' + s.site_id
+                    + '">Poveži</button>'
+                    + '<button class="btn btn-primary btn-sm" data-add="' + s.site_id
+                    + '">Dodaj u CRM</button>',
+            });
+        }
+
+        for (const c of (data.crm_only || [])) {
+            rows.push({
+                sortKey: (c.name || '').toLowerCase(),
+                left: {
+                    name: c.name, brand: c.brand, category: c.category,
+                    badge: '', url: crmProductUrl(c.product_id),
+                },
+                right: null,
+                actions:
+                    '<button class="btn btn-primary btn-sm" data-add-to-site="'
+                    + c.product_id + '">Dodaj na sajt</button>',
+            });
+        }
+        rows.sort((a, b) => a.sortKey.localeCompare(b.sortKey, 'sr'));
+        return rows;
+    }
+
+    function renderSyncRow(row) {
+        let html = '<tr>';
+        if (row.left) {
+            html += sideNameCell(
+                row.left.name, row.left.url, row.left.badge, false, false);
+            html += valueCell(row.left.brand);
+            html += valueCell(row.left.category);
+        } else {
+            html += emptySide(false);
+        }
+        if (row.right) {
+            html += sideNameCell(
+                row.right.name, row.right.url, row.right.badge, true, true);
+            html += valueCell(row.right.brand);
+            html += valueCell(row.right.category);
+        } else {
+            html += emptySide(true);
+        }
+        html += '<td class="action-cell">'
+            + (row.actions || '<span class="sync-muted">—</span>')
+            + '</td>';
+        html += '</tr>';
+        return html;
+    }
+
+    // Render one unified CRM | WEB table. Both sides always keep their columns;
+    // a missing side is a full-width "—" cell, so the table does not shift.
     function renderTable(data) {
         const container = document.getElementById('table-container');
-        let html = '';
-
+        const rows = buildSyncRows(data);
+        let html = '<div class="card sync-table-card">';
         if (data.fetched_at) {
-            html += '<div style="margin-bottom:10px;color:var(--text-muted,#888);">Poslednje osvežavanje sajta: ' + esc(data.fetched_at) + '</div>';
+            html += '<div class="sync-meta">Poslednje osvežavanje sajta: '
+                + esc(data.fetched_at) + '</div>';
         }
-
-        // ---- Pairs ----
-        if (data.pairs.length) {
-            html += '<div class="section-header">Povezani / predloženi parovi <span class="count">(' + data.pairs.length + ')</span></div>';
-            html += '<table class="sync-table">';
-            html += '<tr><th>CRM naziv</th><th>CRM brend</th><th>CRM kategorija</th><th></th><th>Sajt naziv</th><th>Sajt brend</th><th>Sajt kategorija</th><th>Akcija</th></tr>';
-            for (const p of data.pairs) {
-                const isSuggested = p.suggested;
-                const isMissingSite = p.type === 'linked_missing_site';
-                let badge = '';
-                if (isSuggested) badge = ' <span class="badge badge-suggest">predlog</span>';
-                if (isMissingSite) badge = ' <span class="badge badge-missing">fali na sajtu</span> ' + (p.note ? esc(p.note) : '');
-                html += '<tr>';
-                html += '<td>' + esc(p.name) + badge + '</td>';
-                html += rowCell(p.brand, !p.brand);
-                html += rowCell(p.category, !p.category);
-                html += '<td style="text-align:center;">↔</td>';
-                if (isMissingSite) {
-                    html += '<td class="empty-col">—</td>';
-                    html += rowCell('', true);
-                    html += rowCell('', true);
-                } else {
-                    html += '<td>' + siteNameLink(p.site_name, p.site_url) + '</td>';
-                    html += rowCell(p.site_brand, !p.site_brand);
-                    html += rowCell(p.site_cat, !p.site_cat);
-                }
-                html += '<td class="action-cell">';
-                if (isMissingSite) {
-                    html += '<button class="btn btn-secondary btn-sm" data-unlink="' + p.product_id + '">Raskini vezu</button>';
-                } else {
-                    if (isSuggested) {
-                        html += '<button class="btn btn-success btn-sm" data-confirm="' + p.product_id + ',' + p.site_id + '">Potvrdi</button> ';
-                    }
-                    html += '<button class="btn btn-danger btn-sm" data-unlink="' + p.product_id + '">Raskini vezu</button>';
-                }
-                html += '</td>';
-                html += '</tr>';
-            }
-            html += '</table>';
+        if (rows.length) {
+            html += '<div class="sync-sticky-head">'
+                + '<div class="sync-sticky-crm">CRM</div>'
+                + '<div class="sync-sticky-web">WEB</div>'
+                + '<div class="sync-sticky-action">Akcija</div>'
+                + '</div>';
+            html += '<table class="sync-table">'
+                + '<colgroup>'
+                + '<col class="col-name"><col class="col-brand"><col class="col-cat">'
+                + '<col class="col-name"><col class="col-brand"><col class="col-cat">'
+                + '<col class="col-action">'
+                + '</colgroup>'
+                + '<thead><tr>'
+                + '<th>Naziv</th><th>Brend</th><th>Kategorija</th>'
+                + '<th class="side-start">Naziv</th><th>Brend</th><th>Kategorija</th>'
+                + '<th class="action-head" aria-label="Akcija"></th>'
+                + '</tr></thead><tbody>';
+            for (const row of rows) html += renderSyncRow(row);
+            html += '</tbody></table>';
+        } else {
+            html += '<p class="sync-empty">Nema proizvoda. Kliknite „Osveži sa sajta"'
+                + ' da povučete podatke.</p>';
         }
-
-        // ---- Site-only (fali u CRM-u) ----
-        if (data.site_only.length) {
-            html += '<div class="section-header">Samo na sajtu — fali u CRM-u <span class="count">(' + data.site_only.length + ')</span></div>';
-            html += '<table class="sync-table">';
-            html += '<tr><th>CRM naziv</th><th>CRM brend</th><th>CRM kategorija</th><th></th><th>Sajt naziv</th><th>Sajt brend</th><th>Sajt kategorija</th><th>Akcija</th></tr>';
-            for (const s of data.site_only) {
-                const note = s.crm_linked_missing ? ' <span class="badge badge-missing">CRM proizvod obrisan, veza sačuvana</span>' : '';
-                html += '<tr>';
-                html += '<td class="empty-col">—</td>';
-                html += rowCell('', true);
-                html += rowCell('', true);
-                html += '<td style="text-align:center;">↔</td>';
-                html += '<td>' + siteNameLink(s.site_name, s.site_url) + note + '</td>';
-                html += rowCell(s.site_brand, !s.site_brand);
-                html += rowCell(s.site_cat, !s.site_cat);
-                html += '<td class="action-cell">';
-                html += '<button class="btn btn-secondary btn-sm" data-link="' + s.site_id + '">Poveži</button> ';
-                html += '<button class="btn btn-success btn-sm" data-add="' + s.site_id + '">Dodaj u CRM</button>';
-                html += '</td>';
-                html += '</tr>';
-            }
-            html += '</table>';
-        }
-
-        // ---- CRM-only (samo u CRM-u) ----
-        if (data.crm_only.length) {
-            html += '<div class="section-header">Samo u CRM-u <span class="count">(' + data.crm_only.length + ')</span></div>';
-            html += '<table class="sync-table">';
-            html += '<tr><th>CRM naziv</th><th>CRM brend</th><th>CRM kategorija</th><th></th><th>Sajt naziv</th><th>Sajt brend</th><th>Sajt kategorija</th><th>Akcija</th></tr>';
-            for (const c of data.crm_only) {
-                html += '<tr>';
-                html += '<td>' + esc(c.name) + '</td>';
-                html += rowCell(c.brand, !c.brand);
-                html += rowCell(c.category, !c.category);
-                html += '<td style="text-align:center;">↔</td>';
-                html += '<td class="empty-col">—</td>';
-                html += rowCell('', true);
-                html += rowCell('', true);
-                html += '<td class="action-cell"></td>';
-                html += '</tr>';
-            }
-            html += '</table>';
-        }
-
-        if (!data.pairs.length && !data.site_only.length && !data.crm_only.length) {
-            html += '<p style="color:var(--text-muted,#888);">Nema proizvoda. Kliknite „Osveži sa sajta" da povučete podatke.</p>';
-        }
-
+        html += '</div>';
         container.innerHTML = html;
 
         // Bind action buttons via delegation
@@ -289,6 +571,10 @@
         });
         container.querySelectorAll('[data-add]').forEach(btn => {
             btn.addEventListener('click', () => openAdd(parseInt(btn.dataset.add)));
+        });
+        container.querySelectorAll('[data-add-to-site]').forEach(btn => {
+            btn.addEventListener('click', () => addToSite(
+                parseInt(btn.dataset.addToSite), btn));
         });
         container.querySelectorAll('[data-unlink]').forEach(btn => {
             btn.addEventListener('click', () => openUnlink(parseInt(btn.dataset.unlink)));
@@ -305,13 +591,18 @@
     function loadTable() {
         let url = '/api/v1/sync/table?filter=' + encodeURIComponent(currentFilter);
         if (currentQ) url += '&q=' + encodeURIComponent(currentQ);
+        const requestId = ++tableRequestId;
         return apiFetch(url).then(r => {
+            if (requestId !== tableRequestId) return;
             if (!r.success) { showMsg('error', r.error || 'Greška'); return; }
             brands = r.data.brands || [];
             categories = r.data.categories || [];
             currentTableData = r.data;
             renderTable(r.data);
-        }).catch(err => showMsg('error', 'Greška: ' + err.message));
+        }).catch(err => {
+            if (requestId !== tableRequestId) return;
+            showMsg('error', 'Greška: ' + err.message);
+        });
     }
 
     // ---- Fetch button ----
@@ -334,23 +625,52 @@
         });
     });
 
-    // ---- Filters ----
-    document.querySelectorAll('.filter-btn').forEach(btn => {
-        btn.addEventListener('click', function () {
-            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-            this.classList.add('active');
-            currentFilter = this.dataset.filter;
+    // ---- Filters (blue chips, same pattern as the product list) ----
+    document.querySelectorAll('input[name="sync-filter"]').forEach(input => {
+        input.addEventListener('change', function () {
+            if (!this.checked) return;
+            currentFilter = this.value;
             loadTable();
         });
     });
 
-    // ---- Search ----
-    document.getElementById('btn-search').addEventListener('click', () => {
-        currentQ = document.getElementById('search-q').value.trim();
+    // ---- Search: live filtering like the price list (min 3 chars, debounce) ----
+    const searchInput = document.getElementById('search-q');
+    let searchTimer = null;
+
+    function runSearchNow() {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+        const value = searchInput.value.trim();
+        if (value === currentQ) return;
+        currentQ = value;
         loadTable();
+    }
+
+    searchInput.addEventListener('input', function () {
+        clearTimeout(searchTimer);
+        const value = this.value.trim();
+        if (value.length > 0 && value.length < 3) return;
+        if (value === currentQ) return;
+        searchTimer = setTimeout(runSearchNow, 250);
     });
-    document.getElementById('search-q').addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { currentQ = this.value.trim(); loadTable(); }
+
+    searchInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+            clearTimeout(searchTimer);
+            searchTimer = null;
+            currentQ = this.value.trim();
+            loadTable();
+        }
+    });
+
+    document.getElementById('btn-reset-search').addEventListener('click', () => {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+        searchInput.value = '';
+        currentQ = '';
+        loadTable();
+        searchInput.focus();
     });
 
     // ---- Link modal ----
@@ -461,9 +781,125 @@
         }).catch(err => showMsg('error', 'Greška: ' + err.message));
     }
 
+    // ---- CRM -> site (one-time manual push, created as a draft) ----
+    function addToSite(productId, btn) {
+        const item = ((currentTableData && currentTableData.crm_only) || [])
+            .find(p => p.product_id === productId);
+        const name = item ? item.name : ('proizvod #' + productId);
+        if (!confirm('Dodati „' + name + '“ na sajt kao nacrt?')) return;
+        if (btn) btn.disabled = true;
+        showMsg('info', 'Dodajem proizvod na sajt...');
+        apiFetch('/api/v1/sync/add_to_site', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ product_id: productId })
+        }).then(r => {
+            if (!r.success) {
+                showMsg('error', r.error || 'Greška pri dodavanju na sajt.');
+                if (btn) btn.disabled = false;
+                return;
+            }
+            const d = r.data || {};
+            let message = 'Proizvod je dodat na sajt kao nacrt.';
+            if (d.site_edit_url) {
+                message += ' <a href="' + esc(d.site_edit_url)
+                    + '" target="_blank" rel="noopener noreferrer">'
+                    + 'Otvori nacrt na sajtu</a>';
+            }
+            if (d.warnings && d.warnings.length) {
+                message += ' <small>(' + esc(d.warnings.join(' ')) + ')</small>';
+            }
+            showMsg('success', message);
+            loadTable();
+        }).catch(err => {
+            showMsg('error', 'Greška: ' + err.message);
+            if (btn) btn.disabled = false;
+        });
+    }
+
     // ---- Add to CRM modal ----
     let addSiteId = null;
     let addImageUrl = null;
+    let addSourceRequestId = 0;
+
+    function resetAddRowTable(rowsId, templateId) {
+        const tbody = document.getElementById(rowsId);
+        const template = document.getElementById(templateId);
+        if (!tbody || !template) return;
+        tbody.innerHTML = '';
+        const fragment = template.content.cloneNode(true);
+        const row = fragment.querySelector("tr.description-row");
+        if (row) row.classList.add("is-placeholder");
+        tbody.appendChild(fragment);
+    }
+
+    function resetAddDescriptionRows() {
+        resetAddRowTable("add-specs-rows", "add-spec-row-template");
+        resetAddRowTable("add-scope-rows", "add-scope-row-template");
+        ["add-specs-rows", "add-scope-rows"].forEach(function (id) {
+            const tbody = document.getElementById(id);
+            const input = tbody ? tbody.querySelector('input[type="text"]') : null;
+            if (input) {
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+        });
+    }
+
+    function setAddSourceStatus(message, isError) {
+        const status = document.getElementById("add-source-status");
+        if (!status) return;
+        status.textContent = message;
+        status.classList.toggle("is-error", !!isError);
+    }
+
+    function loadAddSource() {
+        if (!addSiteId) return;
+        const requestId = ++addSourceRequestId;
+        const reload = document.getElementById("add-source-reload");
+        if (reload) reload.disabled = true;
+        setAddSourceStatus("Učitavam tekst sa sajta...", false);
+        apiFetch("/api/v1/sync/product_source?site_id=" + encodeURIComponent(addSiteId))
+            .then(r => {
+                if (requestId !== addSourceRequestId) return;
+                if (!r.success) {
+                    throw new Error(r.error || "Greška pri učitavanju teksta sa sajta.");
+                }
+                const data = r.data || {};
+                document.getElementById("add-source-short").value = data.short_description || "";
+                document.getElementById("add-source-long").value = data.description || "";
+                document.getElementById("add-source-scope").value = data.included_items || "";
+                setAddSourceStatus("Učitano sa sajta.", false);
+            })
+            .catch(err => {
+                if (requestId !== addSourceRequestId) return;
+                console.error("[add-source]", err);
+                setAddSourceStatus(
+                    "Greška pri učitavanju teksta sa sajta. Pokušaj ponovo.",
+                    true
+                );
+            })
+            .finally(() => {
+                if (requestId !== addSourceRequestId) return;
+                if (reload) reload.disabled = false;
+            });
+    }
+
+    function copyAddSourceText(target) {
+        if (navigator.clipboard && window.isSecureContext) {
+            return navigator.clipboard.writeText(target.value);
+        }
+        target.focus();
+        target.select();
+        let copied = false;
+        try {
+            copied = document.execCommand("copy");
+        } catch (error) {
+            copied = false;
+        }
+        return copied
+            ? Promise.resolve()
+            : Promise.reject(new Error("copy failed"));
+    }
 
     function openAdd(siteId) {
         addSiteId = siteId;
@@ -478,7 +914,14 @@
         document.getElementById('add-site-name').textContent = siteName || ('Proizvod #' + siteId);
         document.getElementById('add-site-id').textContent = String(siteId);
         document.getElementById('add-name').value = '';
-        document.getElementById('add-desc').value = '';
+        document.getElementById('add-subtitle').value = '';
+        document.getElementById('add-intro').value = '';
+        document.getElementById('add-source-short').value = '';
+        document.getElementById('add-source-long').value = '';
+        document.getElementById('add-source-scope').value = '';
+        resetAddDescriptionRows();
+        const addImage = document.getElementById('add-img');
+        if (addImage) addImage.style.display = 'none';
 
         // Populate brand/category dropdowns
         const brandSel = document.getElementById('add-brand');
@@ -494,6 +937,10 @@
         generating.style.display = 'block';
         saveBtn.disabled = true;
 
+        // Pull the raw WordPress texts once for this import. The user copies
+        // them into the structured fields manually; nothing is parsed here.
+        loadAddSource();
+
         // Fetch site product info (name, image) for prefill
         apiFetch('/api/v1/sync/product_info?site_id=' + siteId).then(r => {
             // Always hide the loading indicator and re-enable save
@@ -505,7 +952,6 @@
             }
             document.getElementById('add-site-name').textContent = r.data.name || ('Proizvod #' + siteId);
             document.getElementById('add-name').value = r.data.name || '';
-            document.getElementById('add-desc').value = r.data.description || '';
             addImageUrl = r.data.image_url || null;
             if (addImageUrl) {
                 const img = document.getElementById('add-img');
@@ -537,6 +983,50 @@
         document.getElementById('add-modal').classList.remove('show');
     });
 
+    document.getElementById('add-source-reload').addEventListener('click', loadAddSource);
+
+    document.querySelectorAll('.site-source-copy').forEach(function (button) {
+        button.dataset.copyLabel = button.textContent;
+        button.addEventListener('click', function () {
+            const target = document.getElementById(button.dataset.copyTarget);
+            if (!target) return;
+            if (!target.value) {
+                setAddSourceStatus('Nema teksta za kopiranje.', true);
+                return;
+            }
+            copyAddSourceText(target).then(function () {
+                button.textContent = 'Kopirano';
+                setTimeout(function () {
+                    button.textContent = button.dataset.copyLabel;
+                }, 1200);
+            }).catch(function () {
+                target.focus();
+                target.select();
+                setAddSourceStatus(
+                    'Kopiranje nije automatski uspelo — tekst je označen, pritisni Ctrl+C.',
+                    true
+                );
+            });
+        });
+    });
+
+    window.initDescriptionRows({
+        rowsId: "add-specs-rows",
+        templateId: "add-spec-row-template",
+        counterId: "add-specs-row-counter",
+        rowLabel: "Redova",
+        recommendedRows: 8,
+        maxRows: 12
+    });
+    window.initDescriptionRows({
+        rowsId: "add-scope-rows",
+        templateId: "add-scope-row-template",
+        counterId: "add-scope-row-counter",
+        rowLabel: "Stavki",
+        recommendedRows: 4,
+        maxRows: 8
+    });
+
     document.getElementById('add-save').addEventListener('click', () => {
         const name = document.getElementById('add-name').value.trim();
         if (!name) { showMsg('error', 'Naziv proizvoda je obavezan.'); return; }
@@ -546,13 +1036,36 @@
         const category = document.getElementById('add-cat').value;
         if (!brand) { showMsg('error', 'Brend je obavezan — izaberi ga iz liste.'); return; }
         if (!category) { showMsg('error', 'Kategorija je obavezna — izaberi je iz liste.'); return; }
+        const specifications = Array.from(
+            document.querySelectorAll('#add-specs-rows tr.description-row')
+        ).map(function (row) {
+            const parameter = row.querySelector('input[name="spec_name"]');
+            const specification = row.querySelector('input[name="spec_description"]');
+            return {
+                parameter: parameter ? parameter.value.trim() : '',
+                specification: specification ? specification.value.trim() : ''
+            };
+        }).filter(function (row) {
+            return row.parameter || row.specification;
+        });
+        const scopeOfDelivery = Array.from(
+            document.querySelectorAll('#add-scope-rows tr.description-row')
+        ).map(function (row) {
+            const item = row.querySelector('input[name="scope_item"]');
+            return item ? item.value.trim() : '';
+        }).filter(Boolean);
         const body = {
             name: name,
-            description: document.getElementById('add-desc').value,
             brand: brand,
             category: category,
             site_id: addSiteId,
-            image_url: addImageUrl || ''
+            image_url: addImageUrl || '',
+            description_structured: {
+                subtitle: document.getElementById('add-subtitle').value.trim(),
+                intro: document.getElementById('add-intro').value,
+                specifications: specifications,
+                scope_of_delivery: scopeOfDelivery
+            }
         };
         apiFetch('/api/v1/sync/add_product', {
             method: 'POST',

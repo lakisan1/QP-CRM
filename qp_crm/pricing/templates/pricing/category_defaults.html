@@ -119,19 +119,7 @@
             <tbody>
                 {% for d in defaults %}
                 <tr>
-                    <td>
-                        <a href="#" class="cat-link" data-category="{{ d.category }}"
-                            data-margin-percent="{{ ((d.margin_percent or 0) * 100) | round(2) }}"
-                            data-default-extras="{{ d.default_extras }}"
-                            data-import-percent="{{ ((d.import_percent or 0) * 100) | round(2) }}"
-                            data-domestic-transport="{{ d.domestic_transport }}"
-                            data-warranty-percent="{{ ((d.warranty_percent or 0) * 100) | round(2) }}"
-                            data-service-percent="{{ ((d.service_percent or 0) * 100) | round(2) }}"
-                            data-instalation="{{ d.instalation }}" data-traning="{{ d.traning }}"
-                            data-other="{{ d.other }}">
-                            {{ d.category }}
-                        </a>
-                    </td>
+                    <td>{{ d.category }}</td>
                     <td>{{ ((d.margin_percent or 0) * 100) | round(2)}}</td>
                     <td>{{ d.default_extras }}</td>
                     <td>{{ ((d.import_percent or 0) * 100) | round(2)}}</td>
@@ -141,8 +129,18 @@
                     <td>{{ d.instalation }}</td>
                     <td>{{ d.traning }}</td>
                     <td>{{ d.other }}</td>
-                    <td style="text-align: center;">
-                        <form action="{{ url_for('pricing.delete_category_default') }}" method="post"
+                <td style="text-align: center;">
+                    <button type="button" class="btn btn-secondary btn-sm cat-edit-btn"
+                            data-category="{{ d.category }}"
+                            data-margin-percent="{{ ((d.margin_percent or 0) * 100) | round(2) }}"
+                            data-default-extras="{{ d.default_extras }}"
+                            data-import-percent="{{ ((d.import_percent or 0) * 100) | round(2) }}"
+                            data-domestic-transport="{{ d.domestic_transport }}"
+                            data-warranty-percent="{{ ((d.warranty_percent or 0) * 100) | round(2) }}"
+                            data-service-percent="{{ ((d.service_percent or 0) * 100) | round(2) }}"
+                            data-instalation="{{ d.instalation }}" data-traning="{{ d.traning }}"
+                            data-other="{{ d.other }}" style="margin-right: 8px;">Edit</button>
+                    <form action="{{ url_for('pricing.delete_category_default') }}" method="post"
                             onsubmit="return confirm('Are you sure you want to delete category \'{{ d.category }}\'?');"
                             style="display:inline;">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
@@ -220,7 +218,7 @@
 
         // Use standard for loop or event delegation if elements are dynamic, 
         // but here querySelectorAll is fine.
-        const links = document.querySelectorAll(".cat-link");
+        const links = document.querySelectorAll(".cat-edit-btn");
         links.forEach(function (link) {
             link.addEventListener('click', function (e) {
                 e.preventDefault();

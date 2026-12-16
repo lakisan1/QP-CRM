@@ -13,14 +13,16 @@ from concurrent.futures import ThreadPoolExecutor
 from flask import Blueprint, g, request, jsonify, url_for
 
 from qp_crm.shared.db import get_db
-from qp_crm.shared.auth import log_api_call, resolve_api_identity
+from qp_crm.shared.auth import get_user_by_id, log_api_call, resolve_api_identity
 from qp_crm.shared.config import IMAGE_DIR
 from qp_crm.shared.web import save_product_image, download_image_from_url
+from qp_crm.shared.http_pacing import pace, sleep_backoff
 from qp_crm.shared.schema import (
     ITEM_TYPE_VALUES, PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_VALUES,
     TRACKING_BY_ITEM_TYPE,
 )
 from qp_crm.services import product_catalog_service as catalog
+from qp_crm.services import product_description_service as description_service
 from qp_crm.services import promotion_service
 
 from PIL import Image
@@ -30,6 +32,75 @@ import requests as http_requests
 # ---------- Photo/image helpers (replicated from pricing/app.py to avoid circular imports) ----------
 
 api_v1 = Blueprint("api_v1", __name__)
+
+
+def _normalize_api_extra_urls(value):
+    """Validate/format up to three extra URLs for the product API."""
+    if value is None:
+        return [None, None, None]
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("extra_urls must be an array of at most 3 URL strings.")
+    if len(value) > 3:
+        raise ValueError("extra_urls may contain at most 3 URLs.")
+    urls = []
+    for item in value:
+        text = str(item).strip() if item is not None else ""
+        urls.append(text or None)
+    urls.extend([None] * (3 - len(urls)))
+    return urls
+
+
+def _api_extra_urls(product):
+    return [
+        product[f"extra_url_{index}"] or None
+        for index in range(1, 4)
+    ]
+
+
+def _api_description_structured(product):
+    structured = description_service.parse_stored_description_data(
+        product["description_data"])
+    if structured is None:
+        return None
+    return description_service.api_description_payload(structured)
+
+
+def _api_bool(value, default):
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    return str(value).strip().lower() in {
+        "1", "true", "yes", "on", "da",
+    }
+
+
+def _legacy_conversion_preview(description, product_name):
+    structured = description_service.parse_legacy_description(
+        description, product_name)
+    generated = description_service.build_description(product_name, structured)
+    recognized_sections = {
+        "specifications": bool(structured["specs"]),
+        "scope_of_delivery": bool(structured["scope"]),
+    }
+    recognized = any(recognized_sections.values())
+    warnings = []
+    if not recognized:
+        warnings.append(
+            "No technical specifications or scope-of-delivery section was "
+            "recognized; the entire legacy text was placed into the intro.")
+    return {
+        "structured": structured,
+        "description_structured":
+            description_service.api_description_payload(structured),
+        "description": generated,
+        "recognized": recognized,
+        "recognized_sections": recognized_sections,
+        "warnings": warnings,
+    }
+
 
 # ---------- Auth Decorator ----------
 
@@ -117,6 +188,27 @@ def _audit_api_call(response):
         except Exception:
             pass  # auditing must never break the API response
     return response
+
+
+def require_admin_api(f):
+    """Admin-only API endpoint (e.g. changing system-wide sync settings).
+
+    Must be applied BELOW @require_api_key so g carries the authenticated
+    actor (Bearer key holder or same-origin session user). A staff key or
+    staff session with the pricing grant can still READ sync state, but may
+    not change where the CRM pulls products from.
+    """
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        user_id = g.get("api_key_user_id") or g.get("audit_user_id")
+        user = get_user_by_id(user_id) if user_id else None
+        if user is None or user["role"] != "admin":
+            return jsonify({
+                "success": False,
+                "error": "Admin role required.",
+            }), 403
+        return f(*args, **kwargs)
+    return decorated
 
 
 # ---------- Health ----------
@@ -210,12 +302,14 @@ def list_products():
             "id": p["id"],
             "name": p["name"],
             "description": p["description"],
+            "description_structured": _api_description_structured(p),
             "category": p["category"],
             "brand": p["brand"],
             "website_url": p["website_url"],
             "manufacturer_url": p["manufacturer_url"],
             "product_code": p["product_code"],
             "item_type": p["item_type"],
+            "extra_urls": _api_extra_urls(p),
             "status": p["status"],
             "merged_into": p["merged_into"],
             "photo_path": p["photo_path"],
@@ -273,12 +367,14 @@ def get_product(product_id):
             "id": row["id"],
             "name": row["name"],
             "description": row["description"],
+            "description_structured": _api_description_structured(row),
             "category": row["category"],
             "brand": row["brand"],
             "website_url": row["website_url"],
             "manufacturer_url": row["manufacturer_url"],
             "product_code": row["product_code"],
             "item_type": row["item_type"],
+            "extra_urls": _api_extra_urls(row),
             "status": row["status"],
             "merged_into": row["merged_into"],
             "photo_path": row["photo_path"],
@@ -311,12 +407,21 @@ def create_product():
     """Create a new product. Accepts multipart/form-data or JSON."""
     conn = get_db()
     cur = conn.cursor()
+    structured_payload = None
+    structured_provided = False
+    extra_urls_payload = None
+    extra_urls_provided = False
 
     # Handle both multipart and JSON
     if request.is_json:
         data = request.get_json() or {}
         name = (data.get("name") or "").strip()
         description = data.get("description") or ""
+        structured_payload = data.get("description_structured")
+        structured_provided = (
+            "description_structured" in data and structured_payload is not None)
+        extra_urls_payload = data.get("extra_urls")
+        extra_urls_provided = "extra_urls" in data
         category = data.get("category") or ""
         brand = data.get("brand") or ""
         # website_url is derived from product_sync, never accepted here.
@@ -356,6 +461,25 @@ def create_product():
         conn.close()
         return jsonify({"success": False, "error": f"A product with name '{name}' already exists."}), 409
 
+    structured = None
+    description_data = None
+    if structured_provided:
+        if not isinstance(structured_payload, dict):
+            conn.close()
+            return jsonify({
+                "success": False,
+                "error": "description_structured must be a JSON object.",
+            }), 400
+        structured = description_service.normalize_description_data(
+            structured_payload)
+        description = description_service.build_description(name, structured)
+        description_data = description_service.dump_description_data(structured)
+    try:
+        extra_urls = _normalize_api_extra_urls(extra_urls_payload)
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"success": False, "error": str(exc)}), 400
+
     # Handle photo
     photo_path = None
     try:
@@ -383,11 +507,13 @@ def create_product():
     cur.execute("""
         INSERT INTO products (name, description, category, brand, photo_path,
                               manufacturer_url, product_code, item_type,
-                              tracking_regime)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                              tracking_regime, description_data, extra_url_1,
+                              extra_url_2, extra_url_3)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     """, (name, description, category, brand, photo_path,
           manufacturer_url, product_code, item_type,
-          tracking_regime))
+          tracking_regime, description_data, extra_urls[0], extra_urls[1],
+          extra_urls[2]))
     new_id = cur.lastrowid
     conn.commit()
     conn.close()
@@ -399,12 +525,17 @@ def create_product():
             "id": new_id,
             "name": name,
             "description": description,
+            "description_structured": (
+                description_service.api_description_payload(structured)
+                if structured is not None else None
+            ),
             "category": category,
             "brand": brand,
             "website_url": website_url,
             "manufacturer_url": manufacturer_url,
             "product_code": product_code,
             "item_type": item_type,
+            "extra_urls": extra_urls,
             "photo_path": photo_path,
             "photo_url": photo_url,
         }
@@ -430,10 +561,22 @@ def update_product(product_id):
             "error": "Merged-away products are read-only archive rows.",
         }), 409
 
+    description_structured_payload = None
+    description_structured_provided = False
+    extra_urls_payload = None
+    extra_urls_provided = False
     if request.is_json:
         data = request.get_json() or {}
         name = (data.get("name") or "").strip()
         description = data.get("description")
+        description_structured_payload = data.get("description_structured")
+        description_structured_provided = (
+            "description_structured" in data
+            and description_structured_payload is not None
+        )
+        extra_urls_payload = data.get("extra_urls")
+        extra_urls_provided = (
+            "extra_urls" in data and extra_urls_payload is not None)
         category = data.get("category")
         brand = data.get("brand")
         # Ignore a manually posted website_url; it is derived from the link.
@@ -462,7 +605,45 @@ def update_product(product_id):
 
     # Use existing values for fields not provided
     final_name = name if name else product["name"]
-    final_description = description if description is not None else product["description"]
+    structured = None
+    if description_structured_provided:
+        if not isinstance(description_structured_payload, dict):
+            conn.close()
+            return jsonify({
+                "success": False,
+                "error": "description_structured must be a JSON object.",
+            }), 400
+        structured = description_service.normalize_description_data(
+            description_structured_payload)
+        final_description_data = description_service.dump_description_data(
+            structured)
+        final_description = description_service.build_description(
+            final_name, structured)
+    elif description is not None:
+        # A direct description write is the legacy path: it replaces the
+        # generated text and drops the structured source-of-truth payload.
+        final_description = description
+        final_description_data = None
+    else:
+        stored_structured = description_service.parse_stored_description_data(
+            product["description_data"])
+        if stored_structured is not None:
+            structured = stored_structured
+            final_description_data = description_service.dump_description_data(
+                stored_structured)
+            final_description = description_service.build_description(
+                final_name, stored_structured)
+        else:
+            final_description = product["description"]
+            final_description_data = None
+    try:
+        if extra_urls_provided:
+            final_extra_urls = _normalize_api_extra_urls(extra_urls_payload)
+        else:
+            final_extra_urls = _api_extra_urls(product)
+    except ValueError as exc:
+        conn.close()
+        return jsonify({"success": False, "error": str(exc)}), 400
     final_category = category if category is not None else product["category"]
     final_brand = brand if brand is not None else product["brand"]
     # website_url is derived from the site link (product_sync) and never
@@ -535,11 +716,14 @@ def update_product(product_id):
         UPDATE products
         SET name = ?, description = ?, category = ?, brand = ?, photo_path = ?,
             manufacturer_url = ?, product_code = ?, item_type = ?,
-            tracking_regime = ?
+            tracking_regime = ?, description_data = ?, extra_url_1 = ?,
+            extra_url_2 = ?, extra_url_3 = ?
         WHERE id = ?;
     """, (final_name, final_description, final_category, final_brand, photo_path,
           final_manufacturer_url, final_product_code,
-          final_item_type, final_tracking_regime, product_id))
+          final_item_type, final_tracking_regime, final_description_data,
+          final_extra_urls[0], final_extra_urls[1], final_extra_urls[2],
+          product_id))
     conn.commit()
     conn.close()
 
@@ -550,12 +734,17 @@ def update_product(product_id):
             "id": product_id,
             "name": final_name,
             "description": final_description,
+            "description_structured": (
+                description_service.api_description_payload(structured)
+                if structured is not None else None
+            ),
             "category": final_category,
             "brand": final_brand,
             "website_url": final_website_url,
             "manufacturer_url": final_manufacturer_url,
             "product_code": final_product_code,
             "item_type": final_item_type,
+            "extra_urls": final_extra_urls,
             "photo_path": photo_path,
             "photo_url": photo_url,
         }
@@ -579,6 +768,279 @@ def delete_product(product_id):
     if not ok:
         return jsonify({"success": False, "error": message}), 409
     return jsonify({"success": True, "message": f"Product #{product_id} deleted."})
+
+
+@api_v1.route("/products/parse-description", methods=["POST"])
+@require_api_key
+def parse_description():
+    """Parse a legacy free-text description without touching a product.
+
+    Useful for MCP/AI clients that want to inspect the structured result before
+    sending it through PUT /api/v1/products/<id>.
+    """
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "Request body must be a JSON object.",
+        }), 400
+    description = data.get("description")
+    if not isinstance(description, str):
+        return jsonify({
+            "success": False,
+            "error": "description is required and must be a string.",
+        }), 400
+    product_name = (data.get("product_name") or "").strip()
+    preview = _legacy_conversion_preview(description, product_name)
+    return jsonify({
+        "success": True,
+        "data": {
+            "description_structured": preview["description_structured"],
+            "description": preview["description"],
+            "recognized": preview["recognized"],
+            "recognized_sections": preview["recognized_sections"],
+            "warnings": preview["warnings"],
+        },
+    })
+
+
+@api_v1.route(
+    "/products/<int:product_id>/convert-description", methods=["POST"])
+@require_api_key
+def convert_product_description(product_id):
+    """Convert one legacy product description into structured fields.
+
+    ``dry_run`` defaults to true: the response previews the conversion and
+    writes nothing. Send ``{"dry_run": false}`` to save.
+    """
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "Request body must be a JSON object.",
+        }), 400
+    dry_run = _api_bool(data.get("dry_run"), True)
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM products WHERE id = ?;", (product_id,))
+    product = cur.fetchone()
+    if not product:
+        conn.close()
+        return jsonify({
+            "success": False,
+            "error": f"Product with id {product_id} not found.",
+        }), 404
+    if product["merged_into"] is not None:
+        conn.close()
+        return jsonify({
+            "success": False,
+            "error": "Merged-away products are read-only archive rows.",
+        }), 409
+    if product["description_data"] is not None:
+        conn.close()
+        return jsonify({
+            "success": False,
+            "error": (
+                "Product already has a structured description. Use "
+                "PUT /api/v1/products/<id> with description_structured to "
+                "edit it."),
+        }), 409
+    legacy_description = product["description"] or ""
+    if not legacy_description.strip():
+        conn.close()
+        return jsonify({
+            "success": False,
+            "error": "Product has no legacy description to convert.",
+        }), 409
+
+    preview = _legacy_conversion_preview(
+        legacy_description, product["name"])
+    saved = False
+    if not dry_run:
+        cur.execute(
+            "UPDATE products SET description = ?, description_data = ? "
+            "WHERE id = ?;",
+            (
+                preview["description"],
+                description_service.dump_description_data(
+                    preview["structured"]),
+                product_id,
+            ),
+        )
+        conn.commit()
+        saved = True
+    conn.close()
+    return jsonify({
+        "success": True,
+        "data": {
+            "product_id": product_id,
+            "name": product["name"],
+            "dry_run": dry_run,
+            "saved": saved,
+            "original_description": legacy_description,
+            "description": preview["description"],
+            "description_structured": preview["description_structured"],
+            "recognized": preview["recognized"],
+            "recognized_sections": preview["recognized_sections"],
+            "warnings": preview["warnings"],
+        },
+    })
+
+
+@api_v1.route("/products/convert-descriptions", methods=["POST"])
+@require_api_key
+def convert_product_descriptions():
+    """Preview or apply conversion for many legacy descriptions.
+
+    With ``product_ids`` the order of that list is kept. Without it, every
+    non-merged product that still has a legacy description is selected.
+    ``dry_run`` defaults to true.
+    """
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "Request body must be a JSON object.",
+        }), 400
+    dry_run = _api_bool(data.get("dry_run"), True)
+    raw_ids = data.get("product_ids")
+    product_ids = None
+    if raw_ids is not None:
+        if not isinstance(raw_ids, list):
+            return jsonify({
+                "success": False,
+                "error": "product_ids must be an array of product IDs.",
+            }), 400
+        product_ids = []
+        seen = set()
+        for raw_id in raw_ids:
+            try:
+                product_id = int(raw_id)
+            except (TypeError, ValueError):
+                return jsonify({
+                    "success": False,
+                    "error": "product_ids must be an array of product IDs.",
+                }), 400
+            if product_id not in seen:
+                seen.add(product_id)
+                product_ids.append(product_id)
+
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        if product_ids is not None:
+            if product_ids:
+                marks = ",".join("?" for _ in product_ids)
+                cur.execute(
+                    f"SELECT * FROM products WHERE id IN ({marks});",
+                    product_ids,
+                )
+                by_id = {row["id"]: row for row in cur.fetchall()}
+                products = [(pid, by_id.get(pid)) for pid in product_ids]
+            else:
+                products = []
+        else:
+            cur.execute(
+                "SELECT * FROM products WHERE merged_into IS NULL "
+                "AND description_data IS NULL "
+                "AND TRIM(COALESCE(description, '')) <> '' "
+                "ORDER BY id;"
+            )
+            products = [(row["id"], row) for row in cur.fetchall()]
+
+        results = []
+        processed = 0
+        saved = 0
+        skipped = 0
+        for requested_id, product in products:
+            if product is None:
+                skipped += 1
+                results.append({
+                    "product_id": requested_id,
+                    "skipped": True,
+                    "reason": "not_found",
+                })
+                continue
+            if product["merged_into"] is not None:
+                skipped += 1
+                results.append({
+                    "product_id": product["id"],
+                    "name": product["name"],
+                    "skipped": True,
+                    "reason": "merged_archive_row",
+                })
+                continue
+            if product["description_data"] is not None:
+                skipped += 1
+                results.append({
+                    "product_id": product["id"],
+                    "name": product["name"],
+                    "skipped": True,
+                    "reason": "already_structured",
+                })
+                continue
+            legacy_description = product["description"] or ""
+            if not legacy_description.strip():
+                skipped += 1
+                results.append({
+                    "product_id": product["id"],
+                    "name": product["name"],
+                    "skipped": True,
+                    "reason": "no_legacy_description",
+                })
+                continue
+            preview = _legacy_conversion_preview(
+                legacy_description, product["name"])
+            processed += 1
+            row_saved = False
+            if not dry_run:
+                cur.execute(
+                    "UPDATE products SET description = ?, description_data = ? "
+                    "WHERE id = ?;",
+                    (
+                        preview["description"],
+                        description_service.dump_description_data(
+                            preview["structured"]),
+                        product["id"],
+                    ),
+                )
+                saved += 1
+                row_saved = True
+            results.append({
+                "product_id": product["id"],
+                "name": product["name"],
+                "dry_run": dry_run,
+                "saved": row_saved,
+                "description": preview["description"],
+                "description_structured": preview["description_structured"],
+                "recognized": preview["recognized"],
+                "recognized_sections": preview["recognized_sections"],
+                "warnings": preview["warnings"],
+            })
+        if not dry_run:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return jsonify({
+        "success": True,
+        "data": {
+            "dry_run": dry_run,
+            "processed": processed,
+            "saved": saved,
+            "skipped": skipped,
+            "results": results,
+        },
+    })
 
 
 # ---------- CATEGORIES ----------
@@ -732,38 +1194,114 @@ def delete_category(category_name):
 @api_v1.route("/brands")
 @require_api_key
 def list_brands():
-    """List all brands."""
+    """List all brands.
+
+    By default returns brand names (backwards-compatible). Pass
+    `?with_about=1` to get objects with `name` and `about`.
+    """
     search = request.args.get("search", "").strip()
+    with_about = request.args.get("with_about", "").strip().lower() in (
+        "1", "true", "yes")
     conn = get_db()
     cur = conn.cursor()
 
     if search:
-        cur.execute("SELECT name FROM brands WHERE name LIKE ? ORDER BY name;", (f"%{search}%",))
+        cur.execute(
+            "SELECT name, about FROM brands WHERE name LIKE ? ORDER BY name;",
+            (f"%{search}%",),
+        )
     else:
-        cur.execute("SELECT name FROM brands ORDER BY name;")
+        cur.execute("SELECT name, about FROM brands ORDER BY name;")
     rows = cur.fetchall()
     conn.close()
 
-    brands = [r["name"] for r in rows]
+    if with_about:
+        brands = [
+            {"name": r["name"], "about": r["about"] or ""}
+            for r in rows
+        ]
+    else:
+        brands = [r["name"] for r in rows]
     return jsonify({"success": True, "data": brands})
 
 
 @api_v1.route("/brands", methods=["POST"])
 @require_api_key
 def create_brand():
-    """Create a new brand. Accepts JSON."""
+    """Create a new brand. Accepts JSON {name, about?}."""
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
+    about = (data.get("about") or "").strip()
     if not name:
         return jsonify({"success": False, "error": "Brand name is required."}), 400
 
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("INSERT OR IGNORE INTO brands (name) VALUES (?);", (name,))
+    cur.execute(
+        """
+        INSERT INTO brands (name, about) VALUES (?, ?)
+        ON CONFLICT(name) DO NOTHING;
+        """,
+        (name, about),
+    )
     conn.commit()
     conn.close()
 
-    return jsonify({"success": True, "data": {"name": name}}), 201
+    return jsonify({
+        "success": True,
+        "data": {"name": name, "about": about},
+    }), 201
+
+
+@api_v1.route("/brands/<path:brand_name>", methods=["GET"])
+@require_api_key
+def get_brand(brand_name):
+    """Get one brand including its "O proizvođaču" text."""
+    from urllib.parse import unquote
+    name = unquote(brand_name)
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT name, about FROM brands WHERE name = ?;", (name,))
+    row = cur.fetchone()
+    conn.close()
+    if row is None:
+        return jsonify({"success": False, "error": f"Brand '{name}' not found."}), 404
+    return jsonify({
+        "success": True,
+        "data": {"name": row["name"], "about": row["about"] or ""},
+    })
+
+
+@api_v1.route("/brands/<path:brand_name>", methods=["PUT"])
+@require_api_key
+def update_brand(brand_name):
+    """Update a brand's "O proizvođaču" text.
+
+    Body: JSON {"about": "..."} — an empty string clears the text.
+    """
+    from urllib.parse import unquote
+    name = unquote(brand_name)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or "about" not in data:
+        return jsonify({
+            "success": False,
+            "error": "about is required.",
+        }), 400
+    about = data.get("about")
+    about = "" if about is None else str(about).strip()
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("UPDATE brands SET about = ? WHERE name = ?;", (about, name))
+    if cur.rowcount == 0:
+        conn.close()
+        return jsonify({"success": False, "error": f"Brand '{name}' not found."}), 404
+    conn.commit()
+    conn.close()
+    return jsonify({
+        "success": True,
+        "data": {"name": name, "about": about},
+    })
 
 
 @api_v1.route("/brands/<path:brand_name>", methods=["DELETE"])
@@ -796,9 +1334,25 @@ def delete_brand(brand_name):
 # ---------- SITE SYNC (Sajt <-> CRM product sync, manual only) ----------
 
 import datetime as _dt
-from qp_crm.shared.config import (
-    SITE_API_BASE, SITE_PER_PAGE, SITE_TIMEOUT, SITE_RETRIES, SITE_MAX_DESC_LEN
+from qp_crm.shared.site_sync_settings import (
+    SITE_SYNC_SETTING_KEYS,
+    WOO_CREDENTIAL_SETTING_KEYS,
+    WP_CREDENTIAL_SETTING_KEYS,
+    clear_woocommerce_credentials,
+    clear_wordpress_credentials,
+    get_push_schedule,
+    get_site_sync_settings,
+    get_woocommerce_public_info,
+    get_wordpress_public_info,
+    normalize_push_schedule,
+    save_push_schedule,
+    save_site_sync_settings,
+    save_woocommerce_credentials,
+    save_wordpress_credentials,
+    validate_site_sync_updates,
 )
+from qp_crm.services import site_price_sync_service as price_sync
+from qp_crm.services import site_product_push_service as product_push
 
 def _clean_html(raw):
     """Strip all HTML tags, decode common entities, collapse whitespace."""
@@ -811,6 +1365,37 @@ def _clean_html(raw):
     # Collapse whitespace
     text = re.sub(r"\s+", " ", text).strip()
     return text
+
+
+def _html_to_plain_text(raw):
+    """Convert site HTML to readable plain text for manual description mapping."""
+    if not raw:
+        return ""
+    text = str(raw)
+    text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", "", text)
+    text = re.sub(r"(?s)<!--.*?-->", "", text)
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    text = re.sub(r"(?i)<li[^>]*>", "\n- ", text)
+    text = re.sub(
+        r"(?i)</(p|div|li|tr|h[1-6]|blockquote|section|article|ul|ol)>",
+        "\n",
+        text,
+    )
+    text = re.sub(r"(?i)</t[dh]>", " | ", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = _html.unescape(text).replace("\xa0", " ")
+    lines = []
+    for line in text.splitlines():
+        line = re.sub(r"[ \t]+", " ", line).strip()
+        line = re.sub(r"\s+\|\s*$", "", line)
+        if line:
+            lines.append(line)
+        elif lines and lines[-1] != "":
+            lines.append("")
+    result = "\n".join(lines).strip()
+    result = re.sub(r"\n{3,}", "\n\n", result)
+    result = re.sub(r"\n\n(?=- )", "\n", result)
+    return result
 
 # Common emoji ranges (kept compact but broad enough to cover pictographs,
 # emoticons, flags, transport, supplemental symbols, and variation selectors)
@@ -906,7 +1491,7 @@ def _parse_specs(content_raw):
         return None
     return uniq
 
-def build_product_description(site_product):
+def build_product_description(site_product, max_len=None):
     """
     Deterministic server-side description from site product data (no AI).
     Format:
@@ -917,7 +1502,7 @@ def build_product_description(site_product):
       **KARAKTERISTIKE:**            (only if 3+ 'label: value' pairs found)
       | Parametar | Specifikacija |
       | ... |
-    Returns text <= SITE_MAX_DESC_LEN chars.
+    Returns text <= max_len chars (default: effective max_desc_len setting).
     """
     name = _clean_html(site_product.get("name") or "")
     excerpt = _clean_html(site_product.get("excerpt") or "")
@@ -956,34 +1541,54 @@ def build_product_description(site_product):
                 lines.append(f"| {label} | {value_clean} |")
 
     result = "\n".join(lines).strip()
-    if len(result) > SITE_MAX_DESC_LEN:
-        result = result[:SITE_MAX_DESC_LEN].rstrip() + "\n..."
+    if max_len is None:
+        max_len = get_site_sync_settings()["max_desc_len"]
+    if len(result) > max_len:
+        result = result[:max_len].rstrip() + "\n..."
     return result
 
 
-def _fetch_all_site_products():
+PULL_PAGE_DELAY_SECONDS = 0.25
+PULL_PAGE_JITTER_SECONDS = 0.1
+PULL_RETRY_BASE_SECONDS = 0.5
+PULL_RETRY_MAX_SECONDS = 8.0
+
+
+def _fetch_all_site_products(settings=None):
     """
     Fetch ALL publish products from the site (paginated).
     Returns list of dicts with normalized fields.
     Raises on network/API error (caller decides to keep old snapshot).
     """
+    settings = settings or get_site_sync_settings()
+    api_base = settings["api_base"]
+    per_page = settings["per_page"]
+    timeout = settings["timeout"]
+    retries = settings["retries"]
+
     products = []
     page = 1
     while True:
         resp = None
-        for attempt in range(SITE_RETRIES + 1):
+        for attempt in range(retries + 1):
             try:
                 resp = http_requests.get(
-                    f"{SITE_API_BASE}/product",
-                    params={"per_page": SITE_PER_PAGE, "page": page,
+                    f"{api_base}/product",
+                    params={"per_page": per_page, "page": page,
                             "orderby": "id", "order": "asc", "status": "publish"},
-                    timeout=SITE_TIMEOUT,
+                    timeout=timeout,
                 )
                 resp.raise_for_status()
                 break
             except http_requests.exceptions.RequestException as e:
-                if attempt == SITE_RETRIES:
+                if attempt == retries:
                     raise
+                sleep_backoff(
+                    attempt,
+                    base_seconds=PULL_RETRY_BASE_SECONDS,
+                    max_seconds=PULL_RETRY_MAX_SECONDS,
+                    response=getattr(e, "response", None),
+                )
         data = resp.json()
         if not isinstance(data, list):
             raise ValueError("Unexpected API response format.")
@@ -1011,17 +1616,24 @@ def _fetch_all_site_products():
         total_pages = int(resp.headers.get("X-WP-TotalPages", "1") or 1)
         if page >= total_pages:
             break
+        # Be gentle with the shop when the catalogue is large: one small
+        # pause between pages (plus jitter) instead of a tight request loop.
+        pace(PULL_PAGE_DELAY_SECONDS, PULL_PAGE_JITTER_SECONDS)
         page += 1
     return products
 
 
-def _fetch_brand_and_cat_names():
+def _fetch_brand_and_cat_names(settings=None):
     """Fetch brand names and category names from the site for denormalization."""
+    settings = settings or get_site_sync_settings()
+    api_base = settings["api_base"]
+    timeout = settings["timeout"]
+
     names = {"brands": {}, "cats": {}}
     try:
         resp = http_requests.get(
-            f"{SITE_API_BASE}/product_brand", params={"per_page": 100},
-            timeout=SITE_TIMEOUT,
+            f"{api_base}/product_brand", params={"per_page": 100},
+            timeout=timeout,
         )
         resp.raise_for_status()
         for b in resp.json() or []:
@@ -1030,8 +1642,8 @@ def _fetch_brand_and_cat_names():
         pass
     try:
         resp = http_requests.get(
-            f"{SITE_API_BASE}/product_cat", params={"per_page": 100},
-            timeout=SITE_TIMEOUT,
+            f"{api_base}/product_cat", params={"per_page": 100},
+            timeout=timeout,
         )
         resp.raise_for_status()
         for c in resp.json() or []:
@@ -1041,17 +1653,242 @@ def _fetch_brand_and_cat_names():
     return names
 
 
-def _fetch_media_url(media_id):
+def _fetch_media_url(media_id, settings=None):
     """Fetch source_url for a media id."""
     if not media_id:
         return None
+    settings = settings or get_site_sync_settings()
     try:
-        resp = http_requests.get(f"{SITE_API_BASE}/media/{media_id}", timeout=SITE_TIMEOUT)
+        resp = http_requests.get(
+            f"{settings['api_base']}/media/{media_id}",
+            timeout=settings["timeout"],
+        )
         resp.raise_for_status()
         data = resp.json()
         return data.get("source_url")
     except Exception:
         return None
+
+
+@api_v1.route("/sync/settings", methods=["GET"])
+@require_api_key
+def get_sync_settings():
+    """Return the effective Website Sync settings (DB override or default).
+
+    Readable by the same identities that can use product_sync (admin or a
+    user with the pricing grant / API key holder).
+    """
+    conn = get_db()
+    try:
+        data = get_site_sync_settings(conn)
+        data.update(get_woocommerce_public_info(conn))
+        data.update(get_wordpress_public_info(conn))
+        data["push_schedule"] = get_push_schedule(conn)
+    finally:
+        conn.close()
+    return jsonify({"success": True, "data": data})
+
+
+@api_v1.route("/sync/settings", methods=["PUT"])
+@require_api_key
+@require_admin_api
+def update_sync_settings():
+    """Change Website Sync settings (admin only).
+
+    Partial update: send only the fields you want to change. A field sent as
+    null or "" removes its override so the env/config default applies again.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data:
+        return jsonify({
+            "success": False,
+            "error": "No settings provided.",
+            "allowed": (
+                list(SITE_SYNC_SETTING_KEYS)
+                + list(WOO_CREDENTIAL_SETTING_KEYS)
+                + list(WP_CREDENTIAL_SETTING_KEYS)
+            ),
+        }), 400
+
+    errors = {}
+    allowed = (
+        set(SITE_SYNC_SETTING_KEYS)
+        | set(WOO_CREDENTIAL_SETTING_KEYS)
+        | set(WP_CREDENTIAL_SETTING_KEYS)
+        | {"push_schedule"}
+    )
+    for name in data:
+        if name not in allowed:
+            errors[name] = f"Unknown Website Sync setting '{name}'."
+
+    settings_payload = {
+        name: value for name, value in data.items()
+        if name in SITE_SYNC_SETTING_KEYS
+    }
+    updates, settings_errors = validate_site_sync_updates(settings_payload)
+    errors.update(settings_errors)
+
+    # WooCommerce credentials are a pair. In the API they are either both
+    # given (set), or both given blank/null (clear); one alone is an error.
+    credential_action = None
+    credential_pair = None
+    credential_fields = [
+        name for name in WOO_CREDENTIAL_SETTING_KEYS if name in data
+    ]
+    if credential_fields:
+        if len(credential_fields) != 2:
+            errors["woo_credentials"] = (
+                "Provide both woo_consumer_key and woo_consumer_secret, "
+                "or both blank to clear the stored credentials."
+            )
+        else:
+            raw_key = data.get("woo_consumer_key")
+            raw_secret = data.get("woo_consumer_secret")
+            key_text = "" if raw_key is None else str(raw_key).strip()
+            secret_text = "" if raw_secret is None else str(raw_secret).strip()
+            if not key_text and not secret_text:
+                credential_action = "clear"
+            elif key_text and secret_text:
+                credential_action = "set"
+                credential_pair = (key_text, secret_text)
+            else:
+                errors["woo_credentials"] = (
+                    "Provide both woo_consumer_key and woo_consumer_secret, "
+                    "or both blank to clear the stored credentials."
+                )
+
+    wp_credential_action = None
+    wp_credential_pair = None
+    wp_credential_fields = [
+        name for name in WP_CREDENTIAL_SETTING_KEYS if name in data
+    ]
+    if wp_credential_fields:
+        if len(wp_credential_fields) != 2:
+            errors["wp_credentials"] = (
+                "Provide both wp_username and wp_app_password, or both blank "
+                "to clear the stored credentials."
+            )
+        else:
+            raw_username = data.get("wp_username")
+            raw_password = data.get("wp_app_password")
+            username = "" if raw_username is None else str(raw_username).strip()
+            password = "" if raw_password is None else str(raw_password).strip()
+            if not username and not password:
+                wp_credential_action = "clear"
+            elif username and password:
+                wp_credential_action = "set"
+                wp_credential_pair = (username, password)
+            else:
+                errors["wp_credentials"] = (
+                    "Provide both wp_username and wp_app_password, or both "
+                    "blank to clear the stored credentials."
+                )
+
+    schedule_update = None
+    if "push_schedule" in data:
+        raw_schedule = data.get("push_schedule")
+        if not isinstance(raw_schedule, dict):
+            errors["push_schedule"] = "Expected an object."
+        else:
+            schedule_update, schedule_errors = normalize_push_schedule(
+                raw_schedule, get_push_schedule())
+            for field_name, message in schedule_errors.items():
+                errors[f"push_schedule.{field_name}"] = message
+
+    if errors:
+        return jsonify({
+            "success": False,
+            "error": "; ".join(errors.values()),
+            "errors": errors,
+        }), 400
+
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        save_site_sync_settings(cur, updates)
+        if credential_action == "set":
+            save_woocommerce_credentials(cur, *credential_pair)
+        elif credential_action == "clear":
+            clear_woocommerce_credentials(cur)
+        if wp_credential_action == "set":
+            save_wordpress_credentials(cur, *wp_credential_pair)
+        elif wp_credential_action == "clear":
+            clear_wordpress_credentials(cur)
+        if schedule_update is not None:
+            save_push_schedule(
+                cur,
+                schedule_update,
+                effective_from=_dt.datetime.now(
+                    _dt.timezone.utc).isoformat(timespec="seconds"),
+            )
+        conn.commit()
+        settings = get_site_sync_settings(conn)
+        settings.update(get_woocommerce_public_info(conn))
+        settings.update(get_wordpress_public_info(conn))
+        settings["push_schedule"] = get_push_schedule(conn)
+    finally:
+        conn.close()
+    return jsonify({"success": True, "data": settings})
+
+
+@api_v1.route("/sync/prices/status", methods=["GET"])
+@require_api_key
+def get_sync_prices_status():
+    """Last scheduled price-push run and whether push is configured."""
+    conn = get_db()
+    try:
+        woo = get_woocommerce_public_info(conn)
+        state = price_sync.get_price_sync_state(conn)
+        schedule = get_push_schedule(conn)
+    finally:
+        conn.close()
+    now = _dt.datetime.now(_dt.timezone.utc)
+    next_run = (
+        price_sync.next_scheduled_slot(schedule, now)
+        if schedule.get("enabled") else None
+    )
+    return jsonify({
+        "success": True,
+        "data": {
+            "push_schedule": schedule,
+            "next_run_at": (
+                next_run.isoformat(timespec="seconds") if next_run else None
+            ),
+            "woo_consumer_key": woo["woo_consumer_key"],
+            "woo_consumer_secret_set": woo["woo_consumer_secret_set"],
+            "last_run_at": state.get("last_run_at"),
+            "last_trigger": state.get("last_trigger"),
+            "last_ok_at": state.get("last_ok_at"),
+            "last_error": state.get("last_error"),
+            "last_summary": state.get("last_summary"),
+        },
+    })
+
+
+@api_v1.route("/sync/prices/push", methods=["POST"])
+@require_api_key
+@require_admin_api
+def push_sync_prices():
+    """Push linked products' prices to the WooCommerce site (admin only).
+
+    Body (optional): {"force": true}
+      * force=false (default): only products changed since the last
+        successful push (plus products whose previous attempt failed).
+      * force=true: every linked active product with a CRM price, even when
+        the last successful push already matches (overwrites manual edits
+        made on the site).
+    """
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "error": "Expected a JSON object."}), 400
+    force = bool(data.get("force", False))
+    result = price_sync.push_prices_now(force=force)
+    if not result.get("ok"):
+        return jsonify({
+            "success": False,
+            "error": result.get("error") or "Price push failed.",
+        }), 400
+    return jsonify({"success": True, "data": result})
 
 
 @api_v1.route("/sync/fetch", methods=["POST"])
@@ -1065,9 +1902,10 @@ def sync_fetch():
     conn = get_db()
     cur = conn.cursor()
 
+    settings = get_site_sync_settings()
     # Build brand/cat name maps first
-    names = _fetch_brand_and_cat_names()
-    products = _fetch_all_site_products()
+    names = _fetch_brand_and_cat_names(settings)
+    products = _fetch_all_site_products(settings)
 
     # NOTE: Bulk image fetching is intentionally skipped.
     # The comparison table shows only text columns (name/brand/category), not images.
@@ -1159,7 +1997,7 @@ def sync_fetch():
 def sync_table():
     """
     Combined comparison view.
-    filter: all | unlinked | crm_missing | site_missing
+    filter: all | suggested | crm_missing | site_missing (legacy: unlinked)
     q: search by name (both sides)
     Returns {pairs: [...], crm_only: [...], site_only: [...]}.
     pairs = linked pairs + suggested pairs (exact case-insensitive trim name match).
@@ -1274,7 +2112,8 @@ def sync_table():
                 "site_url": None, "site_image": None,
                 "included_items": "",
                 "suggested": False,
-                "note": "Sajt proizvod je nestao iz snapshot-a",
+                "note": "Nije u poslednjem snapshot-u (možda je nacrt, "
+                        "neobjavljen ili obrisan)",
             })
 
     # 2. Suggested pairs (exact name match) - only active and unlinked
@@ -1331,7 +2170,14 @@ def sync_table():
     conn.close()
 
     # Apply filter
-    if filter_val == "unlinked":
+    if filter_val == "suggested":
+        # Only the exact-name suggestions; the two "fali" filters already
+        # cover CRM-only and site-only rows, so the old "unlinked" view was
+        # redundant (and is kept only for backwards compatibility).
+        pairs = [p for p in pairs if p.get("suggested")]
+        crm_only = []
+        site_only = []
+    elif filter_val == "unlinked":
         # Show all rows without an active link (suggested pairs + CRM-only + site-only)
         pairs = [p for p in pairs if p.get("suggested")]
         crm_only = crm_only
@@ -1446,10 +2292,12 @@ def sync_product_info():
     if not site_id:
         return jsonify({"success": False, "error": "site_id is required."}), 400
 
-    names = _fetch_brand_and_cat_names()
+    settings = get_site_sync_settings()
+    names = _fetch_brand_and_cat_names(settings)
     try:
         resp = http_requests.get(
-            f"{SITE_API_BASE}/product/{site_id}", timeout=SITE_TIMEOUT,
+            f"{settings['api_base']}/product/{site_id}",
+            timeout=settings["timeout"],
         )
         resp.raise_for_status()
         item = resp.json()
@@ -1466,11 +2314,12 @@ def sync_product_info():
         "content": item.get("content", {}).get("rendered") or "",
         "included_items": (item.get("acf") or {}).get("included_items") or "",
     }
-    description = build_product_description(site_product)
+    description = build_product_description(
+        site_product, max_len=settings["max_desc_len"])
 
     image_url = None
     if item.get("featured_media"):
-        image_url = _fetch_media_url(item["featured_media"])
+        image_url = _fetch_media_url(item["featured_media"], settings)
 
     brand_name = names["brands"].get(brand_ids[0]) if brand_ids else None
     cat_name = names["cats"].get(cat_ids[0]) if cat_ids else None
@@ -1512,18 +2361,74 @@ def sync_product_info():
     })
 
 
+@api_v1.route("/sync/product_source", methods=["GET"])
+@require_api_key
+def sync_product_source():
+    """Raw site text for the manual description-mapping panel.
+
+    Returns the WordPress short description, long description and ACF
+    ``included_items`` as readable plain text.  Nothing is parsed or saved;
+    the product form lets the user copy these blocks into the structured
+    description fields by hand.
+    """
+    site_id = request.args.get("site_id", type=int)
+    if not site_id:
+        return jsonify({"success": False, "error": "site_id is required."}), 400
+
+    settings = get_site_sync_settings()
+    try:
+        resp = http_requests.get(
+            f"{settings['api_base']}/product/{site_id}",
+            timeout=settings["timeout"],
+        )
+        resp.raise_for_status()
+        item = resp.json()
+    except Exception as exc:
+        return jsonify({
+            "success": False,
+            "error": f"Failed to load site product: {exc}",
+        }), 502
+
+    if not isinstance(item, dict):
+        return jsonify({
+            "success": False,
+            "error": "Unexpected site product response.",
+        }), 502
+
+    title = _clean_html(item.get("title", {}).get("rendered") or "")
+    excerpt = item.get("excerpt", {}).get("rendered") or ""
+    content = item.get("content", {}).get("rendered") or ""
+    included_items = (item.get("acf") or {}).get("included_items") or ""
+
+    return jsonify({
+        "success": True,
+        "data": {
+            "site_id": site_id,
+            "name": title,
+            "url": item.get("link"),
+            "short_description": _html_to_plain_text(excerpt),
+            "description": _html_to_plain_text(content),
+            "included_items": _html_to_plain_text(included_items),
+        }
+    })
+
+
 @api_v1.route("/sync/add_product", methods=["POST"])
 @require_api_key
 def sync_add_product():
     """
     Create a CRM product from a site product (manual 'Add to CRM' action).
-    Accepts JSON: {site_id, name, description, brand, category, image_url}.
+    Accepts JSON: {site_id, name, description_structured (or legacy
+    description), brand, category, image_url}.
     Creates the product and immediately links it to the site product (1:1).
     """
     data = request.get_json(silent=True) or {}
     site_id = data.get("site_id")
     name = (data.get("name") or "").strip()
     description = data.get("description") or ""
+    structured_payload = data.get("description_structured")
+    structured_provided = (
+        "description_structured" in data and structured_payload is not None)
     brand = (data.get("brand") or "").strip()
     category = (data.get("category") or "").strip()
     image_url = (data.get("image_url") or "").strip()
@@ -1540,6 +2445,19 @@ def sync_add_product():
         return jsonify({"success": False, "error": "Brand is required."}), 400
     if not category:
         return jsonify({"success": False, "error": "Category is required."}), 400
+
+    structured = None
+    description_data = None
+    if structured_provided:
+        if not isinstance(structured_payload, dict):
+            return jsonify({
+                "success": False,
+                "error": "description_structured must be a JSON object.",
+            }), 400
+        structured = description_service.normalize_description_data(
+            structured_payload)
+        description = description_service.build_description(name, structured)
+        description_data = description_service.dump_description_data(structured)
 
     conn = get_db()
     cur = conn.cursor()
@@ -1576,10 +2494,11 @@ def sync_add_product():
     # Create the CRM product
     cur.execute("""
         INSERT INTO products (name, description, category, brand, photo_path,
-                              website_url, item_type, tracking_regime)
-        VALUES (?, ?, ?, ?, ?, ?, 'proizvod', ?);
+                              website_url, item_type, tracking_regime,
+                              description_data)
+        VALUES (?, ?, ?, ?, ?, ?, 'proizvod', ?, ?);
     """, (name, description, category, brand, photo_path, site_row["url"],
-          TRACKING_BY_ITEM_TYPE.get("proizvod", "serialized")))
+          TRACKING_BY_ITEM_TYPE.get("proizvod", "serialized"), description_data))
     new_id = cur.lastrowid
 
     # Link immediately (1:1). Check site side not already linked.
@@ -1608,6 +2527,47 @@ def sync_add_product():
     })
 
 
+@api_v1.route("/sync/add_to_site", methods=["POST"])
+@require_api_key
+def sync_add_to_site():
+    """Create a draft WooCommerce product from one CRM product.
+
+    The mapping is intentionally manual and one-time: name, subtitle+intro
+    as short description, specifications table + brand about as description,
+    scope of delivery as ACF included_items, and the CRM image as featured
+    image. Missing sections are omitted.
+    """
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "Expected a JSON object.",
+        }), 400
+    product_id = data.get("product_id")
+    if not product_id:
+        return jsonify({
+            "success": False,
+            "error": "product_id is required.",
+        }), 400
+    result = product_push.push_product_to_site(product_id)
+    if not result.get("ok"):
+        return jsonify({
+            "success": False,
+            "error": result.get("error") or "Dodavanje na sajt nije uspelo.",
+        }), int(result.get("status") or 400)
+    return jsonify({
+        "success": True,
+        "data": {
+            "product_id": result["product_id"],
+            "site_product_id": result["site_product_id"],
+            "site_url": result["site_url"],
+            "site_edit_url": result["site_edit_url"],
+            "image_uploaded": result["image_uploaded"],
+            "warnings": result["warnings"],
+        },
+    })
+
+
 # ---------- OpenAPI Spec ----------
 
 @api_v1.route("/openapi.json")
@@ -1623,7 +2583,10 @@ def openapi_spec():
                 "product's site link established in "
                 "/pricing/products/product_sync (autoservisnaoprema.com). "
                 "Do not send it on create/update. Use `manufacturer_url` for "
-                "the manufacturer's external page."),
+                "the manufacturer's external page. For new products use "
+                "`description_structured` (subtitle, intro, specifications, "
+                "scope_of_delivery) and `extra_urls`; the server generates the "
+                "Markdown `description` and keeps it in sync."),
             "version": "1.0.0",
         },
         "servers": [
@@ -1641,12 +2604,91 @@ def openapi_spec():
                 }
             },
             "schemas": {
+                "ProductSpecification": {
+                    "type": "object",
+                    "properties": {
+                        "parameter": {
+                            "type": "string",
+                            "description": "Left column: name of the characteristic / parameter.",
+                        },
+                        "specification": {
+                            "type": "string",
+                            "description": "Right column: description / value.",
+                        },
+                    },
+                    "required": ["parameter", "specification"],
+                },
+                "StructuredDescription": {
+                    "type": "object",
+                    "description": (
+                        "Structured source of the product description. The server "
+                        "generates `description` from it. Omit empty sections "
+                        "instead of sending placeholder rows. Do not include the "
+                        "product title or a manufacturer line; the title is "
+                        "generated from the product name. `subtitle` is stored "
+                        "for API/UI use but is not included in the generated "
+                        "description."),
+                    "properties": {
+                        "subtitle": {
+                            "type": "string",
+                            "description": "Optional subtitle stored for API/UI use. It is not included in the generated/printed description. Aim for ~60 visible characters; warning above 90.",
+                        },
+                        "intro": {
+                            "type": "string",
+                            "description": "Introductory text. Markdown is allowed; aim for ~300 visible characters (warning above 450).",
+                        },
+                        "specifications": {
+                            "type": "array",
+                            "items": {"$ref": "#/components/schemas/ProductSpecification"},
+                            "description": "Technical specifications rows. Recommended 8 rows, maximum warning above 12.",
+                        },
+                        "scope_of_delivery": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Scope of delivery items. Recommended 4 items, maximum warning above 8.",
+                        },
+                    },
+                },
+                "DescriptionConversionPreview": {
+                    "type": "object",
+                    "properties": {
+                        "description_structured": {
+                            "$ref": "#/components/schemas/StructuredDescription",
+                        },
+                        "description": {
+                            "type": "string",
+                            "description": "Generated Markdown for the converted product.",
+                        },
+                        "recognized": {
+                            "type": "boolean",
+                            "description": "True when at least one technical-specifications or scope-of-delivery section was recognized.",
+                        },
+                        "recognized_sections": {
+                            "type": "object",
+                            "properties": {
+                                "specifications": {"type": "boolean"},
+                                "scope_of_delivery": {"type": "boolean"},
+                            },
+                        },
+                        "warnings": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                        },
+                    },
+                },
                 "Product": {
                     "type": "object",
                     "properties": {
                         "id": {"type": "integer"},
                         "name": {"type": "string"},
                         "description": {"type": "string", "nullable": True},
+                        "description_structured": {
+                            "nullable": True,
+                            "allOf": [
+                                {"$ref": "#/components/schemas/StructuredDescription"}
+                            ],
+                            "description": "Structured source of truth; null when this product still uses a legacy free-text description.",
+                        },
                         "category": {"type": "string", "nullable": True},
                         "brand": {"type": "string", "nullable": True},
                         "photo_path": {"type": "string", "nullable": True},
@@ -1663,6 +2705,12 @@ def openapi_spec():
                         "manufacturer_url": {
                             "type": "string", "nullable": True,
                             "description": "Manufacturer's external product page.",
+                        },
+                        "extra_urls": {
+                            "type": "array",
+                            "items": {"type": "string", "nullable": True},
+                            "maxItems": 3,
+                            "description": "Up to three optional website-only links (preserve positions; null for empty slots). Never copied into offers.",
                         },
                         "current_price": {"type": "number", "nullable": True},
                         "current_discount_price": {
@@ -1688,6 +2736,66 @@ def openapi_spec():
                         "instalation": {"type": "number"},
                         "traning": {"type": "number"},
                         "other": {"type": "number"},
+                    }
+                },
+                "PushSchedule": {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {"type": "boolean"},
+                        "frequency": {
+                            "type": "string",
+                            "enum": ["daily", "every_other_day", "weekly"],
+                        },
+                        "weekday": {
+                            "type": "integer", "minimum": 0, "maximum": 6,
+                            "description": "0 = Monday ... 6 = Sunday (used for weekly).",
+                        },
+                        "anchor_date": {
+                            "type": "string", "format": "date",
+                            "description": "First day for every_other_day; the job "
+                                           "then runs every second day from it.",
+                        },
+                        "times": {
+                            "type": "array", "items": {"type": "string"},
+                            "minItems": 1, "maxItems": 2,
+                            "description": "One or two HH:MM times per day (Europe/Belgrade).",
+                        },
+                        "effective_from": {
+                            "type": "string", "format": "date-time",
+                            "readOnly": True,
+                            "description": "Server-set moment the schedule was last saved; "
+                                           "older slots are not backfilled.",
+                        },
+                    }
+                },
+                "WebsiteSyncSettings": {
+                    "type": "object",
+                    "properties": {
+                        "base_url": {
+                            "type": "string",
+                            "description": "Base URL of the WordPress shop "
+                                           "(the WP REST root is base_url + /wp-json/wp/v2).",
+                        },
+                        "api_base": {
+                            "type": "string", "readOnly": True,
+                            "description": "Derived WordPress REST API root.",
+                        },
+                        "per_page": {"type": "integer", "minimum": 1, "maximum": 100},
+                        "timeout": {"type": "integer", "minimum": 1, "maximum": 120},
+                        "retries": {"type": "integer", "minimum": 0, "maximum": 10},
+                        "max_desc_len": {"type": "integer", "minimum": 100, "maximum": 10000},
+                        "push_schedule": {
+                            "$ref": "#/components/schemas/PushSchedule",
+                        },
+                        "woo_consumer_key": {
+                            "type": "string",
+                            "description": "WooCommerce REST Consumer key (ck_...).",
+                        },
+                        "woo_consumer_secret_set": {
+                            "type": "boolean", "readOnly": True,
+                            "description": "True when a Consumer secret is stored "
+                                           "(the secret itself is never returned).",
+                        },
                     }
                 },
                 "Error": {
@@ -1754,7 +2862,20 @@ def openapi_spec():
                                     "type": "object",
                                     "properties": {
                                         "name": {"type": "string"},
-                                        "description": {"type": "string"},
+                                        "description": {
+                                            "type": "string",
+                                            "description": "Legacy free-text description. Omit when sending description_structured.",
+                                        },
+                                        "description_structured": {
+                                            "$ref": "#/components/schemas/StructuredDescription",
+                                            "description": "Preferred for new products. The server generates the Markdown description and stores this object as the source of truth.",
+                                        },
+                                        "extra_urls": {
+                                            "type": "array",
+                                            "items": {"type": "string", "nullable": True},
+                                            "maxItems": 3,
+                                            "description": "Up to three optional website-only links. Not copied into offers.",
+                                        },
                                         "category": {"type": "string"},
                                         "brand": {"type": "string"},
                                         "photo_url": {"type": "string"},
@@ -1773,6 +2894,104 @@ def openapi_spec():
                         "409": {"description": "Duplicate name"},
                     }
                 },
+            },
+            "/api/v1/products/parse-description": {
+                "post": {
+                    "summary": "Parse a legacy product description",
+                    "operationId": "parseProductDescription",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "description": {
+                                            "type": "string",
+                                            "description": "Legacy free-text description to parse.",
+                                        },
+                                        "product_name": {
+                                            "type": "string",
+                                            "description": "Used to strip a matching title line and to build the description preview.",
+                                        },
+                                    },
+                                    "required": ["description"],
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Parsed preview; nothing is saved. "
+                                           "See DescriptionConversionPreview in components/schemas.",
+                        },
+                        "400": {"description": "Validation error"},
+                    },
+                }
+            },
+            "/api/v1/products/{product_id}/convert-description": {
+                "post": {
+                    "summary": "Preview or apply conversion of one legacy description",
+                    "operationId": "convertProductDescription",
+                    "parameters": [
+                        {"name": "product_id", "in": "path", "required": True,
+                         "schema": {"type": "integer"}},
+                    ],
+                    "requestBody": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "dry_run": {
+                                            "type": "boolean",
+                                            "default": True,
+                                            "description": "True (default) previews the conversion without saving; false saves it.",
+                                        },
+                                    },
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {"description": "Preview or saved conversion"},
+                        "404": {"description": "Not found"},
+                        "409": {
+                            "description": "Already structured, merged archive row, or no legacy description",
+                        },
+                    },
+                }
+            },
+            "/api/v1/products/convert-descriptions": {
+                "post": {
+                    "summary": "Preview or apply conversion for many legacy descriptions",
+                    "operationId": "convertProductDescriptions",
+                    "requestBody": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "product_ids": {
+                                            "type": "array",
+                                            "items": {"type": "integer"},
+                                            "description": "Optional IDs. Omit to select every non-merged product with a legacy description.",
+                                        },
+                                        "dry_run": {
+                                            "type": "boolean",
+                                            "default": True,
+                                            "description": "True (default) previews everything without saving; false saves all eligible rows.",
+                                        },
+                                    },
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {"description": "Batch preview or saved conversion"},
+                        "400": {"description": "Validation error"},
+                    },
+                }
             },
             "/api/v1/products/{product_id}": {
                 "get": {
@@ -1803,6 +3022,34 @@ def openapi_spec():
                                         "category": {"type": "string"},
                                         "brand": {"type": "string"},
                                         "photo": {"type": "string", "format": "binary"},
+                                        "photo_url": {"type": "string"},
+                                        "manufacturer_url": {"type": "string", "description": "Manufacturer's external product page."},
+                                        "product_code": {"type": "string"},
+                                        "item_type": {"type": "string", "enum": ["proizvod", "usluga", "softver", "deo", "dodatna_oprema"]},
+                                    },
+                                }
+                            },
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {"type": "string"},
+                                        "description": {
+                                            "type": "string",
+                                            "description": "Legacy free-text description. Sending it switches the product to legacy mode and clears the structured description.",
+                                        },
+                                        "description_structured": {
+                                            "$ref": "#/components/schemas/StructuredDescription",
+                                            "description": "Structured description replacement. The server regenerates the Markdown description from it.",
+                                        },
+                                        "extra_urls": {
+                                            "type": "array",
+                                            "items": {"type": "string", "nullable": True},
+                                            "maxItems": 3,
+                                            "description": "Replacement for the three optional website-only links. Sending an empty list clears them.",
+                                        },
+                                        "category": {"type": "string"},
+                                        "brand": {"type": "string"},
                                         "photo_url": {"type": "string"},
                                         "manufacturer_url": {"type": "string", "description": "Manufacturer's external product page."},
                                         "product_code": {"type": "string"},
@@ -1893,9 +3140,12 @@ def openapi_spec():
                     "operationId": "listBrands",
                     "parameters": [
                         {"name": "search", "in": "query", "schema": {"type": "string"}},
+                        {"name": "with_about", "in": "query",
+                         "description": "1/true returns [{name, about}] instead of names.",
+                         "schema": {"type": "string"}},
                     ],
                     "responses": {
-                        "200": {"description": "Brand list"},
+                        "200": {"description": "Brand names, or {name, about} objects with with_about=1"},
                     }
                 },
                 "post": {
@@ -1908,6 +3158,10 @@ def openapi_spec():
                                     "type": "object",
                                     "properties": {
                                         "name": {"type": "string"},
+                                        "about": {
+                                            "type": "string",
+                                            "description": "O proizvođaču text (optional).",
+                                        },
                                     },
                                     "required": ["name"],
                                 }
@@ -1921,6 +3175,46 @@ def openapi_spec():
                 },
             },
             "/api/v1/brands/{brand_name}": {
+                "get": {
+                    "summary": "Get brand details",
+                    "operationId": "getBrand",
+                    "parameters": [
+                        {"name": "brand_name", "in": "path", "required": True, "schema": {"type": "string"}},
+                    ],
+                    "responses": {
+                        "200": {"description": "Brand with name and about"},
+                        "404": {"description": "Not found"},
+                    }
+                },
+                "put": {
+                    "summary": "Update a brand's O proizvođaču text",
+                    "operationId": "updateBrand",
+                    "parameters": [
+                        {"name": "brand_name", "in": "path", "required": True, "schema": {"type": "string"}},
+                    ],
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "about": {
+                                            "type": "string",
+                                            "description": "O proizvođaču text; empty string clears it.",
+                                        },
+                                    },
+                                    "required": ["about"],
+                                }
+                            }
+                        }
+                    },
+                    "responses": {
+                        "200": {"description": "Brand updated"},
+                        "400": {"description": "about is required"},
+                        "404": {"description": "Not found"},
+                    }
+                },
                 "delete": {
                     "summary": "Delete a brand",
                     "operationId": "deleteBrand",
@@ -1931,6 +3225,227 @@ def openapi_spec():
                         "200": {"description": "Brand deleted"},
                         "404": {"description": "Not found"},
                         "409": {"description": "Brand in use"},
+                    }
+                },
+            },
+            "/api/v1/sync/product_source": {
+                "get": {
+                    "summary": "Get raw website product text",
+                    "operationId": "getSyncProductSource",
+                    "description": "Returns the linked WordPress product's "
+                                   "short description, long description and "
+                                   "ACF included_items as readable plain text "
+                                   "for one-time manual mapping in the "
+                                   "'Dodaj u CRM' dialog. Nothing is parsed "
+                                   "or saved by this endpoint.",
+                    "parameters": [
+                        {
+                            "name": "site_id",
+                            "in": "query",
+                            "required": True,
+                            "schema": {"type": "integer"},
+                        },
+                    ],
+                    "responses": {
+                        "200": {"description": "Raw site product text"},
+                        "400": {"description": "site_id is required"},
+                        "401": {"description": "Missing authentication"},
+                        "403": {"description": "Invalid key or no pricing access"},
+                        "502": {"description": "Site product could not be loaded"},
+                    },
+                },
+            },
+            "/api/v1/sync/add_to_site": {
+                "post": {
+                    "summary": "Create a draft WooCommerce product from CRM",
+                    "operationId": "addProductToSite",
+                    "description": "One-time manual push: maps the CRM name, "
+                                   "subtitle + intro to short_description, "
+                                   "specifications table + brand about to the "
+                                   "description, scope of delivery to ACF "
+                                   "included_items, and uploads the CRM image. "
+                                   "The product is created as a draft and then "
+                                   "linked in the CRM. Requires WooCommerce "
+                                   "Read/Write credentials and a WordPress "
+                                   "Application Password for image upload.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["product_id"],
+                                    "properties": {
+                                        "product_id": {"type": "integer"},
+                                    },
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {"description": "Draft product created and linked"},
+                        "400": {"description": "Missing product_id or configuration"},
+                        "401": {"description": "Missing authentication"},
+                        "403": {"description": "Invalid key or no pricing access"},
+                        "409": {"description": "Already linked, merged, inactive or duplicate site name"},
+                        "502": {"description": "WooCommerce or WordPress request failed"},
+                    },
+                },
+            },
+            "/api/v1/sync/settings": {
+                "get": {
+                    "summary": "Get effective Website Sync settings",
+                    "operationId": "getSyncSettings",
+                    "description": "Returns the settings used by product_sync: "
+                                   "DB overrides when present, otherwise the "
+                                   "config/env defaults.",
+                    "responses": {
+                        "200": {"description": "Effective Website Sync settings"},
+                        "401": {"description": "Missing authentication"},
+                        "403": {"description": "Invalid key or no pricing access"},
+                    }
+                },
+                "put": {
+                    "summary": "Update Website Sync settings (admin only)",
+                    "operationId": "updateSyncSettings",
+                    "description": "Partial update. Send only fields to change; "
+                                   "send null or \"\" to remove an override and "
+                                   "use the config/env default again. Changes "
+                                   "apply to the next sync request (no restart).",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "base_url": {
+                                            "type": "string", "nullable": True,
+                                            "description": "http(s) URL, no query/fragment.",
+                                        },
+                                        "per_page": {
+                                            "type": "integer", "nullable": True,
+                                            "minimum": 1, "maximum": 100,
+                                        },
+                                        "timeout": {
+                                            "type": "integer", "nullable": True,
+                                            "minimum": 1, "maximum": 120,
+                                        },
+                                        "retries": {
+                                            "type": "integer", "nullable": True,
+                                            "minimum": 0, "maximum": 10,
+                                        },
+                                        "max_desc_len": {
+                                            "type": "integer", "nullable": True,
+                                            "minimum": 100, "maximum": 10000,
+                                        },
+                                        "push_schedule": {
+                                            "type": "object",
+                                            "description": "Partial automatic price-push "
+                                                           "schedule. Missing fields keep the "
+                                                           "current value; the server resets "
+                                                           "effective_from to now on every save.",
+                                            "properties": {
+                                                "enabled": {"type": "boolean"},
+                                                "frequency": {
+                                                    "type": "string",
+                                                    "enum": ["daily", "every_other_day", "weekly"],
+                                                },
+                                                "weekday": {
+                                                    "type": "integer", "minimum": 0, "maximum": 6,
+                                                },
+                                                "anchor_date": {
+                                                    "type": "string", "format": "date",
+                                                },
+                                                "times": {
+                                                    "type": "array",
+                                                    "items": {"type": "string"},
+                                                    "minItems": 1, "maxItems": 2,
+                                                },
+                                            },
+                                        },
+                                        "woo_consumer_key": {
+                                            "type": "string", "nullable": True,
+                                            "description": "WooCommerce REST Consumer key. "
+                                                           "Must be sent together with "
+                                                           "woo_consumer_secret; both blank "
+                                                           "clears the stored credentials.",
+                                        },
+                                        "woo_consumer_secret": {
+                                            "type": "string", "nullable": True,
+                                            "description": "WooCommerce REST Consumer secret "
+                                                           "(write-only; never returned).",
+                                        },
+                                        "wp_username": {
+                                            "type": "string", "nullable": True,
+                                            "description": "WordPress username for media uploads. "
+                                                           "Must be sent together with "
+                                                           "wp_app_password; both blank clears "
+                                                           "the stored credentials.",
+                                        },
+                                        "wp_app_password": {
+                                            "type": "string", "nullable": True,
+                                            "description": "WordPress Application Password "
+                                                           "(write-only; never returned).",
+                                        },
+                                    },
+                                }
+                            }
+                        }
+                    },
+                    "responses": {
+                        "200": {"description": "Updated effective settings"},
+                        "400": {"description": "Validation error"},
+                        "401": {"description": "Missing authentication"},
+                        "403": {"description": "Admin API key/session required"},
+                    }
+                },
+            },
+            "/api/v1/sync/prices/status": {
+                "get": {
+                    "summary": "Get the scheduled price-push status",
+                    "operationId": "getSyncPricesStatus",
+                    "description": "Last scheduled run, its summary/error, the "
+                                   "configured push schedule and whether credentials are set.",
+                    "responses": {
+                        "200": {"description": "Price-push status"},
+                        "401": {"description": "Missing authentication"},
+                    }
+                },
+            },
+            "/api/v1/sync/prices/push": {
+                "post": {
+                    "summary": "Push linked product prices to WooCommerce (admin only)",
+                    "operationId": "pushSyncPrices",
+                    "description": "Sends the latest regular price and the currently "
+                                   "active action price to linked active products that "
+                                   "have a CRM price. Products without a price are skipped; "
+                                   "scheduled future actions are not sent before they start. "
+                                   "The scheduled job runs this with force=false; the admin "
+                                   "button uses force=true.",
+                    "requestBody": {
+                        "required": False,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "force": {
+                                            "type": "boolean", "default": False,
+                                            "description": "true = push every eligible "
+                                                           "product; false = only products "
+                                                           "changed since the last successful push.",
+                                        },
+                                    },
+                                }
+                            }
+                        }
+                    },
+                    "responses": {
+                        "200": {"description": "Push result (pushed/unchanged/skipped/errors)"},
+                        "400": {"description": "Credentials missing or settings invalid"},
+                        "401": {"description": "Missing authentication"},
+                        "403": {"description": "Admin API key/session required"},
                     }
                 },
             },

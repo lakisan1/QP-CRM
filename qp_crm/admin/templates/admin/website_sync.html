@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="sr" data-theme="{{ theme|default('dark') }}">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Website Sync - Admin</title>
+    <link rel="icon" type="image/png" href="/app_assets/favicon.png">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+
+<body>
+    {% set active = 'website_sync' %}{% include 'admin/_nav.html' %}
+
+    <div class="container">
+        <h1>Website Sync</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        {% for category, message in messages %}
+        <div class="alert alert-{{ 'success' if category == 'success' else 'error' }}"
+             style="padding:10px;border-radius:6px;margin-bottom:10px;background:{{ '#2ecc71' if category == 'success' else '#e74c3c' }};color:#fff;">
+            {{ message }}
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        <p style="color: var(--text-muted);">
+            Parametri koje CRM koristi za povlačenje proizvoda sa sajta
+            (stranica <a href="{{ url_for('pricing.product_sync') }}">Sync Sajt ↔ CRM</a>).
+            Sačuvane vrednosti su iznad podrazumevanih (env/config) vrednosti i
+            važe odmah za sledeće osvežavanje &mdash; bez restarta aplikacije.
+            Ista podešavanja su dostupna i preko API-ja:
+            <code>GET</code> / <code>PUT /api/v1/sync/settings</code>
+            (izmena traži admin nalog / admin API ključ; pogodno za MCP/automatizaciju).
+        </p>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">Parametri povezivanja</h3>
+            <form method="post" action="{{ url_for('admin.save_website_sync_settings') }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+
+                <label for="base_url">Base URL sajta</label>
+                <input type="url" id="base_url" name="base_url" required
+                       value="{{ settings['base_url'] }}"
+                       placeholder="{{ defaults['base_url'] }}">
+                <small style="color: var(--text-muted);">
+                    WordPress API root se izvodi automatski:
+                    <code>{{ settings['api_base'] }}</code>
+                </small>
+
+                <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;">
+                    <div style="flex:1;min-width:180px;">
+                        <label for="per_page">Proizvoda po stranici</label>
+                        <input type="number" id="per_page" name="per_page" required
+                               min="1" max="100" step="1"
+                               value="{{ settings['per_page'] }}"
+                               placeholder="{{ defaults['per_page'] }}">
+                        <small style="color: var(--text-muted);">1&ndash;100 (WP REST maksimum)</small>
+                    </div>
+                    <div style="flex:1;min-width:180px;">
+                        <label for="timeout">Timeout (sekunde)</label>
+                        <input type="number" id="timeout" name="timeout" required
+                               min="1" max="120" step="1"
+                               value="{{ settings['timeout'] }}"
+                               placeholder="{{ defaults['timeout'] }}">
+                        <small style="color: var(--text-muted);">1&ndash;120</small>
+                    </div>
+                    <div style="flex:1;min-width:180px;">
+                        <label for="retries">Broj ponovnih pokušaja</label>
+                        <input type="number" id="retries" name="retries" required
+                               min="0" max="10" step="1"
+                               value="{{ settings['retries'] }}"
+                               placeholder="{{ defaults['retries'] }}">
+                        <small style="color: var(--text-muted);">0&ndash;10</small>
+                    </div>
+                    <div style="flex:1;min-width:180px;">
+                        <label for="max_desc_len">Maks. dužina opisa (znakova)</label>
+                        <input type="number" id="max_desc_len" name="max_desc_len" required
+                               min="100" max="10000" step="1"
+                               value="{{ settings['max_desc_len'] }}"
+                               placeholder="{{ defaults['max_desc_len'] }}">
+                        <small style="color: var(--text-muted);">100&ndash;10000</small>
+                    </div>
+                </div>
+
+                <div style="display:flex;gap:10px;margin-top:18px;align-items:center;">
+                    <button type="submit" class="btn btn-success">Sačuvaj</button>
+                    <span style="color: var(--text-muted);font-size:0.85rem;">
+                        Podrazumevano (env/config):
+                        <code>{{ defaults['base_url'] }}</code> ·
+                        {{ defaults['per_page'] }}/str. ·
+                        {{ defaults['timeout'] }}s ·
+                        {{ defaults['retries'] }} retry ·
+                        {{ defaults['max_desc_len'] }} znakova
+                    </span>
+                </div>
+            </form>
+
+            <form method="post" action="{{ url_for('admin.reset_website_sync_settings') }}"
+                  style="margin-top:14px;border-top:1px solid var(--border-color);padding-top:14px;"
+                  onsubmit="return confirm('Vratiti sva Website Sync podešavanja na podrazumevane vrednosti?');">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-secondary">
+                    Resetuj na podrazumevano
+                </button>
+                <span style="color: var(--text-muted);font-size:0.85rem;">
+                    Briše sačuvane izmene; vraća se na vrednosti iz konfiguracije/okruženja.
+                </span>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">WooCommerce API</h3>
+            <p style="color: var(--text-muted);">
+                The WooCommerce API key is used for two actions: pushing prices from
+                the CRM (source of truth) to linked products, and creating a draft
+                product on the site from the Product Sync page (<strong>Dodaj na
+                sajt</strong>). Prices are sent as the latest regular price
+                (<code>regular_price</code>) and the currently active action as
+                <code>sale_price</code>. Values are net of VAT on both sides and the
+                site currency is the same (EUR). A scheduled price push sends only
+                changed products; the manual button sends every linked active
+                product that has a CRM price.
+            </p>
+
+            <div style="background:rgba(255,255,255,0.03);border:1px solid var(--border-color);
+                        border-radius:8px;padding:14px 18px;margin:14px 0;">
+                <h4 style="margin-top:0;">Where to find the WooCommerce REST API key</h4>
+                <ol style="margin:8px 0 8px 18px;line-height:1.55;">
+                    <li>Log in to the WordPress admin of the shop (e.g.
+                        <code>{{ settings['base_url'] }}/wp-admin</code>).</li>
+                    <li>Go to <strong>WooCommerce &rarr; Settings &rarr; Advanced &rarr; REST API</strong>
+                        (older WooCommerce versions: <strong>WooCommerce &rarr; Settings &rarr; API &rarr; Keys/Apps</strong>).</li>
+                    <li>Click <strong>Add key</strong>.</li>
+                    <li>Select a WordPress administrator user (or a dedicated user that can edit products),
+                        set <strong>Permissions</strong> to <strong>Read/Write</strong>, and enter a description
+                        such as <code>QP-CRM price sync + product add</code>.</li>
+                    <li>Click <strong>Generate the API key</strong>, then copy the
+                        <strong>Consumer key</strong> (starts with <code>ck_</code>) and the
+                        <strong>Consumer secret</strong> (starts with <code>cs_</code>).
+                        The secret is shown only once.</li>
+                    <li>Paste both values below and save. The shop must use <strong>https://</strong>.</li>
+                </ol>
+                <p style="margin:0;color:var(--text-muted);font-size:0.9rem;">
+                    The key is used to update <code>regular_price</code> /
+                    <code>sale_price</code> for products linked in Product Sync and to
+                    create draft products for <strong>Dodaj na sajt</strong>. The
+                    Consumer secret is encrypted at rest and is never returned by the API.
+                </p>
+            </div>
+
+            {% if woo_error %}
+            <div class="alert alert-error"
+                 style="padding:10px;border-radius:6px;margin-bottom:10px;background:#e74c3c;color:#fff;">
+                {{ woo_error }}
+            </div>
+            {% endif %}
+
+            <form method="post" action="{{ url_for('admin.save_woocommerce_credentials') }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <label for="woo_consumer_key">Consumer key</label>
+                <input type="text" id="woo_consumer_key" name="woo_consumer_key"
+                       value="{{ woo_public['woo_consumer_key'] }}"
+                       placeholder="ck_..." autocomplete="off" required>
+                <label for="woo_consumer_secret">Consumer secret</label>
+                <input type="password" id="woo_consumer_secret" name="woo_consumer_secret"
+                       value="" autocomplete="new-password"
+                       placeholder="{% if woo_public['woo_consumer_secret_set'] %}•••••••• (stored; leave blank to keep){% else %}cs_...{% endif %}"
+                       {% if not woo_public['woo_consumer_secret_set'] %}required{% endif %}>
+                <small style="color: var(--text-muted);display:block;margin-top:4px;">
+                    {% if woo_public['woo_consumer_secret_set'] %}
+                        A Consumer secret is stored. Leave this field blank to keep it
+                        (only if the Consumer key did not change).
+                    {% else %}
+                        No Consumer secret is stored yet.
+                    {% endif %}
+                </small>
+                <div style="margin-top:14px;">
+                    <button type="submit" class="btn btn-success">Save WooCommerce credentials</button>
+                </div>
+            </form>
+
+            <form method="post" action="{{ url_for('admin.clear_woocommerce_credentials') }}"
+                  style="margin-top:12px;"
+                  onsubmit="return confirm('Remove the stored WooCommerce Consumer key and secret?');">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-secondary">Clear credentials</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">WordPress media upload</h3>
+            <p style="color: var(--text-muted);">
+                When a CRM product with an image is added to the site, the image
+                must be uploaded to the WordPress Media Library before the
+                WooCommerce product can reference it. The WooCommerce API key
+                alone cannot upload local files, so this uses a separate
+                WordPress Application Password.
+            </p>
+
+            <div style="background:rgba(255,255,255,0.03);border:1px solid var(--border-color);
+                        border-radius:8px;padding:14px 18px;margin:14px 0;">
+                <h4 style="margin-top:0;">Where to find the WordPress Application Password</h4>
+                <ol style="margin:8px 0 8px 18px;line-height:1.55;">
+                    <li>Log in to the WordPress admin of the shop (e.g.
+                        <code>{{ settings['base_url'] }}/wp-admin</code>).</li>
+                    <li>Open the user profile that should perform the upload
+                        (an administrator or editor with media upload rights).</li>
+                    <li>Scroll to <strong>Application Passwords</strong>, enter a
+                        name such as <code>QP-CRM product push</code>, and click
+                        <strong>Add New Application Password</strong>.</li>
+                    <li>Copy the generated password and paste it below. The
+                        username is the WordPress login name of that user.</li>
+                </ol>
+                <p style="margin:0;color:var(--text-muted);font-size:0.9rem;">
+                    Used only for <code>/wp-json/wp/v2/media</code> uploads when
+                    adding a CRM product to the site. The password is encrypted
+                    at rest and is never returned by the API.
+                </p>
+            </div>
+
+            {% if wp_error %}
+            <div class="alert alert-error"
+                 style="padding:10px;border-radius:6px;margin-bottom:10px;background:#e74c3c;color:#fff;">
+                {{ wp_error }}
+            </div>
+            {% endif %}
+
+            <form method="post" action="{{ url_for('admin.save_wordpress_credentials') }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <label for="wp_username">WordPress username</label>
+                <input type="text" id="wp_username" name="wp_username"
+                       value="{{ wp_public['wp_username'] }}"
+                       autocomplete="off" required>
+                <label for="wp_app_password">Application Password</label>
+                <input type="password" id="wp_app_password" name="wp_app_password"
+                       value="" autocomplete="new-password"
+                       placeholder="{% if wp_public['wp_app_password_set'] %}•••••••• (stored; leave blank to keep){% else %}xxxx xxxx xxxx xxxx xxxx xxxx{% endif %}"
+                       {% if not wp_public['wp_app_password_set'] %}required{% endif %}>
+                <small style="color: var(--text-muted);display:block;margin-top:4px;">
+                    {% if wp_public['wp_app_password_set'] %}
+                        An Application Password is stored. Leave this field blank
+                        to keep it (only if the username did not change).
+                    {% else %}
+                        No Application Password is stored yet.
+                    {% endif %}
+                </small>
+                <div style="margin-top:14px;">
+                    <button type="submit" class="btn btn-success">Save WordPress credentials</button>
+                </div>
+            </form>
+
+            <form method="post" action="{{ url_for('admin.clear_wordpress_credentials') }}"
+                  style="margin-top:12px;"
+                  onsubmit="return confirm('Remove the stored WordPress username and Application Password?');">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-secondary">Clear WordPress credentials</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">Automatic price push</h3>
+            <p style="color: var(--text-muted);">
+                When on, the scheduled job pushes only products whose prices changed
+                since the last successful push. Choose a daily, every-other-day or
+                weekly recurrence and one or two times of day (Europe/Belgrade).
+                Off means no scheduled push; the manual button below still works.
+            </p>
+
+            <form method="post" action="{{ url_for('admin.save_push_schedule_settings') }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+
+                <label for="push_enabled">Automatic price push</label>
+                <select id="push_enabled" name="push_enabled" style="max-width:220px;">
+                    <option value="0" {% if not push_schedule['enabled'] %}selected{% endif %}>Off</option>
+                    <option value="1" {% if push_schedule['enabled'] %}selected{% endif %}>On</option>
+                </select>
+
+                <div id="push-schedule-details" style="margin-top:12px;">
+                    <label for="push_frequency">Repeat</label>
+                    <select id="push_frequency" name="push_frequency" style="max-width:260px;">
+                        <option value="daily"
+                                {% if push_schedule['frequency'] == 'daily' %}selected{% endif %}>
+                            Daily
+                        </option>
+                        <option value="every_other_day"
+                                {% if push_schedule['frequency'] == 'every_other_day' %}selected{% endif %}>
+                            Every other day
+                        </option>
+                        <option value="weekly"
+                                {% if push_schedule['frequency'] == 'weekly' %}selected{% endif %}>
+                            Weekly
+                        </option>
+                    </select>
+
+                    <div id="push-weekday-row" style="margin-top:12px;">
+                        <label for="push_weekday">Day of week</label>
+                        <select id="push_weekday" name="push_weekday" style="max-width:220px;">
+                            {% for value, label in weekday_choices %}
+                            <option value="{{ value }}"
+                                    {% if push_schedule['weekday'] == value %}selected{% endif %}>
+                                {{ label }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div id="push-anchor-row" style="margin-top:12px;">
+                        <label for="push_anchor_date">Start date (every other day)</label>
+                        <input type="date" id="push_anchor_date" name="push_anchor_date"
+                               value="{{ push_schedule['anchor_date'] }}" style="max-width:220px;">
+                        <small style="color: var(--text-muted);display:block;margin-top:4px;">
+                            Runs on this date and then every second day.
+                        </small>
+                    </div>
+
+                    <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;">
+                        <div>
+                            <label for="push_time_1">First time</label>
+                            <input type="text" id="push_time_1" name="push_time_1" required
+                                   value="{{ push_schedule['times'][0] }}"
+                                   placeholder="HH:MM (24h)" maxlength="5"
+                                   pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+                                   title="24-hour time, e.g. 12:00 or 18:00"
+                                   autocomplete="off" style="max-width:150px;">
+                        </div>
+                        <div>
+                            <label for="push_time_2">Second time (optional)</label>
+                            <input type="text" id="push_time_2" name="push_time_2"
+                                   value="{% if push_schedule['times']|length > 1 %}{{ push_schedule['times'][1] }}{% endif %}"
+                                   placeholder="HH:MM (24h)" maxlength="5"
+                                   pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+                                   title="24-hour time, e.g. 12:00 or 18:00"
+                                   autocomplete="off" style="max-width:150px;">
+                        </div>
+                    </div>
+                    <small style="color: var(--text-muted);display:block;margin-top:6px;">
+                        Up to two different times per day, in 24-hour format
+                        (00:00–23:59, no AM/PM). Example: 12:00 and 18:00.
+                    </small>
+                </div>
+
+                <div style="margin-top:14px;">
+                    <button type="submit" class="btn btn-success">Save schedule</button>
+                    <span style="color: var(--text-muted);font-size:0.9rem;margin-left:10px;">
+                        Next scheduled run: {{ next_run_text or '—' }}
+                    </span>
+                </div>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">Price push now</h3>
+            <p style="color: var(--text-muted);">
+                Pushes the current CRM regular prices and active action prices to all linked,
+                active products that have a CRM price (skips products without a price).
+                Scheduled push:
+                {% if not push_schedule['enabled'] %}
+                    <strong>Off</strong>
+                {% elif push_schedule['frequency'] == 'daily' %}
+                    <strong>daily at {{ push_schedule['times']|join(' and ') }}</strong>
+                {% elif push_schedule['frequency'] == 'every_other_day' %}
+                    <strong>every other day from {{ push_schedule['anchor_date'] }}
+                    at {{ push_schedule['times']|join(' and ') }}</strong>
+                {% else %}
+                    <strong>weekly on {{ push_weekday_name }}
+                    at {{ push_schedule['times']|join(' and ') }}</strong>
+                {% endif %}.
+            </p>
+
+            <form method="post" action="{{ url_for('admin.push_prices_now') }}"
+                  onsubmit="return confirm('Send current CRM prices (regular + active action prices) to all eligible linked products on the site?');">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-primary">Push prices now</button>
+            </form>
+
+            <div style="margin-top:14px;color:var(--text-muted);font-size:0.9rem;">
+                <div>Last scheduled run: {{ sync_state.get('last_run_at') or '—' }}
+                    {% if sync_state.get('last_trigger') %}({{ sync_state.get('last_trigger') }}){% endif %}
+                </div>
+                <div>Last successful scheduled run: {{ sync_state.get('last_ok_at') or '—' }}</div>
+                {% if sync_state.get('last_summary') %}
+                <div>Last summary: {{ sync_state.get('last_summary') }}</div>
+                {% endif %}
+                {% if sync_state.get('last_error') %}
+                <div style="color:#e74c3c;">Last error: {{ sync_state.get('last_error') }}</div>
+                {% endif %}
+            </div>
+
+            {% if sync_errors %}
+            <h4 style="margin-top:18px;">Products whose last push failed</h4>
+            <table style="width:100%;border-collapse:collapse;">
+                <thead>
+                    <tr><th style="text-align:left;">Product</th>
+                        <th style="text-align:left;">Last attempt</th>
+                        <th style="text-align:left;">Error</th></tr>
+                </thead>
+                <tbody>
+                    {% for err in sync_errors %}
+                    <tr>
+                        <td>{{ err['name'] }} (ID {{ err['product_id'] }})</td>
+                        <td>{{ err['last_attempt_at'] }}</td>
+                        <td style="color:#e74c3c;">{{ err['last_error'] }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var enabled = document.getElementById('push_enabled');
+            var frequency = document.getElementById('push_frequency');
+            var details = document.getElementById('push-schedule-details');
+            var weekdayRow = document.getElementById('push-weekday-row');
+            var anchorRow = document.getElementById('push-anchor-row');
+            if (!enabled || !frequency || !details) return;
+
+            function sync() {
+                var on = enabled.value === '1';
+                details.style.display = on ? '' : 'none';
+                if (!on) return;
+                weekdayRow.style.display = frequency.value === 'weekly' ? '' : 'none';
+                anchorRow.style.display = frequency.value === 'every_other_day' ? '' : 'none';
+            }
+            enabled.addEventListener('change', sync);
+            frequency.addEventListener('change', sync);
+            sync();
+        })();
+    </script>
+</body>
+
+</html>

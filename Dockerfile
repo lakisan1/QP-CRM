@@ -80,4 +80,4 @@ EXPOSE 5000
 # process instead of racing between workers on a fresh volume (the init is
 # idempotent, but ALTER TABLE migrations + SQLite would rather not race).
 # Debugger/reloader stay OFF — production server (audit C1).
-CMD ["gunicorn", "--workers", "2", "--threads", "4", "--preload", "--bind", "0.0.0.0:5000", "qp_crm.wsgi:application"]
+CMD ["gunicorn", "--config", "gunicorn.conf.py", "--workers", "2", "--threads", "4", "--preload", "--bind", "0.0.0.0:5000", "qp_crm.wsgi:application"]

@@ -57,11 +57,15 @@ def create_pricing_tables(cur):
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             description TEXT,
+            description_data TEXT,   -- structured description JSON (2026-12-15)
             category TEXT,
             brand TEXT,
             photo_path TEXT,
             website_url TEXT,        -- optional link to the product's web page
             manufacturer_url TEXT,   -- optional link to the manufacturer's page
+            extra_url_1 TEXT,        -- optional website-only links (2026-12-15)
+            extra_url_2 TEXT,
+            extra_url_3 TEXT,
             product_code TEXT,       -- optional external ID / catalogue code (offer-invisible)
             item_type TEXT NOT NULL DEFAULT 'proizvod',  -- ITEM_TYPES: proizvod|usluga|
                                      -- softver|deo|dodatna_oprema
@@ -104,7 +108,8 @@ def create_pricing_tables(cur):
     # Brands table
     cur.execute("""
         CREATE TABLE IF NOT EXISTS brands (
-            name TEXT PRIMARY KEY
+            name TEXT PRIMARY KEY,
+            about TEXT                     -- "O proizvođaču" (future device/site data)
         );
     """)
 
@@ -176,6 +181,7 @@ def create_pricing_tables(cur):
     create_product_aliases(cur)
     create_product_suggestion_dismissals(cur)
     create_product_promotions(cur)
+    create_site_price_sync_tables(cur)
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +277,44 @@ def create_product_promotions(cur):
         "CREATE INDEX IF NOT EXISTS idx_product_promotions_product "
         "ON product_promotions(product_id, starts_on, ends_on);"
     )
+
+
+def create_site_price_sync_tables(cur):
+    """Outbound price push to the linked WooCommerce shop.
+
+    site_price_sync keeps, per CRM product, the last successfully pushed
+    regular/sale pair (the scheduler compares desired == stored to skip
+    unchanged products) plus the last attempt/error.
+
+    site_price_sync_state is the singleton scheduler row: last completed
+    scheduled run, its summary/error and a lease that prevents two gunicorn
+    workers from running the same scheduled push concurrently.
+    """
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS site_price_sync (
+            product_id        INTEGER PRIMARY KEY REFERENCES products(id),
+            site_product_id   INTEGER,
+            regular_price     TEXT,
+            sale_price        TEXT,
+            sale_starts_on    TEXT,
+            sale_ends_on      TEXT,
+            last_success_at   TEXT,
+            last_attempt_at   TEXT,
+            last_error        TEXT
+        );
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS site_price_sync_state (
+            id              INTEGER PRIMARY KEY CHECK (id = 1),
+            last_run_at     TEXT,
+            last_trigger    TEXT,
+            last_ok_at      TEXT,
+            last_error      TEXT,
+            last_summary    TEXT,
+            lease_until     TEXT
+        );
+    """)
+    cur.execute("INSERT OR IGNORE INTO site_price_sync_state (id) VALUES (1);")
 
 
 # ---------------------------------------------------------------------------
@@ -626,6 +670,8 @@ def migrate_pricing(cur):
 
     # site_products.included_items for older DBs (was in init_db)
     add_column_if_missing(cur, "site_products", "included_items TEXT")
+    # brands.about ("O proizvođaču") for older DBs
+    add_column_if_missing(cur, "brands", "about TEXT")
 
     # prices discount columns for legacy DBs (was duplicated in init_db AND
     # migrate_schema; single copy now)
@@ -664,9 +710,21 @@ def migrate_pricing(cur):
     # products list, sale view).
     add_column_if_missing(cur, "products", "website_url TEXT")
     add_column_if_missing(cur, "products", "manufacturer_url TEXT")
+    # 3c-2. Three optional website-only links (user request 2026-12-15):
+    # snapshots/other material, deliberately without a type label and never
+    # copied into offer snapshots. Kept as product columns, not description
+    # JSON, so they stay editable while a row is still in legacy mode.
+    add_column_if_missing(cur, "products", "extra_url_1 TEXT")
+    add_column_if_missing(cur, "products", "extra_url_2 TEXT")
+    add_column_if_missing(cur, "products", "extra_url_3 TEXT")
     # 3d. Optional external product ID / catalogue code (vendor sku, kataloški
     # broj). Free text, empty-as-NULL, offer-invisible like 3c.
     add_column_if_missing(cur, "products", "product_code TEXT")
+    # 3d-2. Structured product description (user request 2026-12-15). NULL
+    # means a legacy free-text description; a JSON object means the structured
+    # fields are the source of truth and products.description is generated
+    # from them. Existing descriptions are intentionally left untouched.
+    add_column_if_missing(cur, "products", "description_data TEXT")
     # 3e. Item type: physical product or service (user request 2026-09-23,
     # REQUIRED on the form). NOT NULL DEFAULT 'proizvod' backfills every
     # existing row as a physical product (user: everything so far is one).
@@ -694,6 +752,7 @@ def migrate_pricing(cur):
     add_column_if_missing(cur, "products", "replaced_by INTEGER")
     create_product_suggestion_dismissals(cur)
     create_product_promotions(cur)
+    create_site_price_sync_tables(cur)
     # 2026-12-15: old discount columns on prices are retired.  Existing
     # test/live discounts are intentionally discarded (user decision); the
     # new Akcija is a separate, date-bounded object.
@@ -1502,6 +1561,8 @@ AUDIT_EXCLUDE_TABLES = frozenset({
     "user_modules",
     "global_settings",
     "site_products",
+    "site_price_sync",
+    "site_price_sync_state",
 })
 
 

@@ -1,0 +1,47 @@
+{% macro spec_row(name='', description='', placeholder=False) %}
+{% set name_len = (name or '')|length %}
+{% set description_len = (description or '')|length %}
+<tr class="description-row{% if placeholder %} is-placeholder{% endif %}">
+    <td class="description-cell">
+        <input type="text" name="spec_name" value="{{ name or '' }}"
+            placeholder="npr. Nosivost" autocomplete="off" aria-label="Naziv karakteristike">
+        <small class="description-char-counter{% if name_len > 35 %} is-over-recommended{% endif %}"
+            data-limit="35">{{ name_len }}/35</small>
+    </td>
+    <td class="description-cell">
+        <input type="text" name="spec_description" value="{{ description or '' }}"
+            placeholder="npr. 5.000 kg" autocomplete="off" aria-label="Specifikacija">
+        <small class="description-char-counter{% if description_len > 35 %} is-over-recommended{% endif %}"
+            data-limit="35">{{ description_len }}/35</small>
+    </td>
+    <td class="description-row-actions">
+        <button type="button" class="description-row-btn" data-row-action="up"
+            title="Pomeri gore" aria-label="Pomeri gore">↑</button>
+        <button type="button" class="description-row-btn" data-row-action="down"
+            title="Pomeri dole" aria-label="Pomeri dole">↓</button>
+        <button type="button" class="description-row-btn description-row-delete"
+            data-row-action="delete" title="Obriši red" aria-label="Obriši red">×</button>
+    </td>
+</tr>
+{% endmacro %}
+
+{% macro scope_row(item='', placeholder=False) %}
+{% set item_len = (item or '')|length %}
+<tr class="description-row{% if placeholder %} is-placeholder{% endif %}">
+    <td class="description-cell">
+        <input type="text" name="scope_item" value="{{ item or '' }}"
+            placeholder="npr. Mašina, pribor, set dodataka" autocomplete="off"
+            aria-label="Stavka obima isporuke">
+        <small class="description-char-counter{% if item_len > 70 %} is-over-recommended{% endif %}"
+            data-limit="70">{{ item_len }}/70</small>
+    </td>
+    <td class="description-row-actions">
+        <button type="button" class="description-row-btn" data-row-action="up"
+            title="Pomeri gore" aria-label="Pomeri gore">↑</button>
+        <button type="button" class="description-row-btn" data-row-action="down"
+            title="Pomeri dole" aria-label="Pomeri dole">↓</button>
+        <button type="button" class="description-row-btn description-row-delete"
+            data-row-action="delete" title="Obriši red" aria-label="Obriši red">×</button>
+    </td>
+</tr>
+{% endmacro %}

@@ -356,7 +356,8 @@ def register_product_image(bp):
 def save_product_image(image_stream, orig_filename, product_name,
                        error_ext, error_process_prefix):
     """Process and save an image (from stream) to IMAGE_DIR, resized to max
-    800x800. Returns the filename (e.g. 'my_product.jpg') or raises
+    1000x1500 (matches the shop's large product images). Returns the filename
+    (e.g. 'my_product.jpg') or raises
     ValueError. Callers pass their own message texts (pricing UI: Serbian,
     api_v1: English) so the deduplication does not change any user-visible
     string.
@@ -396,7 +397,7 @@ def save_product_image(image_stream, orig_filename, product_name,
             img = img.convert("RGB")
 
         # Resize
-        max_size = (800, 800)
+        max_size = (1000, 1500)
         img.thumbnail(max_size)
 
         # Save as JPEG

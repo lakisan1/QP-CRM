@@ -7,7 +7,7 @@
 
    `active` selects the highlighted link; one of:
        dashboard | backups | pdf_templates | rounding_rules | users |
-       audit | api_keys | rent_templates | warehouses | about
+       audit | api_keys | rent_templates | warehouses | website_sync | about
    Optional `nav_extra` renders a muted trail after the links (the PDF
    template editor's "Edit: <name>" breadcrumb).
 
@@ -29,6 +29,7 @@
     <a href="{{ url_for('admin.backup_page') }}" {% if active == 'backups' %}class="active"{% endif %}>Backup</a>
     <a href="{{ url_for('admin.list_pdf_templates') }}" {% if active == 'pdf_templates' %}class="active"{% endif %}>PDF Templates</a>
     <a href="{{ url_for('admin.list_rounding_rules') }}" {% if active == 'rounding_rules' %}class="active"{% endif %}>Rounding Rules</a>
+    <a href="{{ url_for('admin.website_sync') }}" {% if active == 'website_sync' %}class="active"{% endif %}>Website Sync</a>
     <a href="{{ url_for('admin.list_users') }}" {% if active == 'users' %}class="active"{% endif %}>Users</a>
     <a href="{{ url_for('admin.audit_log_page') }}" {% if active == 'audit' %}class="active"{% endif %}>Istorija izmena</a>
     <a href="{{ url_for('admin.list_api_keys') }}" {% if active == 'api_keys' %}class="active"{% endif %}>API Keys</a>

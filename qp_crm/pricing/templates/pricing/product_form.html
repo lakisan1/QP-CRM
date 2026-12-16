@@ -1,4 +1,5 @@
 {% extends "pricing/base.html" %}
+{% from "pricing/_description_rows.html" import spec_row, scope_row %}
 
 {% block title %}
 {% if product and product.id %}{{ _('Edit Product') }}{% else %}{{ _('Add Product') }}{% endif %}
@@ -37,10 +38,19 @@
     </ul>
 </div>
 {% endif %}
-<div class="card">
+<div class="card product-form-card">
     <form method="post" enctype="multipart/form-data">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-        <p>
+        <section class="product-form-section" id="product-basic-info"
+            aria-labelledby="product-basic-info-title">
+            <h2 class="product-form-section-title" id="product-basic-info-title">Osnovni podaci</h2>
+            <p>
+                <label>Naziv *:<br>
+                    <input type="text" name="name" required class="long-input"
+                        value="{% if product %}{{ product.name }}{% endif %}">
+                </label>
+            </p>
+            <p>
             {% if brand_options %}
             <label>{{ _('Brand') }} *:<br>
                 <select name="brand" required>
@@ -61,8 +71,8 @@
                 <small>{{ _('No brands defined yet. Go to Brands first.') }}</small>
             </label>
             {% endif %}
-        </p>
-        <p>
+            </p>
+            <p>
             {% if categories %}
             <label>{{ _('Category') }} *:<br>
                 <select name="category" required>
@@ -84,8 +94,8 @@
                 <small>{{ _('No categories defined yet. Go to Category Defaults first.') }}</small>
             </label>
             {% endif %}
-        </p>
-        <p>
+            </p>
+            <p>
             <label>{{ _('Item type') }} *:<br>
                 <select name="item_type" required class="long-input">
                     <option value="" {{ 'selected' if not product or not product.item_type }}>— izaberi vrstu —</option>
@@ -95,67 +105,171 @@
                 </select>
                 <br><small>Proizvod = serijski · Deo/Dodatna oprema = količinski · Usluga/Softver = ne prati se u magacinu.</small>
             </label>
-        </p>
-        <p>
-            <label>Naziv *:<br>
-                <input type="text" name="name" required class="long-input"
-                    value="{% if product %}{{ product.name }}{% endif %}">
-            </label>
-        </p>
-        <p>
-            <label>{{ _('Description') }}:<br>
-                <textarea name="description" id="product_description" rows="8"
-                    cols="80">{% if product %}{{ product.description }}{% endif %}</textarea>
-            </label>
-        </p>
-        <p>
-            <label>{{ _('Product ID / code') }}:<br>
-                <input type="text" name="product_code" class="long-input"
-                    placeholder="npr. kataloški broj, šifra dobavljača"
-                    value="{% if product %}{{ product.product_code or '' }}{% endif %}">
-            </label>
-        </p>
-        <p>
-            <label>Link ka sajtu (autoservisna oprema):<br>
-                {% if product and product.website_url %}
-                <a href="{{ product.website_url }}" target="_blank" rel="noopener noreferrer">{{ product.website_url }}</a>
-                {% else %}
-                <span style="color:var(--text-muted);">nije povezan</span>
+            </p>
+            <p>
+                <label>{{ _('Product ID / code') }}:<br>
+                    <input type="text" name="product_code" class="long-input"
+                        placeholder="npr. kataloški broj, šifra dobavljača"
+                        value="{% if product %}{{ product.product_code or '' }}{% endif %}">
+                </label>
+            </p>
+            <div id="tracking-qty-fields" style="display:none;">
+                <p>
+                    <label>{{ _('Minimum stock') }}:<br>
+                        <input type="number" step="any" min="0" name="min_stock" class="long-input"
+                            value="{% if product and product.min_stock is not none %}{{ product.min_stock }}{% endif %}">
+                        <br><small>{{ _('Optional — reorder point; used only by the warehouse coverage view.') }}</small>
+                    </label>
+                </p>
+                <p>
+                    <label>{{ _('Unit of measure') }}:<br>
+                        <input type="text" name="unit_base" class="long-input" placeholder="kom, litar, metar"
+                            value="{% if product %}{{ product.unit_base or '' }}{% endif %}">
+                        <br><small>{{ _('Optional — practical unit, e.g. kom, litar.') }}</small>
+                    </label>
+                </p>
+                <p>
+                    <label>{{ _('Pack size') }}:<br>
+                        <input type="number" step="any" min="0" name="pack_size" class="long-input"
+                            value="{% if product and product.pack_size is not none %}{{ product.pack_size }}{% endif %}">
+                        <br><small>{{ _('Optional — units per pack.') }}</small>
+                    </label>
+                </p>
+            </div>
+        </section>
+        <section class="product-form-section" id="product-description-section"
+            aria-labelledby="product-description-title">
+            <h2 class="product-form-section-title" id="product-description-title">Opis proizvoda</h2>
+            {% if is_legacy_description %}
+            <div class="legacy-description-panel">
+                <div class="legacy-description-head">
+                    <strong>Legacy opis</strong>
+                    <span class="legacy-description-badge">stari format</span>
+                </div>
+                <p class="description-hint">
+                    Ovaj proizvod još koristi stari slobodni opis. Konvertuj ga u
+                    strukturirani opis da bi koristio nova polja.
+                </p>
+                <div class="legacy-description-preview markdown-content">
+                    {{ legacy_description | md | safe }}
+                </div>
+                {% if product and product.id %}
+                <a class="btn btn-primary legacy-convert-btn"
+                    href="{{ url_for('pricing.edit_product', product_id=product.id, convert_description=1) }}">
+                    Konvertuj u strukturirani opis
+                </a>
                 {% endif %}
-            </label>
-        </p>
-        <p>
-            <label>Link proizvođača (spoljni sajt):<br>
-                <input type="url" name="manufacturer_url" class="long-input"
-                    placeholder="https://manufacturer.com/product"
-                    value="{% if product %}{{ product.manufacturer_url or '' }}{% endif %}">
-            </label>
-        </p>
-        <div id="tracking-qty-fields" style="display:none;">
+            </div>
+            <input type="hidden" name="description_mode" value="legacy">
+            {% else %}
+            <input type="hidden" name="description_mode" value="structured">
+            {% if description_conversion_pending %}
+            <div class="description-conversion-note">
+                <strong>Konverzija je spremna za pregled.</strong>
+                Stari opis je prikazan pored novog unosa. Ništa se ne snima dok
+                ne sačuvaš proizvod; stari opis ostaje sačuvan do tada.
+                <a href="{{ url_for('pricing.edit_product', product_id=product.id) }}">Otkaži konverziju</a>
+                {% if conversion_unrecognized %}
+                <div class="description-conversion-warning">
+                    <strong>Šablon nije prepoznat:</strong>
+                    nisu pronađene tehničke specifikacije ni obim isporuke, pa je
+                    ceo stari tekst prebačen u uvodni opis. Proveri ga pre snimanja.
+                </div>
+                {% endif %}
+            </div>
+            <input type="hidden" name="conversion_source" value="{{ legacy_source_description }}">
+            {% if conversion_unrecognized %}
+            <input type="hidden" name="conversion_unrecognized" value="1">
+            {% endif %}
+            {% endif %}
+            <div class="description-edit-layout{% if description_conversion_pending %} is-comparing{% endif %}">
+                {% if description_conversion_pending and legacy_source_description %}
+                <aside class="legacy-description-panel conversion-source">
+                    <div class="legacy-description-head">
+                        <strong>Stari (legacy) opis</strong>
+                        <span class="legacy-description-badge">original</span>
+                    </div>
+                    <p class="description-hint">
+                        Ovo je originalni opis. Biće zamenjen novim opisom tek
+                        kada sačuvaš.
+                    </p>
+                    <div class="legacy-description-preview markdown-content">
+                        {{ legacy_source_description | md | safe }}
+                    </div>
+                </aside>
+                {% endif %}
+                <div class="description-editor">
             <p>
-                <label>{{ _('Minimum stock') }}:<br>
-                    <input type="number" step="any" min="0" name="min_stock" class="long-input"
-                        value="{% if product and product.min_stock is not none %}{{ product.min_stock }}{% endif %}">
-                    <br><small>{{ _('Optional — reorder point; used only by the warehouse coverage view.') }}</small>
+                <label>Podnaslov:<br>
+                    <input type="text" name="description_subtitle" id="description_subtitle"
+                        class="long-input"
+                        autocomplete="off"
+                        value="{{ structured_description.subtitle }}">
+                    <small class="description-counter" id="subtitle-visible-counter"
+                        aria-live="polite"></small>
                 </label>
             </p>
             <p>
-                <label>{{ _('Unit of measure') }}:<br>
-                    <input type="text" name="unit_base" class="long-input" placeholder="kom, litar, metar"
-                        value="{% if product %}{{ product.unit_base or '' }}{% endif %}">
-                    <br><small>{{ _('Optional — practical unit, e.g. kom, litar.') }}</small>
-                </label>
+                <label for="product_description">{{ _('Description') }}:</label>
+                <textarea name="description" id="product_description" rows="8"
+                    cols="80">{{ structured_description.intro }}</textarea>
+                <small class="description-counter" id="intro-visible-counter"
+                    aria-live="polite"></small>
             </p>
-            <p>
-                <label>{{ _('Pack size') }}:<br>
-                    <input type="number" step="any" min="0" name="pack_size" class="long-input"
-                        value="{% if product and product.pack_size is not none %}{{ product.pack_size }}{% endif %}">
-                    <br><small>{{ _('Optional — units per pack.') }}</small>
-                </label>
-            </p>
-        </div>
-        <p>
-            <label>{{ _('Image (JPG, PNG, WEBP):') }}<br>
+            <div class="description-block" id="specs-block">
+                <div class="description-block-head" id="specs-block-head">
+                    <h3 class="description-subheading">Tehničke specifikacije</h3>
+                    <small class="description-counter" id="specs-row-counter"
+                        aria-live="polite"></small>
+                </div>
+                <div class="description-rows-scroll">
+                    <table class="description-rows-table" id="specs-table">
+                        <thead>
+                            <tr>
+                                <th>Parametar</th>
+                                <th>Specifikacija</th>
+                                <th class="description-actions-head"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="specs-rows">
+                            {% for spec in structured_description.specs %}
+                            {{ spec_row(spec.name, spec.description) }}
+                            {% endfor %}
+                            {{ spec_row(placeholder=True) }}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="description-block" id="scope-block">
+                <div class="description-block-head" id="scope-block-head">
+                    <h3 class="description-subheading">Obim isporuke</h3>
+                    <small class="description-counter" id="scope-row-counter"
+                        aria-live="polite"></small>
+                </div>
+                <div class="description-rows-scroll">
+                    <table class="description-rows-table" id="scope-table">
+                        <thead>
+                            <tr>
+                                <th>Stavka</th>
+                                <th class="description-actions-head"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="scope-rows">
+                            {% for item in structured_description.scope %}
+                            {{ scope_row(item) }}
+                            {% endfor %}
+                            {{ scope_row(placeholder=True) }}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <template id="spec-row-template">{{ spec_row() }}</template>
+            <template id="scope-row-template">{{ scope_row() }}</template>
+                </div>
+            </div>
+            {% endif %}
+            <div class="image-field-panel">
+                <label for="photo_file">{{ _('Image (JPG, PNG, WEBP):') }}</label>
                 <div class="file-upload-wrapper">
                     {% if product and product.photo_path %}
                     <div style="margin-bottom: 10px;">
@@ -165,19 +279,60 @@
                     </div>
                     {% endif %}
 
-                    <input type="file" name="photo_file" accept="image/jpeg, image/png, image/webp">
+                    <input type="file" id="photo_file" name="photo_file"
+                        accept="image/jpeg, image/png, image/webp">
                     <span class="file-upload-text">Klikni ili prevuci sliku ovde</span>
                 </div>
 
-                <div
-                    style="margin-top: 15px; padding: 15px; border: 1px solid var(--border-color); border-radius: 8px; background-color: var(--bg-card); box-shadow: inset 0 2px 4px rgba(0,0,0,0.05);">
-                    <label style="margin-bottom: 10px; color: var(--text-main); font-size: 14px;">ILI unesite URL
-                        slike:</label>
-                    <input type="url" name="photo_url" placeholder="https://example.com/image.jpg"
+                <div class="image-url-field">
+                    <label for="photo_url">ILI unesite URL slike:</label>
+                    <input type="url" id="photo_url" name="photo_url"
+                        placeholder="https://example.com/image.jpg"
                         value="{% if product and product.photo_url %}{{ product.photo_url }}{% endif %}">
                 </div>
+            </div>
+        </section>
+        <section class="product-form-section" id="product-links-section"
+            aria-labelledby="product-links-title">
+            <h2 class="product-form-section-title" id="product-links-title">Linkovi</h2>
+            <p>
+                <label>Link proizvođača (spoljni sajt):<br>
+                    <input type="url" name="manufacturer_url" class="long-input"
+                        placeholder="https://manufacturer.com/product"
+                        value="{% if product %}{{ product.manufacturer_url or '' }}{% endif %}">
+                </label>
+            </p>
+            <p>
+            <label>Link ka sajtu (autoservisna oprema):<br>
+                {% if product and product.website_url %}
+                <a href="{{ product.website_url }}" target="_blank" rel="noopener noreferrer">{{ product.website_url }}</a>
+                {% else %}
+                <span style="color:var(--text-muted);">nije povezan</span>
+                {% endif %}
             </label>
-        </p>
+            </p>
+            <p>
+                <label>Link 1 (opciono):<br>
+                    <input type="url" name="extra_url_1" class="long-input"
+                        placeholder="https://..." value="{{ extra_urls[0] }}">
+                </label>
+            </p>
+            <p>
+                <label>Link 2 (opciono):<br>
+                    <input type="url" name="extra_url_2" class="long-input"
+                        placeholder="https://..." value="{{ extra_urls[1] }}">
+                </label>
+            </p>
+            <p>
+                <label>Link 3 (opciono):<br>
+                    <input type="url" name="extra_url_3" class="long-input"
+                        placeholder="https://..." value="{{ extra_urls[2] }}">
+                </label>
+            </p>
+            <p class="description-hint">
+                Ovi linkovi se ne prikazuju u ponudi.
+            </p>
+        </section>
         {% if needs_similar_confirm %}
         <p style="padding:8px 12px;border-radius:6px;background:rgba(230,126,34,0.12);">
             <label style="display:flex;gap:8px;align-items:center;">
@@ -186,26 +341,24 @@
             </label>
         </p>
         {% endif %}
-        <p>
+        <div class="product-form-actions" id="product-form-actions">
             <button type="submit" class="btn btn-success" name="action" value="save">
                 {% if product and product.id %}{{ _('Save Changes') }}{% else %}{{ _('Save') }}{% endif %}
             </button>
             {% if not product or not product.id %}
-            <button type="submit" class="btn btn-primary" name="action" value="save_add_price"
-                style="margin-left: 10px;">
+            <button type="submit" class="btn btn-primary" name="action" value="save_add_price">
                 {{ _('Save and Add Price') }}
             </button>
             {% else %}
-            <a href="{{ url_for('pricing.price_history', product_id=product.id) }}" class="btn"
-                style="margin-left: 10px; border:1px solid #ccc; text-decoration:none; padding: 6px 12px; color: var(--text-main);">
+            <a href="{{ url_for('pricing.price_history', product_id=product.id) }}"
+                class="btn product-form-history-btn">
                 {{ _('Price History') }}
             </a>
-            <button type="submit" class="btn btn-primary" name="action" value="save_add_price"
-                style="margin-left: 10px;">
+            <button type="submit" class="btn btn-primary" name="action" value="save_add_price">
                 {{ _('Save and Add New Price') }}
             </button>
             {% endif %}
-        </p>
+        </div>
     </form>
 </div>
 
@@ -216,6 +369,7 @@
 </div>
 {% endif %}
 
+<script src="{{ url_for('static', filename='js/description_rows.js') }}"></script>
 <script>
     document.addEventListener("DOMContentLoaded", function () {
         const fileInput = document.querySelector('input[type="file"][name="photo_file"]');
@@ -234,15 +388,110 @@
             });
         }
 
-        const descTextarea = document.getElementById("product_description");
-        if (descTextarea) {
-            new EasyMDE({
-                element: descTextarea,
-                status: false,
-                spellChecker: false,
-                toolbar: ["bold", "italic", "heading", "|", "quote", "unordered-list", "ordered-list", "|", "link", "preview"]
+        const visibleTextLength = function (value) {
+            return Array.from(value || "").length;
+        };
+
+        const markdownVisibleText = function (value) {
+            let text = value || "";
+            text = text.replace(/```[\s\S]*?```/g, function (block) {
+                return block.replace(/^```[^\n]*\n?/, "").replace(/```$/, "");
             });
+            text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
+            text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+            text = text.replace(/<[^>]+>/g, "");
+            text = text.replace(/^\s{0,3}(#{1,6}\s+|>\s*|[-*+]\s+|\d+\.\s+)/gm, "");
+            text = text.replace(/^\s*([-*_]\s*){3,}$/gm, "");
+            text = text.replace(/^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/gm, "");
+            text = text.replace(/\|/g, " ");
+            text = text.replace(/(\*\*|__)(.*?)\1/g, "$2");
+            text = text.replace(/(\*|_)(.*?)\1/g, "$2");
+            text = text.replace(/~~(.*?)~~/g, "$1");
+            text = text.replace(/`([^`]*)`/g, "$1");
+            text = text.replace(/\\([\\`*_{}\[\]()#+\-.!>])/g, "$1");
+            return text.replace(/\s+/g, " ").trim();
+        };
+
+        const INTRO_RECOMMENDED = 300;
+        const INTRO_MAX = 450;
+        const SUBTITLE_RECOMMENDED = 60;
+        const SUBTITLE_MAX = 90;
+        let descEditor = null;
+        let introWrapper = null;
+        const descTextarea = document.getElementById("product_description");
+        const updateIntroCounter = function () {
+            const counter = document.getElementById("intro-visible-counter");
+            if (!counter) return;
+            const value = descEditor
+                ? descEditor.value()
+                : (descTextarea ? descTextarea.value : "");
+            const count = visibleTextLength(markdownVisibleText(value));
+            const overRecommended = count > INTRO_RECOMMENDED;
+            const overMax = count > INTRO_MAX;
+            counter.textContent =
+                `Vidljiv tekst: ${count} / ${INTRO_RECOMMENDED} znakova (maks. ${INTRO_MAX})`;
+            counter.classList.toggle("is-over-recommended", overRecommended);
+            counter.classList.toggle("is-over-max", overMax);
+            if (descTextarea) {
+                descTextarea.classList.toggle("is-over-recommended", overRecommended);
+                descTextarea.classList.toggle("is-over-max", overMax);
+            }
+            if (introWrapper) {
+                introWrapper.classList.toggle("is-over-recommended", overRecommended);
+                introWrapper.classList.toggle("is-over-max", overMax);
+            }
+        };
+        if (descTextarea) {
+            if (window.EasyMDE) {
+                descEditor = new EasyMDE({
+                    element: descTextarea,
+                    status: false,
+                    spellChecker: false,
+                    toolbar: ["bold", "italic", "heading", "|", "quote", "unordered-list", "ordered-list", "|", "link", "preview"]
+                });
+                introWrapper = descTextarea.closest(".EasyMDEContainer")
+                    || document.querySelector(".EasyMDEContainer");
+                descEditor.codemirror.on("change", updateIntroCounter);
+            }
+            descTextarea.addEventListener("input", updateIntroCounter);
+            updateIntroCounter();
         }
+
+        const subtitleInput = document.getElementById("description_subtitle");
+        const updateSubtitleCounter = function () {
+            const counter = document.getElementById("subtitle-visible-counter");
+            if (!counter || !subtitleInput) return;
+            const count = visibleTextLength(subtitleInput.value);
+            const overRecommended = count > SUBTITLE_RECOMMENDED;
+            const overMax = count > SUBTITLE_MAX;
+            counter.textContent =
+                `Vidljiv tekst: ${count} / ${SUBTITLE_RECOMMENDED} znakova (maks. ${SUBTITLE_MAX})`;
+            counter.classList.toggle("is-over-recommended", overRecommended);
+            counter.classList.toggle("is-over-max", overMax);
+            subtitleInput.classList.toggle("is-over-recommended", overRecommended);
+            subtitleInput.classList.toggle("is-over-max", overMax);
+        };
+        if (subtitleInput) {
+            subtitleInput.addEventListener("input", updateSubtitleCounter);
+            updateSubtitleCounter();
+        }
+
+        window.initDescriptionRows({
+            rowsId: "specs-rows",
+            templateId: "spec-row-template",
+            counterId: "specs-row-counter",
+            rowLabel: "Redova",
+            recommendedRows: 8,
+            maxRows: 12
+        });
+        window.initDescriptionRows({
+            rowsId: "scope-rows",
+            templateId: "scope-row-template",
+            counterId: "scope-row-counter",
+            rowLabel: "Stavki",
+            recommendedRows: 4,
+            maxRows: 8
+        });
 
         // The item type drives tracking (2026-12-11): min_stock / unit_base /
         // pack_size are meaningful only for the quantity types (deo, dodatna

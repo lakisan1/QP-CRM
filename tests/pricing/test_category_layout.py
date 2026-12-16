@@ -4,6 +4,7 @@ import pytest
 
 from conftest import login_client
 from qp_crm.main import app
+from qp_crm.shared.auth import get_db
 
 
 @pytest.fixture(scope="module")
@@ -59,3 +60,28 @@ def test_category_form_is_sticky_above_table_and_costs_are_grouped(client):
     form_pos = html.index('id="category_input"')
     table_pos = html.index('id="catTable"')
     assert form_pos < table_pos
+
+
+def test_category_name_is_not_a_link_and_edit_button_is_in_action(client):
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT OR IGNORE INTO category_pricing_defaults (category) "
+            "VALUES ('ZZEDITCAT');")
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        html = client.get("/pricing/category-defaults").data.decode()
+        assert "cat-link" not in html
+        assert 'class="btn btn-secondary btn-sm cat-edit-btn"' in html
+        assert 'data-category="ZZEDITCAT"' in html
+        assert "<td>ZZEDITCAT</td>" in html
+    finally:
+        conn = get_db()
+        try:
+            conn.execute(
+                "DELETE FROM category_pricing_defaults WHERE category = 'ZZEDITCAT';")
+            conn.commit()
+        finally:
+            conn.close()
