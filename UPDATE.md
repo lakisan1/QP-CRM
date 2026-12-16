@@ -107,6 +107,50 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.3.0)
+
+No manual database migration is required. On first boot the app runs its
+idempotent schema migrations for the new structured product-description
+fields, product lifecycle, and Website Sync tables. `deploy.sh` still takes
+its pre-deploy backup first; the first boot may simply take a few seconds
+longer.
+
+### Optional Website Sync setup
+
+1. In `.env` set a random `QP_CRED_KEY` (for example with
+   `python3 -c "import secrets; print(secrets.token_hex(32))"`). It encrypts
+   the WooCommerce and WordPress credentials stored in the database. If it
+   is omitted, the app falls back to a built-in development key. Changing it
+   later makes already-saved site credentials unreadable; re-enter them.
+2. Recreate the container after changing `.env` (`./deploy.sh` or
+   `docker compose up -d --force-recreate`).
+3. Open **Admin → Website Sync** and enter:
+   - the WooCommerce **Consumer key + secret** with **Read/Write**
+     permissions (used for price push and product creation);
+   - for **Dodaj na sajt** with images, a WordPress username and
+     **Application Password** (WordPress user profile → Application
+     Passwords). The WooCommerce key alone cannot upload local image files.
+4. The automatic price-push schedule is **off** by default. Configure it if
+   wanted; no cron job is needed.
+
+### Product descriptions and images
+
+- Existing products keep their legacy free-text descriptions; converting
+  them is optional (product edit form, or the API conversion endpoints).
+- Newly uploaded CRM product images are capped at **1000×1500** (the shop's
+  current large-image size). Existing images are not changed or upscaled.
+- Image uploads to the shop and the `Dodaj na sajt` action are one-time
+  manual actions; linked product descriptions are not refreshed
+  automatically later.
+
+### Bare-metal installs
+
+Install the new `cryptography` dependency (`pip install -r requirements.txt`)
+and restart. The scheduler starts from `qp_crm.main`; manual gunicorn setups
+should use `--config gunicorn.conf.py`.
+
+---
+
 ## What an update does NOT do
 
 - **Does not touch data** — the database, passwords, offers, images are on disk, outside the image

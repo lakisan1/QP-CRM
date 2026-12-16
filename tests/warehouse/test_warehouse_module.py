@@ -586,5 +586,3 @@ def test_intake_picker_only_offers_trackable_products(client):
         "/warehouse/api/products?q=Nepraćeni Picker&trackable=1").get_json()
     assert all(item["name"] != "Nepraćeni Picker"
                for item in payload["items"])
-
-

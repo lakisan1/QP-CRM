@@ -59,6 +59,12 @@ SALE_SECRET_KEY=< paste generated value >
 SETTINGS_SECRET_KEY=< paste generated value >
 ```
 
+If you plan to use **Website Sync** (product price push, product import, or
+**Dodaj na sajt**), also set a separate `QP_CRED_KEY` in `.env` with another
+random value. It encrypts the WooCommerce and WordPress Application Password
+credentials stored in the database. Do not change it after saving those
+credentials, or they have to be entered again.
+
 > 💡 For access through nginx only (HTTPS + domain), see the
 > `nginx reverse proxy` section in [DOCKER.md](DOCKER.md).
 
