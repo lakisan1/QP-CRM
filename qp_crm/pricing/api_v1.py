@@ -24,6 +24,7 @@ from qp_crm.shared.schema import (
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services import product_description_service as description_service
 from qp_crm.services import promotion_service
+from qp_crm.services import site_product_match_service as site_match
 
 from PIL import Image
 import requests as http_requests
@@ -273,6 +274,12 @@ def list_products():
     if category:
         where_clauses.append("p.category = ?")
         params.append(category)
+    # Link dialogs only offer products that are not already paired with the
+    # other side.  Both spellings are accepted for API clients; the sync page
+    # uses ?unlinked=1.
+    if (_api_bool(request.args.get("unlinked"), False)
+            or _api_bool(request.args.get("exclude_linked"), False)):
+        where_clauses.append("p.site_product_id IS NULL")
     if search:
         condition = catalog.name_or_alias_condition("p", search, params)
         if condition:
@@ -2012,12 +2019,13 @@ def sync_table():
     like = None
     if q:
         like = f"%{q}%"
+        search_params = []
+        condition = catalog.name_or_alias_condition("p", q, search_params)
         cur.execute(
             "SELECT id, name, brand, category, status FROM products p "
-            "WHERE merged_into IS NULL AND (p.name LIKE ? OR EXISTS ("
-            "SELECT 1 FROM product_aliases pa WHERE pa.product_id = p.id "
-            "AND pa.alias LIKE ?)) ORDER BY p.name;",
-            (like, like),
+            "WHERE merged_into IS NULL AND " + (condition or "0 = 1") +
+            " ORDER BY p.name;",
+            search_params,
         )
     else:
         cur.execute(
@@ -2026,9 +2034,20 @@ def sync_table():
     crm_rows = cur.fetchall()
 
     if q:
+        site_params = [like, like, like]
+        site_condition = (
+            "(name LIKE ? OR COALESCE(brand_name, '') LIKE ? "
+            "OR COALESCE(cat_name, '') LIKE ?"
+        )
+        if q.isdigit():
+            site_condition += " OR id = ?"
+            site_params.append(int(q))
+        site_condition += ")"
         cur.execute(
-            "SELECT id, name, url, brand_name, cat_name, image_url, included_items FROM site_products WHERE name LIKE ? ORDER BY name;",
-            (like,),
+            "SELECT id, name, url, brand_name, cat_name, image_url, included_items "
+            "FROM site_products WHERE " + site_condition +
+            " ORDER BY name;",
+            site_params,
         )
     else:
         cur.execute("SELECT id, name, url, brand_name, cat_name, image_url, included_items FROM site_products ORDER BY name;")
@@ -2052,21 +2071,33 @@ def sync_table():
     for crm_id, site_id in crm_to_site.items():
         site_to_crm[site_id] = crm_id
 
-    # Exact name match (case-insensitive, trimmed) -> suggested pairs
-    def norm(s):
-        return (s or "").strip().lower()
-
-    site_by_norm = {}
-    for s in site_rows:
-        site_by_norm.setdefault(norm(s["name"]), s)
-
-    crm_by_norm = {}
-    for c in crm_rows:
-        crm_by_norm.setdefault(norm(c["name"]), c)
+    # Persistent "Ignoriši" memory (suggested pairs + whole products the
+    # operator does not want to add to the other side).
+    ignored_pairs = {
+        (row["product_id"], row["site_id"])
+        for row in cur.execute(
+            "SELECT product_id, site_id FROM site_sync_ignored_pairs;"
+        ).fetchall()
+    }
+    ignored_crm_ids = {
+        row["entity_id"] for row in cur.execute(
+            "SELECT entity_id FROM site_sync_ignored_products "
+            "WHERE side = 'crm';"
+        ).fetchall()
+    }
+    ignored_site_ids = {
+        row["entity_id"] for row in cur.execute(
+            "SELECT entity_id FROM site_sync_ignored_products "
+            "WHERE side = 'site';"
+        ).fetchall()
+    }
 
     pairs = []
     crm_only = []
     site_only = []
+    ignored_pairs_rows = []
+    ignored_crm_only = []
+    ignored_site_only = []
 
     used_crm = set()
     used_site = set()
@@ -2116,15 +2147,35 @@ def sync_table():
                         "neobjavljen ili obrisan)",
             })
 
-    # 2. Suggested pairs (exact name match) - only active and unlinked
-    for crm in crm_rows:
-        if crm["id"] in used_crm or crm["status"] != "aktivan":
+    # 2. Suggested pairs (aggressive fuzzy matching) between unlinked active
+    # CRM products and unlinked site products.  A product can be offered to
+    # several candidates at once; suggestions never consume the underlying
+    # CRM-only / site-only rows, so an ignored suggestion cannot hide the
+    # manual "Dodaj" / "Poveži" actions.
+    unlinked_crm_all = [
+        crm for crm in crm_rows
+        if crm["id"] not in crm_to_site and crm["status"] == PRODUCT_STATUS_ACTIVE
+    ]
+    unlinked_site_all = [
+        site for site in site_rows if site["id"] not in site_to_crm
+    ]
+    unlinked_crm = [
+        crm for crm in unlinked_crm_all if crm["id"] not in ignored_crm_ids
+    ]
+    unlinked_site = [
+        site for site in unlinked_site_all if site["id"] not in ignored_site_ids
+    ]
+    aliases_by_crm = {}
+    for alias_row in cur.execute(
+            "SELECT product_id, alias FROM product_aliases;").fetchall():
+        aliases_by_crm.setdefault(
+            alias_row["product_id"], []).append(alias_row["alias"])
+    for suggestion in site_match.build_suggestions(
+            unlinked_crm, unlinked_site, aliases_by_crm):
+        if (suggestion["crm_id"], suggestion["site_id"]) in ignored_pairs:
             continue
-        site = site_by_norm.get(norm(crm["name"]))
-        if site is None or site["id"] in used_site:
-            continue
-        used_crm.add(crm["id"])
-        used_site.add(site["id"])
+        crm = crm_by_id[suggestion["crm_id"]]
+        site = site_by_id[suggestion["site_id"]]
         pairs.append({
             "type": "linked",  # shown as pair (suggestion)
             "product_id": crm["id"], "name": crm["name"],
@@ -2134,29 +2185,64 @@ def sync_table():
             "site_url": site["url"], "site_image": site["image_url"],
             "included_items": site["included_items"] or "",
             "suggested": True,
+            "match_score": suggestion["score"],
+            "match_reason": suggestion["reason"],
+        })
+
+    # Ignored suggestion pairs are still visible in the dedicated
+    # "Ignorisani" filter, where they can be restored.
+    for product_id, site_id in sorted(ignored_pairs):
+        crm = crm_by_id.get(product_id)
+        site = site_by_id.get(site_id)
+        if crm is None or site is None:
+            continue
+        if crm["status"] != PRODUCT_STATUS_ACTIVE:
+            continue
+        if product_id in crm_to_site or site_id in site_to_crm:
+            continue
+        ignored_pairs_rows.append({
+            "type": "ignored_pair",
+            "product_id": crm["id"], "name": crm["name"],
+            "brand": crm["brand"], "category": crm["category"],
+            "site_id": site["id"], "site_name": site["name"],
+            "site_brand": site["brand_name"], "site_cat": site["cat_name"],
+            "site_url": site["url"], "site_image": site["image_url"],
+            "included_items": site["included_items"] or "",
+            "suggested": False,
+            "ignored": True,
         })
 
     # 3. CRM-only (unlinked and usable articles only)
-    for crm in crm_rows:
-        if crm["id"] not in used_crm and crm["status"] == "aktivan":
-            crm_only.append({
+    for crm in unlinked_crm_all:
+        if crm["id"] not in used_crm:
+            row = {
                 "type": "crm_only",
                 "product_id": crm["id"], "name": crm["name"],
                 "brand": crm["brand"], "category": crm["category"],
                 "status": crm["status"],
-            })
+            }
+            if crm["id"] in ignored_crm_ids:
+                row["ignored"] = True
+                ignored_crm_only.append(row)
+            else:
+                crm_only.append(row)
 
-    # 4. Site-only (unlinked site products not matched by name)
-    for site in site_rows:
+    # 4. Site-only (site products without a link, suggestions included)
+    for site in unlinked_site_all:
         if site["id"] not in used_site:
-            site_only.append({
+            row = {
                 "type": "site_only",
                 "site_id": site["id"], "site_name": site["name"],
                 "site_brand": site["brand_name"], "site_cat": site["cat_name"],
                 "site_url": site["url"], "site_image": site["image_url"],
                 "included_items": site["included_items"] or "",
                 "crm_linked_missing": False,
-            })
+            }
+            if site["id"] in ignored_site_ids:
+                row["ignored"] = True
+                ignored_site_only.append(row)
+            else:
+                site_only.append(row)
 
     # Fetch brand/category dropdown options for the "Add to CRM" dialog
     cur.execute("SELECT name FROM brands ORDER BY name;")
@@ -2171,8 +2257,8 @@ def sync_table():
 
     # Apply filter
     if filter_val == "suggested":
-        # Only the exact-name suggestions; the two "fali" filters already
-        # cover CRM-only and site-only rows, so the old "unlinked" view was
+        # Only the suggested pairs; the two "fali" filters already cover
+        # CRM-only and site-only rows, so the old "unlinked" view was
         # redundant (and is kept only for backwards compatibility).
         pairs = [p for p in pairs if p.get("suggested")]
         crm_only = []
@@ -2194,6 +2280,10 @@ def sync_table():
         site_only = []
     elif filter_val == "all":
         pass
+    elif filter_val == "ignored":
+        pairs = ignored_pairs_rows
+        crm_only = ignored_crm_only
+        site_only = ignored_site_only
 
     return jsonify({
         "success": True,
@@ -2205,6 +2295,194 @@ def sync_table():
             "brands": brand_names,
             "categories": cat_names,
         }
+    })
+
+
+@api_v1.route("/sync/site_products")
+@require_api_key
+def sync_site_products():
+    """Search unlinked site products for the manual CRM -> site link dialog.
+
+    Already linked site products are excluded by definition: the dialog is
+    only for creating a new pair.  Brand/category search is included so the
+    operator can narrow a long snapshot by "EAE" or "Geodyna".
+    """
+    search = (request.args.get("search") or "").strip()
+    limit = request.args.get("limit", 50, type=int)
+    if limit < 1:
+        limit = 50
+    if limit > 200:
+        limit = 200
+
+    conn = get_db()
+    cur = conn.cursor()
+    where = [
+        "NOT EXISTS (SELECT 1 FROM products p "
+        "WHERE p.site_product_id = site_products.id)"
+    ]
+    params = []
+    if search:
+        like = f"%{search}%"
+        where.append(
+            "(name LIKE ? OR COALESCE(brand_name, '') LIKE ? "
+            "OR COALESCE(cat_name, '') LIKE ?)")
+        params.extend([like, like, like])
+    cur.execute(
+        "SELECT id, name, url, brand_name, cat_name FROM site_products "
+        "WHERE " + " AND ".join(where) +
+        " ORDER BY name LIMIT ?;",
+        (*params, limit),
+    )
+    rows = cur.fetchall()
+    conn.close()
+    return jsonify({
+        "success": True,
+        "data": [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "url": row["url"],
+                "brand_name": row["brand_name"],
+                "cat_name": row["cat_name"],
+            }
+            for row in rows
+        ],
+    })
+
+
+def _sync_ignore_target():
+    """Resolve an Ignoriši request into (scope, product_id, site_id).
+
+    Both ids -> a suggestion pair; only product_id -> the CRM product is not
+    to be added to the site; only site_id -> the site product is not to be
+    added to CRM.  Returns (error_response, scope, product_id, site_id).
+    """
+    data = request.get_json(silent=True) or {}
+    raw_product = data.get("product_id")
+    raw_site = data.get("site_id")
+    try:
+        product_id = int(raw_product) if raw_product not in (None, "") else None
+        site_id = int(raw_site) if raw_site not in (None, "") else None
+    except (TypeError, ValueError):
+        return (
+            (jsonify({
+                "success": False,
+                "error": "product_id and site_id must be integers.",
+            }), 400),
+            None, None, None,
+        )
+    if product_id is not None and product_id <= 0:
+        product_id = None
+    if site_id is not None and site_id <= 0:
+        site_id = None
+    if product_id is None and site_id is None:
+        return (
+            (jsonify({
+                "success": False,
+                "error": "product_id and/or site_id is required.",
+            }), 400),
+            None, None, None,
+        )
+    scope = "pair" if product_id is not None and site_id is not None else (
+        "crm" if product_id is not None else "site")
+    return None, scope, product_id, site_id
+
+
+@api_v1.route("/sync/ignore", methods=["POST"])
+@require_api_key
+def sync_ignore():
+    """Persist an Ignoriši decision for a pair or one whole product side."""
+    error, scope, product_id, site_id = _sync_ignore_target()
+    if error is not None:
+        return error
+
+    conn = get_db()
+    cur = conn.cursor()
+    if scope == "pair":
+        product_row = cur.execute(
+            "SELECT id FROM products WHERE id = ?;", (product_id,)).fetchone()
+        site_row = cur.execute(
+            "SELECT id FROM site_products WHERE id = ?;", (site_id,)).fetchone()
+        if product_row is None or site_row is None:
+            conn.close()
+            return jsonify({
+                "success": False,
+                "error": "CRM or site product not found.",
+            }), 404
+        cur.execute(
+            "INSERT OR IGNORE INTO site_sync_ignored_pairs "
+            "(product_id, site_id, created_at) VALUES (?, ?, ?);",
+            (product_id, site_id, _dt.datetime.now().isoformat()))
+    elif scope == "crm":
+        row = cur.execute(
+            "SELECT id FROM products WHERE id = ?;", (product_id,)).fetchone()
+        if row is None:
+            conn.close()
+            return jsonify({
+                "success": False, "error": "CRM product not found.",
+            }), 404
+        cur.execute(
+            "INSERT OR IGNORE INTO site_sync_ignored_products "
+            "(side, entity_id, created_at) VALUES ('crm', ?, ?);",
+            (product_id, _dt.datetime.now().isoformat()))
+    else:
+        row = cur.execute(
+            "SELECT id FROM site_products WHERE id = ?;", (site_id,)).fetchone()
+        if row is None:
+            conn.close()
+            return jsonify({
+                "success": False, "error": "Site product not found.",
+            }), 404
+        cur.execute(
+            "INSERT OR IGNORE INTO site_sync_ignored_products "
+            "(side, entity_id, created_at) VALUES ('site', ?, ?);",
+            (site_id, _dt.datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
+    return jsonify({
+        "success": True,
+        "data": {
+            "scope": scope,
+            "product_id": product_id,
+            "site_id": site_id,
+        },
+    })
+
+
+@api_v1.route("/sync/unignore", methods=["POST"])
+@require_api_key
+def sync_unignore():
+    """Restore an ignored suggestion pair or product to the comparison."""
+    error, scope, product_id, site_id = _sync_ignore_target()
+    if error is not None:
+        return error
+
+    conn = get_db()
+    cur = conn.cursor()
+    if scope == "pair":
+        cur.execute(
+            "DELETE FROM site_sync_ignored_pairs "
+            "WHERE product_id = ? AND site_id = ?;",
+            (product_id, site_id))
+    elif scope == "crm":
+        cur.execute(
+            "DELETE FROM site_sync_ignored_products "
+            "WHERE side = 'crm' AND entity_id = ?;",
+            (product_id,))
+    else:
+        cur.execute(
+            "DELETE FROM site_sync_ignored_products "
+            "WHERE side = 'site' AND entity_id = ?;",
+            (site_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({
+        "success": True,
+        "data": {
+            "scope": scope,
+            "product_id": product_id,
+            "site_id": site_id,
+        },
     })
 
 
@@ -2253,6 +2531,17 @@ def sync_link():
     cur.execute(
         "UPDATE products SET site_product_id = ?, website_url = ? WHERE id = ?;",
         (site_id, site_row["url"], product_id))
+    # An explicit link overrides earlier "Ignoriši" decisions for this pair
+    # and for the two products themselves.
+    cur.execute(
+        "DELETE FROM site_sync_ignored_pairs "
+        "WHERE product_id = ? AND site_id = ?;",
+        (product_id, site_id))
+    cur.execute(
+        "DELETE FROM site_sync_ignored_products "
+        "WHERE (side = 'crm' AND entity_id = ?) "
+        "OR (side = 'site' AND entity_id = ?);",
+        (product_id, site_id))
     conn.commit()
     conn.close()
     return jsonify({"success": True, "data": {
@@ -2828,6 +3117,10 @@ def openapi_spec():
                         {"name": "category", "in": "query", "schema": {"type": "string"}},
                         {"name": "status", "in": "query", "description": "aktivan (default), privremen, neaktivan, or all",
                          "schema": {"type": "string", "default": "aktivan"}},
+                        {"name": "unlinked", "in": "query",
+                         "description": "Only products without a website link "
+                                        "(used by the Product Sync link dialog).",
+                         "schema": {"type": "boolean", "default": False}},
                         {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
                         {"name": "per_page", "in": "query", "schema": {"type": "integer", "default": 25}},
                     ],
@@ -3252,6 +3545,90 @@ def openapi_spec():
                         "401": {"description": "Missing authentication"},
                         "403": {"description": "Invalid key or no pricing access"},
                         "502": {"description": "Site product could not be loaded"},
+                    },
+                },
+            },
+            "/api/v1/sync/site_products": {
+                "get": {
+                    "summary": "Search unlinked website products",
+                    "operationId": "searchSyncSiteProducts",
+                    "description": "Search the last website snapshot for "
+                                   "products that are not linked to a CRM "
+                                   "product. Used by the CRM -> site "
+                                   "'Poveži' dialog; already linked site "
+                                   "products are always excluded.",
+                    "parameters": [
+                        {"name": "search", "in": "query",
+                         "description": "Name, brand or category substring.",
+                         "schema": {"type": "string"}},
+                        {"name": "limit", "in": "query",
+                         "schema": {"type": "integer", "default": 50}},
+                    ],
+                    "responses": {
+                        "200": {"description": "Unlinked site products"},
+                        "401": {"description": "Missing authentication"},
+                        "403": {"description": "Invalid key or no pricing access"},
+                    },
+                },
+            },
+            "/api/v1/sync/ignore": {
+                "post": {
+                    "summary": "Ignore a suggested pair or a product side",
+                    "operationId": "ignoreSyncSuggestion",
+                    "description": "Send product_id + site_id to hide one "
+                                   "suggested pair, product_id alone to stop "
+                                   "offering that CRM product for the site, "
+                                   "or site_id alone to stop offering that "
+                                   "site product for CRM. Ignored rows are "
+                                   "available under filter=ignored.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "product_id": {"type": "integer"},
+                                        "site_id": {"type": "integer"},
+                                    },
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {"description": "Ignored"},
+                        "400": {"description": "Missing/invalid ids"},
+                        "401": {"description": "Missing authentication"},
+                        "403": {"description": "Invalid key or no pricing access"},
+                        "404": {"description": "Product not found"},
+                    },
+                },
+            },
+            "/api/v1/sync/unignore": {
+                "post": {
+                    "summary": "Restore an ignored pair or product side",
+                    "operationId": "unignoreSyncSuggestion",
+                    "description": "Same id combination as /sync/ignore; "
+                                   "removes the persisted ignore row.",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "product_id": {"type": "integer"},
+                                        "site_id": {"type": "integer"},
+                                    },
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {"description": "Restored"},
+                        "400": {"description": "Missing/invalid ids"},
+                        "401": {"description": "Missing authentication"},
+                        "403": {"description": "Invalid key or no pricing access"},
                     },
                 },
             },

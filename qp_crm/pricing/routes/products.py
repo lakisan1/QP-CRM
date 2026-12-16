@@ -532,6 +532,7 @@ def list_products():
     query = f"""
         SELECT p.*,
                pr.final_price AS current_price,
+               pr.date AS current_price_date,
                {promotion_service.active_sale_price_sql("p.id")} AS current_discount_price,
                {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on,
                {promotion_service.scheduled_sale_price_sql("p.id")} AS scheduled_promotion_price,
@@ -661,6 +662,7 @@ def quick_update_products():
                pr.base_price AS latest_base_price,
                pr.extras AS latest_extras,
                pr.final_price AS current_price,
+               pr.date AS current_price_date,
                {promotion_service.active_sale_price_sql("p.id")} AS current_discount_price,
                {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
         FROM products p

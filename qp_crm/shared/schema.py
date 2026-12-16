@@ -182,6 +182,7 @@ def create_pricing_tables(cur):
     create_product_suggestion_dismissals(cur)
     create_product_promotions(cur)
     create_site_price_sync_tables(cur)
+    create_site_sync_dismissals(cur)
 
 
 # ---------------------------------------------------------------------------
@@ -315,6 +316,37 @@ def create_site_price_sync_tables(cur):
         );
     """)
     cur.execute("INSERT OR IGNORE INTO site_price_sync_state (id) VALUES (1);")
+
+
+def create_site_sync_dismissals(cur):
+    """Persistent "Ignoriši" memory for the Website Sync comparison page.
+
+    Two scopes:
+      * a suggested pair (CRM product + site product) that the operator does
+        not want to see proposed again;
+      * a whole CRM-only product ("neću na sajt") or site-only product
+        ("neću u CRM") that should stop being offered for adding/linking.
+
+    The pair table is keyed by both ids because the same product can still
+    have other candidate pairs.  The product table uses a side discriminator
+    so one table covers both directions without nullable primary-key parts.
+    """
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS site_sync_ignored_pairs (
+            product_id INTEGER NOT NULL,
+            site_id INTEGER NOT NULL,
+            created_at TEXT,
+            PRIMARY KEY (product_id, site_id)
+        );
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS site_sync_ignored_products (
+            side TEXT NOT NULL CHECK (side IN ('crm', 'site')),
+            entity_id INTEGER NOT NULL,
+            created_at TEXT,
+            PRIMARY KEY (side, entity_id)
+        );
+    """)
 
 
 # ---------------------------------------------------------------------------
@@ -753,6 +785,7 @@ def migrate_pricing(cur):
     create_product_suggestion_dismissals(cur)
     create_product_promotions(cur)
     create_site_price_sync_tables(cur)
+    create_site_sync_dismissals(cur)
     # 2026-12-15: old discount columns on prices are retired.  Existing
     # test/live discounts are intentionally discarded (user decision); the
     # new Akcija is a separate, date-bounded object.

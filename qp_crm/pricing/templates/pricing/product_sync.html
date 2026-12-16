@@ -83,7 +83,7 @@
     }
     .sync-table .empty-side { text-align: center; }
     .sync-table .action-cell {
-        white-space: nowrap;
+        white-space: normal;
         border-left: 2px solid var(--accent-warning, #dfa537);
         background-color: var(--bg-input, #3a3a3a);
     }
@@ -109,6 +109,7 @@
     }
     .badge-suggest { background: var(--accent-warning, #f1c40f); color: #222; }
     .badge-missing { background: var(--accent-danger, #e74c3c); color: #fff; }
+    .badge-ignored { background: #7f8c8d; color: #fff; }
 
     .sync-table td img {
         max-height: 50px; max-width: 50px; border-radius: 4px;
@@ -178,6 +179,29 @@
     .msg-error { background: var(--accent-danger, #e74c3c); color: #fff; }
     .msg-success { background: var(--accent-success, #2ecc71); color: #fff; }
     .msg-info { background: var(--accent-primary, #3498db); color: #fff; }
+    .loading-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-left: 8px;
+        vertical-align: middle;
+    }
+    .loading-dots span {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+        animation: sync-dot-scale 1s ease-in-out infinite;
+    }
+    .loading-dots span:nth-child(2) { animation-delay: 0.15s; }
+    .loading-dots span:nth-child(3) { animation-delay: 0.3s; }
+    @keyframes sync-dot-scale {
+        0%, 100% { transform: scale(0.55); opacity: 0.45; }
+        50% { transform: scale(1.55); opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .loading-dots span { animation: none; opacity: 0.8; }
+    }
 </style>
 
 <h2>Sync Sajt ↔ CRM (Proizvodi)</h2>
@@ -205,6 +229,10 @@
             <label class="type-chip">
                 <input type="radio" name="sync-filter" value="site_missing">
                 <span>Fali na sajtu</span>
+            </label>
+            <label class="type-chip">
+                <input type="radio" name="sync-filter" value="ignored">
+                <span>Ignorisani</span>
             </label>
         </div>
     </div>
@@ -234,6 +262,23 @@
         <div class="modal-actions">
             <button class="btn btn-secondary" id="link-cancel">Otkaži</button>
             <button class="btn btn-success" id="link-save">Poveži</button>
+        </div>
+    </div>
+</div>
+
+<!-- Poveži modal (CRM -> site; dropdown sa pretragom sajta) -->
+<div class="modal-overlay" id="link-crm-modal">
+    <div class="modal-box">
+        <h3>Poveži sa proizvodom na sajtu</h3>
+        <p style="color: var(--text-muted, #888);">
+            CRM proizvod: <strong id="link-crm-name"></strong>
+            (ID: <span id="link-crm-id"></span>)
+        </p>
+        <label>Sajt proizvod (pretraga po imenu, brendu ili kategoriji)</label>
+        <select class="searchable-select" id="link-site-select"></select>
+        <div class="modal-actions">
+            <button class="btn btn-secondary" id="link-crm-cancel">Otkaži</button>
+            <button class="btn btn-success" id="link-crm-save">Poveži</button>
         </div>
     </div>
 </div>
@@ -388,6 +433,11 @@
         area.innerHTML = '<div class="msg ' + cls + '">' + text + '</div>';
     }
 
+    function loadingDots() {
+        return '<span class="loading-dots" aria-hidden="true">'
+            + '<span></span><span></span><span></span></span>';
+    }
+
     function esc(s) {
         if (s == null) return '';
         const div = document.createElement('div');
@@ -434,23 +484,38 @@
         for (const p of (data.pairs || [])) {
             const isSuggested = p.suggested;
             const isMissingSite = p.type === 'linked_missing_site';
+            const isIgnored = p.ignored;
             let leftBadge = '';
             if (isSuggested) {
-                leftBadge = ' <span class="badge badge-suggest">predlog</span>';
+                const details = [];
+                if (p.match_reason) details.push(p.match_reason);
+                if (p.match_score) details.push('skor ' + p.match_score);
+                leftBadge = ' <span class="badge badge-suggest"'
+                    + (details.length
+                        ? ' title="' + esc(details.join(' · ')) + '"'
+                        : '')
+                    + '>predlog</span>';
             }
             if (isMissingSite) {
                 leftBadge = ' <span class="badge badge-missing">fali na sajtu</span>'
                     + (p.note ? ' <span class="sync-note">' + esc(p.note) + '</span>' : '');
             }
+            if (isIgnored) {
+                leftBadge = ' <span class="badge badge-ignored">ignorisan</span>';
+            }
             let actions = '';
             if (isMissingSite) {
                 actions += '<button class="btn btn-secondary btn-sm" data-unlink="'
                     + p.product_id + '">Raskini vezu</button>';
+            } else if (isIgnored) {
+                actions += '<button class="btn btn-secondary btn-sm" data-unignore-pair="'
+                    + p.product_id + ',' + p.site_id + '">Vrati u predloge</button>';
+            } else if (isSuggested) {
+                actions += '<button class="btn btn-success btn-sm" data-confirm="'
+                    + p.product_id + ',' + p.site_id + '">Potvrdi vezu</button>';
+                actions += '<button class="btn btn-secondary btn-sm" data-ignore-pair="'
+                    + p.product_id + ',' + p.site_id + '">Ignoriši</button>';
             } else {
-                if (isSuggested) {
-                    actions += '<button class="btn btn-success btn-sm" data-confirm="'
-                        + p.product_id + ',' + p.site_id + '">Potvrdi</button>';
-                }
                 actions += '<button class="btn btn-danger btn-sm" data-unlink="'
                     + p.product_id + '">Raskini vezu</button>';
             }
@@ -469,9 +534,28 @@
         }
 
         for (const s of (data.site_only || [])) {
-            const badge = s.crm_linked_missing
-                ? ' <span class="badge badge-missing">CRM proizvod obrisan, veza sačuvana</span>'
-                : '';
+            const badgeParts = [];
+            if (s.crm_linked_missing) {
+                badgeParts.push('<span class="badge badge-missing">'
+                    + 'CRM proizvod obrisan, veza sačuvana</span>');
+            }
+            if (s.ignored) {
+                badgeParts.push('<span class="badge badge-ignored">ignorisan</span>');
+            }
+            const badge = badgeParts.length ? ' ' + badgeParts.join(' ') : '';
+            let actions;
+            if (s.ignored) {
+                actions = '<button class="btn btn-secondary btn-sm" '
+                    + 'data-unignore-site="' + s.site_id + '">Vrati u listu</button>';
+            } else {
+                actions =
+                    '<button class="btn btn-secondary btn-sm" data-link="' + s.site_id
+                    + '">Poveži sa CRM-om</button>'
+                    + '<button class="btn btn-primary btn-sm" data-add="' + s.site_id
+                    + '">Dodaj u CRM</button>'
+                    + '<button class="btn btn-secondary btn-sm" data-ignore-site="'
+                    + s.site_id + '">Ignoriši</button>';
+            }
             rows.push({
                 sortKey: (s.site_name || '').toLowerCase(),
                 left: null,
@@ -479,25 +563,35 @@
                     name: s.site_name, url: s.site_url, brand: s.site_brand,
                     category: s.site_cat, badge: badge,
                 },
-                actions:
-                    '<button class="btn btn-secondary btn-sm" data-link="' + s.site_id
-                    + '">Poveži</button>'
-                    + '<button class="btn btn-primary btn-sm" data-add="' + s.site_id
-                    + '">Dodaj u CRM</button>',
+                actions: actions,
             });
         }
 
         for (const c of (data.crm_only || [])) {
+            let actions;
+            if (c.ignored) {
+                actions = '<button class="btn btn-secondary btn-sm" '
+                    + 'data-unignore-crm="' + c.product_id + '">Vrati u listu</button>';
+            } else {
+                actions =
+                    '<button class="btn btn-secondary btn-sm" data-link-crm="'
+                    + c.product_id + '">Poveži sa sajtom</button>'
+                    + '<button class="btn btn-primary btn-sm" data-add-to-site="'
+                    + c.product_id + '">Dodaj na sajt</button>'
+                    + '<button class="btn btn-secondary btn-sm" data-ignore-crm="'
+                    + c.product_id + '">Ignoriši</button>';
+            }
             rows.push({
                 sortKey: (c.name || '').toLowerCase(),
                 left: {
                     name: c.name, brand: c.brand, category: c.category,
-                    badge: '', url: crmProductUrl(c.product_id),
+                    badge: c.ignored
+                        ? ' <span class="badge badge-ignored">ignorisan</span>'
+                        : '',
+                    url: crmProductUrl(c.product_id),
                 },
                 right: null,
-                actions:
-                    '<button class="btn btn-primary btn-sm" data-add-to-site="'
-                    + c.product_id + '">Dodaj na sajt</button>',
+                actions: actions,
             });
         }
         rows.sort((a, b) => a.sortKey.localeCompare(b.sortKey, 'sr'));
@@ -576,14 +670,45 @@
             btn.addEventListener('click', () => addToSite(
                 parseInt(btn.dataset.addToSite), btn));
         });
+        container.querySelectorAll('[data-link-crm]').forEach(btn => {
+            btn.addEventListener('click', () => openLinkCrm(
+                parseInt(btn.dataset.linkCrm)));
+        });
         container.querySelectorAll('[data-unlink]').forEach(btn => {
-            btn.addEventListener('click', () => openUnlink(parseInt(btn.dataset.unlink)));
+            btn.addEventListener('click', () => openUnlink(
+                parseInt(btn.dataset.unlink), btn));
         });
         container.querySelectorAll('[data-confirm]').forEach(btn => {
             const parts = btn.dataset.confirm.split(',');
             const pid = parseInt(parts[0]);
             const sid = parseInt(parts[1]);
-            btn.addEventListener('click', () => confirmLink(pid, sid));
+            btn.addEventListener('click', () => confirmLink(pid, sid, btn));
+        });
+        container.querySelectorAll('[data-ignore-pair]').forEach(btn => {
+            const parts = btn.dataset.ignorePair.split(',');
+            btn.addEventListener('click', () => ignorePair(
+                parseInt(parts[0]), parseInt(parts[1]), btn));
+        });
+        container.querySelectorAll('[data-unignore-pair]').forEach(btn => {
+            const parts = btn.dataset.unignorePair.split(',');
+            btn.addEventListener('click', () => unignorePair(
+                parseInt(parts[0]), parseInt(parts[1]), btn));
+        });
+        container.querySelectorAll('[data-ignore-crm]').forEach(btn => {
+            btn.addEventListener('click', () => ignoreCrm(
+                parseInt(btn.dataset.ignoreCrm), btn));
+        });
+        container.querySelectorAll('[data-unignore-crm]').forEach(btn => {
+            btn.addEventListener('click', () => unignoreCrm(
+                parseInt(btn.dataset.unignoreCrm), btn));
+        });
+        container.querySelectorAll('[data-ignore-site]').forEach(btn => {
+            btn.addEventListener('click', () => ignoreSite(
+                parseInt(btn.dataset.ignoreSite), btn));
+        });
+        container.querySelectorAll('[data-unignore-site]').forEach(btn => {
+            btn.addEventListener('click', () => unignoreSite(
+                parseInt(btn.dataset.unignoreSite), btn));
         });
     }
 
@@ -608,7 +733,8 @@
     // ---- Fetch button ----
     document.getElementById('btn-fetch').addEventListener('click', function () {
         this.disabled = true;
-        showMsg('info', 'Povlačenje snapshot-a sa sajta... (može potrajati)');
+        showMsg('info', 'Povlačenje snapshot-a sa sajta... (može potrajati)'
+            + loadingDots());
         apiFetch('/api/v1/sync/fetch', { method: 'POST' }).then(r => {
             if (!r.success) {
                 showMsg('error', r.error || 'Greška pri osvežavanju.');
@@ -709,7 +835,7 @@
             placeholder: 'Pretraži CRM proizvod...',
             shouldLoad: () => true,
             load: (query, callback) => {
-                let url = '/api/v1/products?per_page=50';
+                let url = '/api/v1/products?per_page=50&unlinked=1';
                 if (query) url += '&search=' + encodeURIComponent(query);
                 apiFetch(url).then(r => {
                     if (!r.success) { callback(); return; }
@@ -743,49 +869,230 @@
         document.getElementById('link-modal').classList.remove('show');
     });
 
-    document.getElementById('link-save').addEventListener('click', () => {
+    document.getElementById('link-save').addEventListener('click', function () {
+        if (this.disabled) return;
         const sel = document.getElementById('link-product-select');
         let productId = null;
         if (sel._tomSelect) productId = sel._tomSelect.getValue();
         else productId = sel.value;
         if (!productId) { showMsg('error', 'Izaberite CRM proizvod.'); return; }
+        const saveBtn = this;
+        saveBtn.disabled = true;
         apiFetch('/api/v1/sync/link', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ product_id: parseInt(productId), site_id: linkSiteId })
         }).then(r => {
-            if (!r.success) { showMsg('error', r.error || 'Greška pri povezivanju.'); return; }
+            if (!r.success) {
+                showMsg('error', r.error || 'Greška pri povezivanju.');
+                saveBtn.disabled = false;
+                return;
+            }
             showMsg('success', 'Veza je uspešno uspostavljena.');
             document.getElementById('link-modal').classList.remove('show');
+            saveBtn.disabled = false;
             loadTable();
-        }).catch(err => showMsg('error', 'Greška: ' + err.message));
+        }).catch(err => {
+            showMsg('error', 'Greška: ' + err.message);
+            saveBtn.disabled = false;
+        });
+    });
+
+    // ---- Link modal (CRM product -> site product) ----
+    let linkCrmProductId = null;
+
+    function openLinkCrm(productId) {
+        linkCrmProductId = productId;
+        let crmName = null;
+        if (currentTableData) {
+            const found = (currentTableData.crm_only || [])
+                .find(p => p.product_id === productId);
+            if (found) crmName = found.name;
+        }
+        document.getElementById('link-crm-name').textContent =
+            crmName || ('Proizvod #' + productId);
+        document.getElementById('link-crm-id').textContent = String(productId);
+        loadSitesForLink();
+        document.getElementById('link-crm-modal').classList.add('show');
+    }
+
+    function loadSitesForLink() {
+        const sel = document.getElementById('link-site-select');
+        if (sel._tomSelect) {
+            sel._tomSelect.destroy();
+            sel._tomSelect = null;
+        }
+        sel.innerHTML = '';
+        sel._tomSelect = new TomSelect(sel, {
+            create: false,
+            placeholder: 'Pretraži proizvod na sajtu...',
+            shouldLoad: () => true,
+            load: (query, callback) => {
+                let url = '/api/v1/sync/site_products';
+                if (query) url += '?search=' + encodeURIComponent(query);
+                apiFetch(url).then(r => {
+                    if (!r.success) { callback(); return; }
+                    const data = r.data || [];
+                    callback(data.map(p => ({
+                        id: p.id, name: p.name,
+                        brand_name: p.brand_name || '',
+                        cat_name: p.cat_name || ''
+                    })));
+                }).catch(() => callback());
+            },
+            labelField: 'name',
+            valueField: 'id',
+            searchField: ['name', 'brand_name', 'cat_name', 'id'],
+            render: {
+                option: (data) => '<div>' + esc(data.name)
+                    + (data.brand_name ? ' <small>· ' + esc(data.brand_name)
+                        + '</small>' : '')
+                    + (data.cat_name ? ' <small>· ' + esc(data.cat_name)
+                        + '</small>' : '') + '</div>',
+                item: (data) => '<div>' + esc(data.name)
+                    + (data.brand_name ? ' <small>· ' + esc(data.brand_name)
+                        + '</small>' : '') + '</div>'
+            }
+        });
+    }
+
+    document.getElementById('link-crm-cancel').addEventListener('click', () => {
+        document.getElementById('link-crm-modal').classList.remove('show');
+    });
+
+    document.getElementById('link-crm-save').addEventListener('click', function () {
+        if (this.disabled) return;
+        const sel = document.getElementById('link-site-select');
+        let siteId = null;
+        if (sel._tomSelect) siteId = sel._tomSelect.getValue();
+        else siteId = sel.value;
+        if (!siteId) { showMsg('error', 'Izaberite proizvod na sajtu.'); return; }
+        const saveBtn = this;
+        saveBtn.disabled = true;
+        apiFetch('/api/v1/sync/link', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                product_id: parseInt(linkCrmProductId),
+                site_id: parseInt(siteId)
+            })
+        }).then(r => {
+            if (!r.success) {
+                showMsg('error', r.error || 'Greška pri povezivanju.');
+                saveBtn.disabled = false;
+                return;
+            }
+            showMsg('success', 'Veza je uspešno uspostavljena.');
+            document.getElementById('link-crm-modal').classList.remove('show');
+            saveBtn.disabled = false;
+            loadTable();
+        }).catch(err => {
+            showMsg('error', 'Greška: ' + err.message);
+            saveBtn.disabled = false;
+        });
     });
 
     // ---- Confirm suggested link ----
-    function confirmLink(productId, siteId) {
+    function confirmLink(productId, siteId, btn) {
+        if (btn && btn.disabled) return;
+        if (btn) btn.disabled = true;
         apiFetch('/api/v1/sync/link', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ product_id: productId, site_id: siteId })
         }).then(r => {
-            if (!r.success) { showMsg('error', r.error || 'Greška.'); return; }
+            if (!r.success) {
+                showMsg('error', r.error || 'Greška.');
+                if (btn) btn.disabled = false;
+                return;
+            }
             showMsg('success', 'Veza potvrđena.');
             loadTable();
-        }).catch(err => showMsg('error', 'Greška: ' + err.message));
+        }).catch(err => {
+            showMsg('error', 'Greška: ' + err.message);
+            if (btn) btn.disabled = false;
+        });
     }
 
     // ---- Unlink ----
-    function openUnlink(productId) {
+    function openUnlink(productId, btn) {
         if (!confirm('Raskiniti ovu vezu?')) return;
+        if (btn && btn.disabled) return;
+        if (btn) btn.disabled = true;
         apiFetch('/api/v1/sync/unlink', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ product_id: productId })
         }).then(r => {
-            if (!r.success) { showMsg('error', r.error || 'Greška.'); return; }
+            if (!r.success) {
+                showMsg('error', r.error || 'Greška.');
+                if (btn) btn.disabled = false;
+                return;
+            }
             showMsg('success', 'Veza raskinuta.');
             loadTable();
-        }).catch(err => showMsg('error', 'Greška: ' + err.message));
+        }).catch(err => {
+            showMsg('error', 'Greška: ' + err.message);
+            if (btn) btn.disabled = false;
+        });
+    }
+
+    // ---- Ignoriši / vrati u listu ----
+    function ignoreAction(endpoint, payload, btn, successText) {
+        if (btn && btn.disabled) return;
+        if (btn) btn.disabled = true;
+        apiFetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        }).then(r => {
+            if (!r.success) {
+                showMsg('error', r.error || 'Greška.');
+                if (btn) btn.disabled = false;
+                return;
+            }
+            showMsg('success', successText);
+            loadTable();
+        }).catch(err => {
+            showMsg('error', 'Greška: ' + err.message);
+            if (btn) btn.disabled = false;
+        });
+    }
+
+    function ignorePair(productId, siteId, btn) {
+        ignoreAction('/api/v1/sync/ignore',
+            { product_id: productId, site_id: siteId }, btn,
+            'Predlog je ignorisan.');
+    }
+
+    function unignorePair(productId, siteId, btn) {
+        ignoreAction('/api/v1/sync/unignore',
+            { product_id: productId, site_id: siteId }, btn,
+            'Predlog je vraćen u listu.');
+    }
+
+    function ignoreCrm(productId, btn) {
+        ignoreAction('/api/v1/sync/ignore',
+            { product_id: productId }, btn,
+            'Proizvod više neće biti predlagan za sajt.');
+    }
+
+    function unignoreCrm(productId, btn) {
+        ignoreAction('/api/v1/sync/unignore',
+            { product_id: productId }, btn,
+            'Proizvod je vraćen u listu.');
+    }
+
+    function ignoreSite(siteId, btn) {
+        ignoreAction('/api/v1/sync/ignore',
+            { site_id: siteId }, btn,
+            'Proizvod sa sajta više neće biti predlagan za CRM.');
+    }
+
+    function unignoreSite(siteId, btn) {
+        ignoreAction('/api/v1/sync/unignore',
+            { site_id: siteId }, btn,
+            'Proizvod sa sajta je vraćen u listu.');
     }
 
     // ---- CRM -> site (one-time manual push, created as a draft) ----
@@ -795,7 +1102,7 @@
         const name = item ? item.name : ('proizvod #' + productId);
         if (!confirm('Dodati „' + name + '“ na sajt kao nacrt?')) return;
         if (btn) btn.disabled = true;
-        showMsg('info', 'Dodajem proizvod na sajt...');
+        showMsg('info', 'Dodajem proizvod na sajt...' + loadingDots());
         apiFetch('/api/v1/sync/add_to_site', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1034,7 +1341,8 @@
         maxRows: 8
     });
 
-    document.getElementById('add-save').addEventListener('click', () => {
+    document.getElementById('add-save').addEventListener('click', function () {
+        if (this.disabled) return;
         const name = document.getElementById('add-name').value.trim();
         if (!name) { showMsg('error', 'Naziv proizvoda je obavezan.'); return; }
         // Brand and category are mandatory here (user request 2026-11-06);
@@ -1043,6 +1351,8 @@
         const category = document.getElementById('add-cat').value;
         if (!brand) { showMsg('error', 'Brend je obavezan — izaberi ga iz liste.'); return; }
         if (!category) { showMsg('error', 'Kategorija je obavezna — izaberi je iz liste.'); return; }
+        const saveBtn = this;
+        saveBtn.disabled = true;
         const specifications = Array.from(
             document.querySelectorAll('#add-specs-rows tr.description-row')
         ).map(function (row) {
@@ -1079,14 +1389,21 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body)
         }).then(r => {
-            if (!r.success) { showMsg('error', r.error || 'Greška pri dodavanju.'); return; }
+            if (!r.success) {
+                showMsg('error', r.error || 'Greška pri dodavanju.');
+                saveBtn.disabled = false;
+                return;
+            }
             // Save -> open the new product straight in its edit form (user
             // request 2026-11-06); edit_url comes from the API (url_for).
             document.getElementById('add-modal').classList.remove('show');
             const target = (r.data && r.data.edit_url)
                 || ('/pricing/products/' + r.data.product_id + '/edit');
             window.location.href = target;
-        }).catch(err => showMsg('error', 'Greška: ' + err.message));
+        }).catch(err => {
+            showMsg('error', 'Greška: ' + err.message);
+            saveBtn.disabled = false;
+        });
     });
 
     // Initial load

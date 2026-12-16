@@ -82,7 +82,9 @@ GET /api/v1/products?search=drill&brand=DeWalt&category=Tools&status=aktivan&pag
 All query parameters are optional. `status` defaults to `aktivan`; use a
 concrete value (`privremen`, `neaktivan`) or `all` for a management view.
 Merged-away source rows are never returned. Search also matches saved alias
-names.
+names. Pass `unlinked=1` (or `exclude_linked=1`) to return only products
+without a website link — the Product Sync link dialog uses this so it never
+offers an already-paired product.
 
 **Response:**
 ```json
@@ -603,6 +605,38 @@ curl -X PUT http://localhost:5000/api/v1/sync/settings \
 
 Use this endpoint from an MCP server by exposing `GET` and `PUT` on the same
 API base; no separate endpoint is needed.
+
+#### Search unlinked website products
+
+The CRM → site **Poveži** dialog searches the last website snapshot:
+
+```bash
+GET /api/v1/sync/site_products?search=EAE&limit=50
+```
+
+Only site products that are **not** linked to a CRM product are returned
+(`id`, `name`, `url`, `brand_name`, `cat_name`). Already linked products are
+always excluded, so this endpoint cannot propose a second link for the same
+site product.
+
+#### Ignore suggestions or whole products
+
+The **Ignoriši** action on `/pricing/products/product_sync` persistently
+hides rows the operator does not want to see again. Send:
+
+```bash
+POST /api/v1/sync/ignore
+Content-Type: application/json
+
+{"product_id": 12, "site_id": 340}   # one suggested pair
+{"product_id": 12}                   # CRM product: do not offer it for the site
+{"site_id": 340}                     # site product: do not offer it for CRM
+```
+
+The same body sent to `POST /api/v1/sync/unignore` restores it. Ignored
+items are listed in the sync comparison API with `filter=ignored`. An
+explicit successful link (`POST /api/v1/sync/link`) clears any ignore
+decision for that pair and those two products.
 
 #### Read raw website text for manual description mapping
 

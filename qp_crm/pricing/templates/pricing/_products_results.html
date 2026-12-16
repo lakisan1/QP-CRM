@@ -51,6 +51,11 @@
             <td>{{ p.brand }}</td>
             <td>
                 {% if p.current_price is not none %}
+                {% if p.current_price_date %}
+                <div style="font-size: 11px; color: var(--text-muted);">
+                    od {{ p.current_price_date | format_date }}
+                </div>
+                {% endif %}
                 <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(p.current_price) }}</span>
                 {% endif %}
             </td>
