@@ -18,6 +18,10 @@
         &nbsp;|&nbsp;
         <strong>{{ _('Search') }}:</strong> {{ search }}
         {% endif %}
+        {% if stale_price %}
+        &nbsp;|&nbsp;
+        <strong>Filter:</strong> Zastarela cena
+        {% endif %}
     </p>
     <p>
         <strong>{{ _('Change') }}:</strong> {{ percent_label }}
@@ -67,6 +71,7 @@
         <input type="hidden" name="brand" value="{{ brand }}">
         <input type="hidden" name="category" value="{{ category }}">
         <input type="hidden" name="search" value="{{ search }}">
+        <input type="hidden" name="stale_price" value="{{ '1' if stale_price else '' }}">
         <input type="hidden" name="percent" value="{{ percent }}">
         <button type="submit" class="btn btn-success">{{ _('Confirm update') }}</button>
         <a href="{{ back_url }}" class="btn btn-secondary">{{ _('Cancel') }}</a>

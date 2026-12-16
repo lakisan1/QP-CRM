@@ -11,6 +11,7 @@ from qp_crm.shared.utils import format_amount
 from qp_crm.shared.schema import ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_VALUES
 from qp_crm.shared.web import get_theme, register_product_image, require_module
 from qp_crm.services import product_catalog_service as catalog
+from qp_crm.services import price_settings_service
 from qp_crm.services import promotion_service
 
 # ---------------------------------------------------------------------------
@@ -67,6 +68,7 @@ def list_sale():
         session.pop("sale_filter_category", None)
         session.pop("sale_filter_search", None)
         session.pop("sale_filter_item_type", None)
+        session.pop("sale_filter_stale_price", None)
         return redirect(url_for("sale.list_sale"))
 
     # Load from request or fallback to session
@@ -94,6 +96,16 @@ def list_sale():
     else:
         session["sale_filter_item_type"] = item_type_filter
 
+    stale_price_requested = request.args.get("stale_price") == "1"
+    if (request.args.get("stale_price_filter") == "1"
+            or request.args.get("stale_price") is not None):
+        stale_price_filter = stale_price_requested
+        session["sale_filter_stale_price"] = (
+            "1" if stale_price_filter else "")
+    else:
+        stale_price_filter = (
+            session.get("sale_filter_stale_price", "") == "1")
+
     sort_option = request.args.get("sort")
     if sort_option is None:
         sort_option = session.get("sale_sort_option", "name_asc") # Default sort
@@ -104,6 +116,8 @@ def list_sale():
 
     conn = get_db()
     cur = conn.cursor()
+    stale_price_enabled = False
+    stale_price_cutoff = None
 
     # BUG fix (phase-2 bug-fix stage, card "BUG - sale module:
     # list_sale 500s on uninitialized schema"): a bare/recreated schema
@@ -113,6 +127,13 @@ def list_sale():
     try:
         cur = conn.cursor()
 
+        stale_settings = price_settings_service.get_settings(conn)
+        stale_price_enabled = stale_settings["enabled"]
+        stale_price_filter = stale_price_filter and stale_price_enabled
+        stale_price_cutoff = (
+            price_settings_service.cutoff_date(stale_settings)
+            if stale_price_enabled else None)
+
         # Fetch default items per page
         cur.execute("SELECT value FROM global_settings WHERE key = 'default_items_per_page';")
         row = cur.fetchone()
@@ -120,7 +141,14 @@ def list_sale():
         offset = (page - 1) * items_per_page
 
         # Base query: count total
-        count_query = "SELECT COUNT(*) AS total_count FROM products p"
+        count_query = """
+            SELECT COUNT(*) AS total_count
+            FROM products p
+            LEFT JOIN prices pr
+              ON pr.id = (
+                  SELECT MAX(id) FROM prices WHERE product_id = p.id
+              )
+        """
 
         # Base query: products + latest price
         query = f"""
@@ -157,6 +185,12 @@ def list_sale():
         if item_type_filter in ITEM_TYPE_VALUES:
             where_clauses.append("p.item_type = ?")
             params.append(item_type_filter)
+        if stale_price_filter:
+            condition, stale_params = price_settings_service.sql_condition(
+                stale_settings)
+            if condition:
+                where_clauses.append(condition)
+                params.extend(stale_params)
 
         where_stmt = " WHERE " + " AND ".join(where_clauses)
         count_query += where_stmt
@@ -227,6 +261,9 @@ def list_sale():
         search_term=search_term,
         item_type_filter=item_type_filter,
         sort_option=sort_option,
+        stale_price_filter=stale_price_filter,
+        stale_price_enabled=stale_price_enabled,
+        stale_price_cutoff=stale_price_cutoff,
         current_page=page,
         total_pages=total_pages,
         total_count=total_count

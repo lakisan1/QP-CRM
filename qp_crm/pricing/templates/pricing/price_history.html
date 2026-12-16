@@ -3,6 +3,15 @@
 {% block content %}
 <h1>Cene i akcije – {{ product.name }}</h1>
 
+{% if current_price_is_stale %}
+<div style="background: rgba(231, 76, 60, 0.14); border: 1px solid var(--accent-danger, #e74c3c);
+            border-radius: 8px; padding: 12px 16px; margin-bottom: 16px;">
+    <span class="stale-pill">Zastarela cena</span>
+    Najnovija cena je starija od {{ stale_price_days }} dana
+    (od {{ current_price.date | format_date }}).
+</div>
+{% endif %}
+
 <style>
 .price-history-table th,
 .price-history-table td {
@@ -50,7 +59,13 @@
         </tr>
         {% for r in prices %}
         <tr>
-            <td>{{ r.date | format_date }}</td>
+            <td>
+                {% if current_price_is_stale and current_price and r.id == current_price.id %}
+                <span class="stale-pill">{{ r.date | format_date }}</span>
+                {% else %}
+                {{ r.date | format_date }}
+                {% endif %}
+            </td>
             <td>{{ r.base_price | round(2) }}</td>
             <td>{{ r.extras | round(2) }}</td>
             <td>{{ ((r.import_percent or 0) * 100) | round(2) }}</td>
@@ -58,7 +73,13 @@
             <td>{{ (r.domestic_transport or 0) | round(2) }}</td>
             <td style="color: #e74c3c; font-weight: bold;">{{ (r.cost_total or 0) | round(2) }}</td>
             <td>{{ (r.calculated_price or 0) | round(2) }}</td>
-            <td style="color: #2ecc71; font-weight: bold;">{{ (r.final_price or 0) | round(2) }}</td>
+            <td style="color: #2ecc71; font-weight: bold;">
+                {% if current_price_is_stale and current_price and r.id == current_price.id %}
+                <span class="stale-pill">{{ (r.final_price or 0) | round(2) }}</span>
+                {% else %}
+                {{ (r.final_price or 0) | round(2) }}
+                {% endif %}
+            </td>
             <td style="color: #2ecc71;">{{ (r.profit_final or 0) | round(2) }}</td>
             <td class="actions-cell">
                 <a href="{{ url_for('pricing.edit_price', product_id=product.id, price_id=r.id) }}"

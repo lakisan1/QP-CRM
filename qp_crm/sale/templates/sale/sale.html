@@ -5,6 +5,7 @@
 
 <div class="card">
     <form method="get" action="{{ url_for('sale.list_sale') }}">
+        <input type="hidden" name="stale_price_filter" value="1">
         <div class="filter-row" style="gap: 20px;">
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
                 <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Brand:</span>
@@ -79,6 +80,19 @@
                 </span>
             </div>
         </div>
+        {% if stale_price_enabled %}
+        <div class="itemtype-row">
+            <span class="itemtype-row-label">Filter:</span>
+            <div class="itemtype-chips">
+                <label class="type-chip">
+                    <input type="checkbox" name="stale_price" value="1"
+                           {% if stale_price_filter %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>Zastarela cena</span>
+                </label>
+            </div>
+        </div>
+        {% endif %}
     </form>
 </div>
 

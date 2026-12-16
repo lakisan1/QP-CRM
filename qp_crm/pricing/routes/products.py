@@ -15,6 +15,7 @@ from qp_crm.shared.schema import (
 from qp_crm.shared.utils import _, get_current_language
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services import product_description_service as description_service
+from qp_crm.services import price_settings_service
 from qp_crm.services import promotion_service
 
 from ..app import (
@@ -326,7 +327,7 @@ def _product_filter_options(cur):
     return brand_options, category_options
 
 
-def _bulk_price_rows(conn, brand, category, search):
+def _bulk_price_rows(conn, brand, category, search, stale_price=False):
     """Every product matching the current filters, with its latest price.
 
     The correlated subquery uses the same "latest" rule as the single-row
@@ -363,6 +364,13 @@ def _bulk_price_rows(conn, brand, category, search):
         condition = catalog.name_or_alias_condition("p", search, params)
         if condition:
             where_clauses.append(condition)
+    if stale_price:
+        stale_settings = price_settings_service.get_settings(conn)
+        condition, stale_params = price_settings_service.sql_condition(
+            stale_settings, alias="pr")
+        if condition:
+            where_clauses.append(condition)
+            params.extend(stale_params)
     query += " WHERE " + " AND ".join(where_clauses)
     query += " ORDER BY p.name, p.category;"
 
@@ -371,11 +379,13 @@ def _bulk_price_rows(conn, brand, category, search):
     return cur.fetchall()
 
 
-def _bulk_candidates(conn, brand, category, search, percent):
+def _bulk_candidates(conn, brand, category, search, percent,
+                     stale_price=False):
     """Rows the bulk percent can change, plus the rows it must skip."""
     candidates = []
     skipped = []
-    for row in _bulk_price_rows(conn, brand, category, search):
+    for row in _bulk_price_rows(
+            conn, brand, category, search, stale_price=stale_price):
         old_base = row["old_base_price"]
         if old_base is None or float(old_base) <= 0:
             skipped.append(row)
@@ -434,6 +444,7 @@ def list_products():
         session.pop("products_filter_no_cost", None)
         session.pop("products_filter_show_inactive", None)
         session.pop("products_filter_with_action", None)
+        session.pop("products_filter_stale_price", None)
         session.pop("products_filter_status", None)
         return redirect(url_for("pricing.list_products"))
 
@@ -506,10 +517,26 @@ def list_products():
     else:
         with_action = session.get("products_filter_with_action", "") == "1"
 
+    stale_price_requested = request.args.get("stale_price") == "1"
+    if (request.args.get("stale_price_filter") == "1"
+            or request.args.get("stale_price") is not None):
+        stale_price_filter = stale_price_requested
+        session["products_filter_stale_price"] = (
+            "1" if stale_price_filter else "")
+    else:
+        stale_price_filter = (
+            session.get("products_filter_stale_price", "") == "1")
+
     page = request.args.get("page", 1, type=int)
 
     conn = get_db()
     cur = conn.cursor()
+    stale_settings = price_settings_service.get_settings(conn)
+    stale_price_enabled = stale_settings["enabled"]
+    stale_price_filter = stale_price_filter and stale_price_enabled
+    stale_price_cutoff = (
+        price_settings_service.cutoff_date(stale_settings)
+        if stale_price_enabled else None)
 
     # Fetch default items per page
     cur.execute("SELECT value FROM global_settings WHERE key = 'default_items_per_page';")
@@ -570,6 +597,12 @@ def list_products():
         params.extend(item_type_selected)
     if no_cost_filter:
         where_clauses.append("(pr.base_price IS NULL OR pr.base_price <= 0)")
+    if stale_price_filter:
+        condition, stale_params = price_settings_service.sql_condition(
+            stale_settings)
+        if condition:
+            where_clauses.append(condition)
+            params.extend(stale_params)
     if where_clauses:
         where_stmt = " WHERE " + " AND ".join(where_clauses)
         count_query += where_stmt
@@ -598,6 +631,9 @@ def list_products():
         "search_term": search_term,
         "show_inactive": show_inactive,
         "with_action": with_action,
+        "stale_price_filter": stale_price_filter,
+        "stale_price_enabled": stale_price_enabled,
+        "stale_price_cutoff": stale_price_cutoff,
         "item_type_selected": item_type_selected,
         "no_cost_filter": no_cost_filter,
         "current_page": page,
@@ -622,6 +658,7 @@ def quick_update_products():
         session.pop("products_filter_brand", None)
         session.pop("products_filter_category", None)
         session.pop("products_filter_search", None)
+        session.pop("products_filter_stale_price", None)
         return redirect(url_for("pricing.quick_update_products"))
 
     # Load from request or fallback to session
@@ -643,10 +680,26 @@ def quick_update_products():
     else:
         session["products_filter_search"] = search_term
 
+    stale_price_requested = request.args.get("stale_price") == "1"
+    if (request.args.get("stale_price_filter") == "1"
+            or request.args.get("stale_price") is not None):
+        stale_price_filter = stale_price_requested
+        session["products_filter_stale_price"] = (
+            "1" if stale_price_filter else "")
+    else:
+        stale_price_filter = (
+            session.get("products_filter_stale_price", "") == "1")
+
     page = request.args.get("page", 1, type=int)
 
     conn = get_db()
     cur = conn.cursor()
+    stale_settings = price_settings_service.get_settings(conn)
+    stale_price_enabled = stale_settings["enabled"]
+    stale_price_filter = stale_price_filter and stale_price_enabled
+    stale_price_cutoff = (
+        price_settings_service.cutoff_date(stale_settings)
+        if stale_price_enabled else None)
 
     # Fetch default items per page
     cur.execute("SELECT value FROM global_settings WHERE key = 'default_items_per_page';")
@@ -654,7 +707,14 @@ def quick_update_products():
     items_per_page = int(row["value"]) if row else 25
     offset = (page - 1) * items_per_page
 
-    count_query = "SELECT COUNT(*) AS total_count FROM products p"
+    count_query = """
+        SELECT COUNT(*) AS total_count
+        FROM products p
+        LEFT JOIN prices pr
+          ON pr.id = (
+              SELECT MAX(id) FROM prices WHERE product_id = p.id
+          )
+    """
 
     # Base query: products + latest base_price + latest extras + current prices
     query = f"""
@@ -684,6 +744,12 @@ def quick_update_products():
         condition = catalog.name_or_alias_condition("p", search_term, params)
         if condition:
             where_clauses.append(condition)
+    if stale_price_filter:
+        condition, stale_params = price_settings_service.sql_condition(
+            stale_settings)
+        if condition:
+            where_clauses.append(condition)
+            params.extend(stale_params)
 
     where_stmt = " WHERE " + " AND ".join(where_clauses)
     count_query += where_stmt
@@ -707,6 +773,9 @@ def quick_update_products():
         "brand_filter": brand_filter,
         "category_filter": category_filter,
         "search_term": search_term,
+        "stale_price_filter": stale_price_filter,
+        "stale_price_enabled": stale_price_enabled,
+        "stale_price_cutoff": stale_price_cutoff,
         "current_page": page,
         "total_pages": total_pages,
         "total_count": total_count,
@@ -785,8 +854,12 @@ def quick_update_save(product_id):
     ref_brand = request.form.get("ref_brand", "")
     ref_category = request.form.get("ref_category", "")
     ref_search = request.form.get("ref_search", "")
+    ref_stale_price = request.form.get("ref_stale_price", "")
     
-    return redirect(url_for("pricing.quick_update_products", brand=ref_brand, category=ref_category, search=ref_search))
+    return redirect(url_for(
+        "pricing.quick_update_products",
+        brand=ref_brand, category=ref_category, search=ref_search,
+        stale_price=ref_stale_price))
 
 
 @bp.route("/products/quick_update_bulk")
@@ -800,6 +873,7 @@ def quick_update_bulk_preview():
     brand = request.args.get("brand") or ""
     category = request.args.get("category") or ""
     search = request.args.get("search") or ""
+    stale_price = request.args.get("stale_price") == "1"
 
     percent, error = _bulk_percent(request.args.get("percent"))
     if not brand and not category:
@@ -812,7 +886,8 @@ def quick_update_bulk_preview():
         conn = get_db()
         try:
             candidates, skipped = _bulk_candidates(
-                conn, brand, category, search, percent)
+                conn, brand, category, search, percent,
+                stale_price=stale_price)
         finally:
             conn.close()
         if not candidates and not skipped:
@@ -837,6 +912,7 @@ def quick_update_bulk_preview():
         brand=brand,
         category=category,
         search=search,
+        stale_price=stale_price,
         percent=percent,
         percent_label=percent_label,
         previews=previews,
@@ -844,7 +920,8 @@ def quick_update_bulk_preview():
         error=error,
         back_url=url_for(
             "pricing.quick_update_products",
-            brand=brand, category=category, search=search),
+            brand=brand, category=category, search=search,
+            stale_price=("1" if stale_price else "")),
     )
 
 
@@ -858,6 +935,7 @@ def quick_update_bulk_apply():
     brand = request.form.get("brand") or ""
     category = request.form.get("category") or ""
     search = request.form.get("search") or ""
+    stale_price = request.form.get("stale_price") == "1"
     raw_percent = request.form.get("percent") or ""
 
     percent, error = _bulk_percent(raw_percent)
@@ -866,13 +944,14 @@ def quick_update_bulk_apply():
         return redirect(url_for(
             "pricing.quick_update_bulk_preview",
             brand=brand, category=category, search=search,
-            percent=raw_percent,
+            stale_price=("1" if stale_price else ""), percent=raw_percent,
         ))
 
     conn = get_db()
     try:
         candidates, skipped = _bulk_candidates(
-            conn, brand, category, search, percent)
+            conn, brand, category, search, percent,
+            stale_price=stale_price)
         cur = conn.cursor()
         date_str = date.today().isoformat()
         ended = 0
@@ -893,6 +972,7 @@ def quick_update_bulk_apply():
     return redirect(url_for(
         "pricing.quick_update_products",
         brand=brand, category=category, search=search,
+        stale_price=("1" if stale_price else ""),
         bulk_updated=updated, bulk_skipped=len(skipped),
     ))
 

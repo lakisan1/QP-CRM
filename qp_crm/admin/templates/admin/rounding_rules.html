@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <title>Rounding Rules - Admin</title>
+    <title>Price settings - Admin</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
     <style>
         .rules-table {
@@ -48,10 +48,10 @@
 </head>
 
 <body>
-    {% set active = 'rounding_rules' %}{% include 'admin/_nav.html' %}
+    {% set active = 'price_settings' %}{% include 'admin/_nav.html' %}
 
     <div class="container">
-        <h1>Manage Rounding Rules</h1>
+        <h1>Price settings</h1>
 
         {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
@@ -68,6 +68,39 @@
             For a given value, the rule with the smallest <code>Limit</code> that is greater than or equal to the value
             is used.
         </p>
+
+        <div class="card">
+            <h3 style="margin-top: 0;">Zastarele cene</h3>
+            <p style="color: var(--text-muted);">
+                Kada je opcija uključena, cena se označava kao zastarela ako je
+                datum njene trenutne cene stariji od podešenog broja dana.
+                U listama proizvoda, prodaji i brzom ažuriranju tada se pojavljuje
+                filter „Zastarela cena“ i crvena oznaka.
+            </p>
+            <form method="POST" action="{{ url_for('admin.save_stale_price_settings') }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <label style="display: flex; align-items: center; gap: 10px; font-weight: 600;">
+                    <input type="checkbox" name="stale_price_enabled" value="1"
+                        id="stale-price-enabled" {% if stale_price_enabled %}checked{% endif %}>
+                    <span>Označi cene kao stare</span>
+                </label>
+                <div id="stale-price-days-row" style="margin-top: 15px; {% if not stale_price_enabled %}display: none;{% endif %}">
+                    <label>
+                        Cena je stara posle (dana):
+                        <input type="number" name="stale_price_days"
+                            value="{{ stale_price_days }}"
+                            min="{{ stale_price_min }}" max="{{ stale_price_max }}"
+                            step="1" inputmode="numeric" style="width: 100px; margin-left: 8px;">
+                    </label>
+                    <span style="color: var(--text-muted); font-size: 12px;">
+                        ({{ stale_price_min }}–{{ stale_price_max }}, podrazumevano 180)
+                    </span>
+                </div>
+                <button type="submit" class="btn btn-success" style="margin-top: 15px;">
+                    Sačuvaj
+                </button>
+            </form>
+        </div>
 
         {% for target, label in [('price', 'Price Rounding (Cena)'), ('discount', 'Discount Price Rounding (Akcijska
         Cena)')] %}
@@ -133,6 +166,15 @@
         </div>
         {% endfor %}
     </div>
+    <script>
+        const staleToggle = document.getElementById('stale-price-enabled');
+        const staleDaysRow = document.getElementById('stale-price-days-row');
+        if (staleToggle && staleDaysRow) {
+            staleToggle.addEventListener('change', function () {
+                staleDaysRow.style.display = this.checked ? '' : 'none';
+            });
+        }
+    </script>
 </body>
 
 </html>

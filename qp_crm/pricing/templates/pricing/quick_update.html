@@ -12,6 +12,7 @@
 
 <div class="card products-filter-card">
     <form method="get" action="{{ url_for('pricing.quick_update_products') }}">
+        <input type="hidden" name="stale_price_filter" value="1">
         {% set active_filter_count = (1 if brand_filter else 0) + (1 if category_filter else 0) %}
         <div class="product-filter-menu-row">
             <details class="filter-popover">
@@ -63,6 +64,19 @@
                 </span>
             </div>
         </div>
+        {% if stale_price_enabled %}
+        <div class="itemtype-row">
+            <span class="itemtype-row-label">Filter:</span>
+            <div class="itemtype-chips">
+                <label class="type-chip">
+                    <input type="checkbox" name="stale_price" value="1"
+                           {% if stale_price_filter %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>Zastarela cena</span>
+                </label>
+            </div>
+        </div>
+        {% endif %}
     </form>
 </div>
 
@@ -77,6 +91,7 @@
         <input type="hidden" name="brand" value="{{ brand_filter or '' }}">
         <input type="hidden" name="category" value="{{ category_filter or '' }}">
         <input type="hidden" name="search" value="{{ search_term or '' }}">
+        <input type="hidden" name="stale_price" value="{{ '1' if stale_price_filter else '' }}">
         <label style="display: flex; flex-direction: column;">
             <span style="margin-bottom: 8px; font-weight: 500; font-size: 14px;">
                 {{ _('Percent change of the purchase price (e.g. -7 or +7)') }}

@@ -81,6 +81,7 @@
             <input type="hidden" name="no_cost_filter" value="1">
             <input type="hidden" name="show_inactive_filter" value="1">
             <input type="hidden" name="with_action_filter" value="1">
+            <input type="hidden" name="stale_price_filter" value="1">
             <span class="itemtype-row-label">Ostalo:</span>
             <div class="itemtype-chips">
                 <label class="type-chip">
@@ -101,6 +102,14 @@
                            onchange="this.form.submit()">
                     <span>Prikaži neaktivne</span>
                 </label>
+                {% if stale_price_enabled %}
+                <label class="type-chip">
+                    <input type="checkbox" name="stale_price" value="1"
+                           {% if stale_price_filter %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>Zastarela cena</span>
+                </label>
+                {% endif %}
             </div>
         </div>
 

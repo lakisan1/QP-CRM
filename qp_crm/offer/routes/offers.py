@@ -5,6 +5,7 @@ from flask import jsonify, redirect, render_template, request, session, url_for
 
 from ..app import bp, get_country_list, get_db, get_mandatory_fields, recalc_totals
 from qp_crm.services import contact_service
+from qp_crm.services import price_settings_service
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services.offer_service import renumber_offer_items
 from qp_crm.shared.auth import get_db as _get_db
@@ -842,7 +843,14 @@ def edit_offer(offer_id):
                 WHERE pr.product_id = p.id
                 ORDER BY pr.date DESC
                 LIMIT 1
-            ) AS latest_price
+            ) AS latest_price,
+            (
+                SELECT pr.date
+                FROM prices pr
+                WHERE pr.product_id = p.id
+                ORDER BY pr.date DESC
+                LIMIT 1
+            ) AS latest_price_date
         FROM products p
     """
     clauses, params = catalog.active_scope("p")
@@ -866,6 +874,11 @@ def edit_offer(offer_id):
 
     cur.execute(query, params)
     products = cur.fetchall()
+    stale_settings = price_settings_service.get_settings(conn)
+    products = [dict(row) for row in products]
+    for product in products:
+        product["price_is_stale"] = price_settings_service.is_stale_price(
+            product.get("latest_price_date"), stale_settings)
 
 
     # Brand options for dropdown

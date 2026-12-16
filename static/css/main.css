@@ -715,6 +715,18 @@ td img {
     margin: 0 auto;
 }
 
+/* Stale-price marker (global Price settings -> stale price days) */
+.stale-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--accent-danger, #e74c3c);
+    color: #fff;
+    font-weight: 700;
+    font-size: 11px;
+    line-height: 1.35;
+}
+
 /* File Input Styling */
 .file-upload-wrapper {
     position: relative;

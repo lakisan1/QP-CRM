@@ -339,6 +339,7 @@
                         <option value="{{ p.id }}" data-name="{{ p.name }}"
                             data-description="{{ p.description or '' }}"
                             data-price="{% if p.latest_price is not none %}{{ '%.2f' % p.latest_price }}{% endif %}"
+                            data-stale="{{ 1 if p.price_is_stale else 0 }}"
                             {% if selected_product_id and selected_product_id|int==p.id %}selected{% endif %}>
                             {{ p.name }}{% if p.brand %} ({{ p.brand }}){% endif %}
                             {% if p.category %} [{{ p.category }}]{% endif %}
@@ -351,6 +352,10 @@
                     aria-label="Količina" placeholder="Kom">
                 <input type="number" step="any" name="unit_price" class="offer-add-price"
                     aria-label="Cena kom" placeholder="Cena">
+                <span id="stale-price-hint" class="stale-pill"
+                    style="display: none;" title="Cena u cenovniku je zastarela">
+                    Zastarela cena
+                </span>
                 <button type="submit" class="btn btn-primary">Dodaj u ponudu</button>
             </div>
 
@@ -804,6 +809,7 @@
 
         // --- Auto-fill item fields when selecting product ---
         const productSelect = document.querySelector('select[name="product_id"]');
+        const stalePriceHint = document.getElementById('stale-price-hint');
         const nameInput = document.querySelector('input[name="item_name"]');
         const descTextarea = document.querySelector('textarea[name="item_description"]');
         const priceInput = document.querySelector('input[name="unit_price"]');
@@ -873,6 +879,11 @@
                 } else {
                     priceInput.value = '';
                 }
+            }
+            if (stalePriceHint) {
+                stalePriceHint.style.display =
+                    (productSelect.value && opt.dataset.stale === '1')
+                        ? 'inline-block' : 'none';
             }
         }
 

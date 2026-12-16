@@ -5,6 +5,7 @@ from datetime import date
 from flask import flash, redirect, render_template, request, url_for
 
 from ..app import apply_rounding, bp, get_db
+from qp_crm.services import price_settings_service
 from qp_crm.services import promotion_service
 
 # ---------- PRICES ----------
@@ -28,6 +29,10 @@ def price_history(product_id):
     """, (product_id,))
     prices = cur.fetchall()
     current_price = promotion_service.latest_price(conn, product_id)
+    stale_settings = price_settings_service.get_settings(conn)
+    current_price_is_stale = price_settings_service.is_stale_price(
+        current_price["date"] if current_price else None, stale_settings)
+    stale_price_days = stale_settings["days"]
 
     conn.close()
     promotions = promotion_service.promotions_for_product(product_id)
@@ -38,6 +43,9 @@ def price_history(product_id):
         product=product,
         prices=prices,
         current_price=current_price,
+        current_price_is_stale=current_price_is_stale,
+        stale_price_enabled=stale_settings["enabled"],
+        stale_price_days=stale_price_days,
         promotions=promotions,
         open_promotion=open_promotion,
     )

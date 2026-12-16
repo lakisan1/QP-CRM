@@ -205,6 +205,7 @@ ADMIN_SUBPAGES = (
     "/admin/backup",
     "/admin/pdf_templates",
     "/admin/rounding_rules",
+    "/admin/price_settings",
     "/admin/users",
     "/admin/api_keys",
     "/admin/rent/templates",
@@ -232,7 +233,7 @@ def test_admin_pages_share_one_full_header(admin_client, path):
     page = admin_client.get(path)
     assert page.status_code == 200, path
     html = page.data.decode()
-    for link in ("/admin/", "/admin/backup", "/admin/pdf_templates", "/admin/rounding_rules",
+    for link in ("/admin/", "/admin/backup", "/admin/pdf_templates", "/admin/price_settings",
                  "/admin/users", "/admin/api_keys", "/admin/rent/templates", "/admin/about"):
         assert link in html, f"{path}: missing nav link {link}"
     assert ">Home</a>" in html, f"{path}: missing Home link"

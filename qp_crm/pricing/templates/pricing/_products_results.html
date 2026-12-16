@@ -12,6 +12,7 @@
             <th scope="col">{{ _('Actions') }}</th>
         </tr>
         {% for p in products %}
+        {% set price_is_stale = stale_price_enabled and p.current_price is not none and p.current_price_date and p.current_price_date <= stale_price_cutoff %}
         <tr>
             <td style="text-align: center; width: 85px;">
                 {% if p.photo_path %}
@@ -53,10 +54,18 @@
                 {% if p.current_price is not none %}
                 {% if p.current_price_date %}
                 <div style="font-size: 11px; color: var(--text-muted);">
+                    {% if price_is_stale %}
+                    <span class="stale-pill">od {{ p.current_price_date | format_date }}</span>
+                    {% else %}
                     od {{ p.current_price_date | format_date }}
+                    {% endif %}
                 </div>
                 {% endif %}
+                {% if price_is_stale %}
+                <span class="stale-pill" style="font-size: 13px;">{{ format_amount(p.current_price) }}</span>
+                {% else %}
                 <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(p.current_price) }}</span>
+                {% endif %}
                 {% endif %}
             </td>
             <td>
@@ -88,6 +97,6 @@
 </div>
 
 {{ pager(current_page, total_pages,
-         url_for('pricing.list_products', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, show_inactive=('1' if show_inactive else ''), with_action=('1' if with_action else ''), item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else '')),
-         url_for('pricing.list_products', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, show_inactive=('1' if show_inactive else ''), with_action=('1' if with_action else ''), item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else ''))) }}
+         url_for('pricing.list_products', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, show_inactive=('1' if show_inactive else ''), with_action=('1' if with_action else ''), stale_price=('1' if stale_price_filter else ''), item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else '')),
+         url_for('pricing.list_products', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, show_inactive=('1' if show_inactive else ''), with_action=('1' if with_action else ''), stale_price=('1' if stale_price_filter else ''), item_type=item_type_selected, item_type_filter=1, no_cost=('1' if no_cost_filter else ''))) }}
 </div>
