@@ -42,9 +42,9 @@
 
         <div class="filter-row" style="gap: 20px;">
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">{{ _('Search by name:') }}</span>
+                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">{{ _('Search by name / ID / code:') }}</span>
                 <input type="text" name="search" value="{{ search_term or '' }}"
-                    aria-label="{{ _('Search by name') }}" onchange="this.form.submit()"
+                    aria-label="{{ _('Search by name / ID / code') }}" onchange="this.form.submit()"
                     data-live-search="1"
                     data-live-results="#live-results"
                     data-live-count="#product-total-count"

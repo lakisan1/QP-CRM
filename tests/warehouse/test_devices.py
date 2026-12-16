@@ -31,14 +31,15 @@ def _db(temp_db):
 
 
 def _new_product(name, brand="Hofmann", category="Geodyna",
-                 regime="serialized", min_stock=None):
+                 regime="serialized", min_stock=None, product_code=None):
     conn = get_db()
     try:
         cur = conn.cursor()
         cur.execute(
             "INSERT INTO products (name, item_type, brand, category, "
-            "tracking_regime, min_stock) VALUES (?, 'proizvod', ?, ?, ?, ?);",
-            (name, brand, category, regime, min_stock),
+            "tracking_regime, min_stock, product_code) "
+            "VALUES (?, 'proizvod', ?, ?, ?, ?, ?);",
+            (name, brand, category, regime, min_stock, product_code),
         )
         product_id = cur.lastrowid
         conn.commit()
@@ -329,6 +330,39 @@ def test_search_products_normalizes_diacritics(temp_db):
     new_id = _new_product(unique)
     matches = devices.search_products("cacak djakovo", limit=50)
     assert any(p["id"] == new_id for p in matches)
+
+
+def test_search_products_matches_product_code_and_numeric_id():
+    code = f"ZZWH-CODE-{next(_SEQ)}"
+    new_id = _new_product(f"Pretraga kod {next(_SEQ)}", product_code=code)
+
+    by_code = devices.search_products(code, limit=50)
+    assert any(p["id"] == new_id for p in by_code)
+    by_id = devices.search_products(str(new_id), limit=50)
+    assert any(p["id"] == new_id for p in by_id)
+
+
+def test_device_table_search_matches_product_code_and_numeric_id():
+    code = f"ZZWH-TABLE-{next(_SEQ)}"
+    new_id = _new_product(f"Pretraga tabela {next(_SEQ)}", product_code=code)
+    ok, _ = _create(product_id=new_id, status="in_stock")
+    assert ok
+
+    for term in (code, str(new_id)):
+        result = devices.list_device_groups(search=term, include_qty=False)
+        assert any(g["product_id"] == new_id for g in result["groups"]), term
+
+
+def test_qty_group_search_matches_product_code_and_numeric_id():
+    code = f"ZZWH-QTY-{next(_SEQ)}"
+    new_id = _new_product(
+        f"Pretraga količina {next(_SEQ)}", regime="qty", min_stock=5,
+        product_code=code)
+
+    for term in (code, str(new_id)):
+        result = devices.list_device_groups(search=term, include_qty=True)
+        assert any(g.get("is_qty") and g["product_id"] == new_id
+                   for g in result["groups"]), term
 
 
 # ---------------------------------------------------------------------------

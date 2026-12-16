@@ -71,10 +71,11 @@ def search_products(term="", limit=30, trackable_only=False,
     those two never enter the warehouse). New-entry pickers offer active +
     temporary only; the out-flow picker passes `include_inactive=True` so
     stock already on hand remains manageable. Merged-away rows are never
-    offered. Aliases are searchable and resolve to the surviving row once.
-    Uses `norm()` (casefold + diacritics stripped) so "geodyna" finds
-    "GEODYNA 7100 N". Ordering mirrors the device table: brand -> category ->
-    name. LIMIT keeps the JSON small for ~10k products.
+    offered. Aliases, product codes and the numeric product id are searchable;
+    aliases resolve to the surviving row once.  Uses `norm()` (casefold +
+    diacritics stripped) so "geodyna" finds "GEODYNA 7100 N". Ordering mirrors
+    the device table: brand -> category -> name. LIMIT keeps the JSON small
+    for ~10k products.
     """
     term = (term or "").strip()
     limit = max(1, min(int(limit or 30), 100))
@@ -88,12 +89,21 @@ def search_products(term="", limit=30, trackable_only=False,
         # ALREADY-normalized term (passing '%x%' through norm() would delete
         # the wildcards).
         pattern = f"%{_sql_norm(term)}%"
-        where.append("(norm(name) LIKE ? OR norm(COALESCE(brand, '')) LIKE ? "
-                     "OR norm(COALESCE(category, '')) LIKE ? "
-                     "OR EXISTS (SELECT 1 FROM product_aliases pa "
-                     "WHERE pa.product_id = products.id AND pa.alias LIKE ?))")
-        params.extend([pattern, pattern, pattern, pattern])
-    sql = ("SELECT id, name, brand, category, tracking_regime, status, "
+        clauses = [
+            "norm(name) LIKE ?",
+            "norm(COALESCE(brand, '')) LIKE ?",
+            "norm(COALESCE(category, '')) LIKE ?",
+            "norm(COALESCE(product_code, '')) LIKE ?",
+            "EXISTS (SELECT 1 FROM product_aliases pa "
+            "WHERE pa.product_id = products.id AND pa.alias LIKE ?)",
+        ]
+        values = [pattern, pattern, pattern, pattern, pattern]
+        if term.isdigit():
+            clauses.append("id = ?")
+            values.append(int(term))
+        where.append("(" + " OR ".join(clauses) + ")")
+        params.extend(values)
+    sql = ("SELECT id, name, brand, category, product_code, tracking_regime, status, "
            "CASE WHEN tracking_regime = 'untracked' THEN 'qty' "
            "     ELSE tracking_regime END AS effective_regime "
            "FROM products")
@@ -204,12 +214,20 @@ def _query_filters(status, brand, category, search, include_delivered,
     search = (search or "").strip()
     if search:
         pattern = f"%{_sql_norm(search)}%"
-        clauses.append("(norm(e.name_snapshot) LIKE ? "
-                       "OR norm(COALESCE(e.serial_number, '')) LIKE ? "
-                       "OR norm(COALESCE(p.name, '')) LIKE ? "
-                       "OR norm(COALESCE(e.customer_name, '')) LIKE ? "
-                       "OR norm(COALESCE(c.display_name, '')) LIKE ?)")
-        params.extend([pattern] * 5)
+        search_clauses = [
+            "norm(e.name_snapshot) LIKE ?",
+            "norm(COALESCE(e.serial_number, '')) LIKE ?",
+            "norm(COALESCE(p.name, '')) LIKE ?",
+            "norm(COALESCE(p.product_code, '')) LIKE ?",
+            "norm(COALESCE(e.customer_name, '')) LIKE ?",
+            "norm(COALESCE(c.display_name, '')) LIKE ?",
+        ]
+        search_params = [pattern] * 6
+        if search.isdigit():
+            search_clauses.append("p.id = ?")
+            search_params.append(int(search))
+        clauses.append("(" + " OR ".join(search_clauses) + ")")
+        params.extend(search_params)
     return clauses, params, bool(statuses)
 
 
@@ -231,8 +249,17 @@ def _qty_groups(conn, brand, category, search):
         params.append(category)
     search = (search or "").strip()
     if search:
-        clauses.append("norm(p.name) LIKE ?")
-        params.append(f"%{_sql_norm(search)}%")
+        pattern = f"%{_sql_norm(search)}%"
+        search_clauses = [
+            "norm(p.name) LIKE ?",
+            "norm(COALESCE(p.product_code, '')) LIKE ?",
+        ]
+        search_params = [pattern, pattern]
+        if search.isdigit():
+            search_clauses.append("p.id = ?")
+            search_params.append(int(search))
+        clauses.append("(" + " OR ".join(search_clauses) + ")")
+        params.extend(search_params)
     on_hand_expr = ("COALESCE(SUM(CASE m.direction WHEN 'in' THEN m.qty "
                     "ELSE -m.qty END), 0)")
     rows = conn.execute(

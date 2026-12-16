@@ -482,7 +482,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const partPicker = document.getElementById('part-picker');
     if (partPicker) {
         new TomSelect(partPicker, {
-            valueField: 'id', labelField: 'name', searchField: ['name', 'brand', 'category'],
+            valueField: 'id', labelField: 'name', searchField: ['name', 'brand', 'category', 'product_code', 'id'],
             preload: true, maxOptions: 30,
             load: function (query, callback) {
                 fetch('{{ url_for("warehouse.api_products") }}?limit=30&q=' + encodeURIComponent(query || ''))

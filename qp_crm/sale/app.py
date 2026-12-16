@@ -211,8 +211,10 @@ def list_sale():
     finally:
         conn.close()
 
+    partial = request.args.get("partial") == "1"
+    template = "sale/_sale_results.html" if partial else "sale/sale.html"
     return render_template(
-        "sale/sale.html",
+        template,
         products=products,
         brand_filter=brand_filter,
         category_filter=category_filter,

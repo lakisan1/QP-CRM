@@ -330,6 +330,9 @@
             <div class="offer-add-main">
                 <div class="offer-add-search">
                     <select name="product_id" id="product_select" class="searchable-select" required
+                        data-remote-search="{{ url_for('offer.api_products') }}"
+                        data-brand-filter="{{ brand_filter or '' }}"
+                        data-category-filter="{{ category_filter or '' }}"
                         aria-label="Proizvod">
                         <option value="">-- free text item (nema u katalogu) --</option>
                         {% for p in products %}
@@ -339,6 +342,7 @@
                             {% if selected_product_id and selected_product_id|int==p.id %}selected{% endif %}>
                             {{ p.name }}{% if p.brand %} ({{ p.brand }}){% endif %}
                             {% if p.category %} [{{ p.category }}]{% endif %}
+                            · #{{ p.id }}
                         </option>
                         {% endfor %}
                     </select>

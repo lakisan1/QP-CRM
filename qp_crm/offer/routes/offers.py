@@ -35,6 +35,51 @@ def _is_ajax_header_save():
     return request.headers.get("X-Requested-With") == "XMLHttpRequest"
 
 
+@bp.route("/api/products")
+def api_products():
+    """Product ids matching a picker query, without exposing product codes.
+
+    The offer pickers preload every product they can offer.  Product codes
+    must never be written into an offer page (OFFER-INVISIBLE), so instead of
+    rendering the codes this endpoint tells the client which ids match the
+    typed name, alias, numeric id or product code.  The client uses those ids
+    only as a temporary TomSelect search token; no code is returned.
+    """
+    query = (request.args.get("q") or "").strip()
+    if not query:
+        return jsonify({"ids": []})
+
+    brand = (request.args.get("brand") or "").strip()
+    category = (request.args.get("category") or "").strip()
+    include_inactive = request.args.get("include_inactive") == "1"
+
+    if include_inactive:
+        clauses, params = ["p.merged_into IS NULL"], []
+    else:
+        clauses, params = catalog.active_scope("p")
+    if brand:
+        clauses.append("p.brand = ?")
+        params.append(brand)
+    if category:
+        clauses.append("p.category = ?")
+        params.append(category)
+
+    condition = catalog.name_or_alias_condition("p", query, params)
+    if condition:
+        clauses.append(condition)
+
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT p.id FROM products p WHERE " + " AND ".join(clauses)
+            + " ORDER BY p.name LIMIT 200;",
+            params,
+        ).fetchall()
+        return jsonify({"ids": [row["id"] for row in rows]})
+    finally:
+        conn.close()
+
+
 def _offer_form_settings(cur):
     """Everything the offer form needs from the DB/global settings.
 

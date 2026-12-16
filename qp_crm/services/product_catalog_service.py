@@ -98,22 +98,28 @@ def warehouse_scope(alias="p", include_inactive=False):
 
 
 def name_or_alias_condition(alias, term, params):
-    """Search by product name OR one of its resolved aliases.
+    """Search by product name, alias, product code, or numeric product id.
 
     The EXISTS form cannot duplicate a row when several aliases match.  It is
     the read-time companion to resolve_name: searching the old name returns
-    the surviving product exactly once.
+    the surviving product exactly once.  Product codes are matched as a
+    substring; a purely numeric term also matches the exact internal id.
     """
     term = (term or "").strip()
     if not term:
         return None
     pattern = f"%{term}%"
-    params.extend([pattern, pattern])
-    return (
-        f"({alias}.name LIKE ? OR EXISTS ("
-        f"SELECT 1 FROM product_aliases pa "
-        f"WHERE pa.product_id = {alias}.id AND pa.alias LIKE ?))"
-    )
+    conditions = [
+        f"{alias}.name LIKE ?",
+        f"EXISTS (SELECT 1 FROM product_aliases pa "
+        f"WHERE pa.product_id = {alias}.id AND pa.alias LIKE ?)",
+        f"COALESCE({alias}.product_code, '') LIKE ?",
+    ]
+    params.extend([pattern, pattern, pattern])
+    if term.isdigit():
+        conditions.append(f"{alias}.id = ?")
+        params.append(int(term))
+    return "(" + " OR ".join(conditions) + ")"
 
 
 # ---------------------------------------------------------------------------

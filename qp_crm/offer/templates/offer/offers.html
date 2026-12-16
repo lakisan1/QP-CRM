@@ -87,12 +87,16 @@
             </label>
             <label style="display: flex; flex-direction: column;">
                 <span style="margin-bottom: 8px; font-weight: 500; font-size: 14px;">Artikal:</span>
-                <select name="item" class="searchable-select" onchange="this.form.submit()" style="margin-bottom: 0;">
+                <select name="item" class="searchable-select"
+                    data-remote-search="{{ url_for('offer.api_products') }}"
+                    data-include-inactive="1"
+                    onchange="this.form.submit()" style="margin-bottom: 0;">
                     <option value="">-- svi artikli --</option>
                     {% for p in products %}
                     <option value="{{ p.id }}" {% if item_filter and item_filter|int==p.id %}selected{% endif %}>
                         {{ p.name }}{% if p.brand %} ({{ p.brand }}){% endif %}
                         {% if p.category %} [{{ p.category }}]{% endif %}
+                        · #{{ p.id }}
                     </option>
                     {% endfor %}
                 </select>

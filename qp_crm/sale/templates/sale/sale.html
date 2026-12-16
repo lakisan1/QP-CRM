@@ -47,8 +47,12 @@
                 </div>
             </label>
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Pretraga po imenu:</span>
+                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Pretraga po imenu / ID / šifri proizvoda:</span>
                 <input type="text" name="search" value="{{ search_term or '' }}" onchange="this.form.submit()"
+                    data-live-search="1"
+                    data-live-results="#live-results"
+                    data-live-count="#sale-total-count"
+                    autocomplete="off"
                     style="margin-bottom: 0; width: 200px;">
             </label>
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
@@ -71,60 +75,12 @@
                     style="font-size: 14px;">Reset pretrage</a>
                 <span
                     style="background: var(--accent-primary, #3498db); color: white; padding: 4px 12px; border-radius: 20px; font-weight: bold; font-size: 14px;">
-                    {{ total_count }} {{ _('products')|default('products') }}
+                    <span id="sale-total-count">{{ total_count }}</span> {{ _('products')|default('products') }}
                 </span>
             </div>
         </div>
     </form>
 </div>
 
-<div class="card">
-    <table class="larg-table product-table">
-        <tr>
-            <th>{{ _('Image')|default('Slika') }}</th>
-            <th>{{ _('Product')|default('Proizvod') }}</th>
-            <th>{{ _('Category')|default('Kategorija') }}</th>
-            <th>{{ _('Brand')|default('Brend') }}</th>
-            <th>{{ _('Current Price')|default('Trenutna cena') }}</th>
-            <th>Akcijska cena</th>
-        </tr>
-        {% for p in products %}
-        <tr>
-            <td style="text-align: center; width: 85px;">
-                {% if p.photo_path %}
-                <img src="{{ url_for('sale.product_image', filename=p.photo_path) }}"
-                    style="max-width: 80px; max-height: 80px;">
-                {% endif %}
-            </td>
-            <td>
-                <a href="{{ url_for('sale.view_product', product_id=p.id) }}"
-                    style="text-decoration: none; color: var(--accent-primary, #3498db); font-weight: 500;">{{ p.name
-                    }}</a>
-                {% if p.item_type and p.item_type != 'proizvod' %}
-                <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
-                {% endif %}
-            </td>
-            <td>{{ p.category }}</td>
-            <td>{{ p.brand }}</td>
-            <td>
-                {% if p.current_price is not none %}
-                <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(p.current_price) }}</span>
-                {% endif %}
-            </td>
-            <td>
-                {% if p.current_discount_price is not none %}
-                <span style="color: #3498db; font-weight: bold;">{{ format_amount(p.current_discount_price) }}</span>
-                {% if p.promotion_ends_on %}<br><span style="font-size:11px;color:var(--text-muted);">do {{ p.promotion_ends_on }}</span>{% endif %}
-                {% endif %}
-            </td>
-        </tr>
-        {% endfor %}
-    </table>
-</div>
-
-{# Shared pager (templates/_pager.html). #}
-{% from '_pager.html' import pager %}
-{{ pager(current_page, total_pages,
-         url_for('sale.list_sale', page=current_page - 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option),
-         url_for('sale.list_sale', page=current_page + 1, brand=brand_filter, category=category_filter, search=search_term, sort=sort_option)) }}
+{% include 'sale/_sale_results.html' %}
 {% endblock %}

@@ -301,7 +301,7 @@ def test_login_form_controls_have_labels_and_ids():
 def test_pricing_products_search_has_aria_label_and_header_scope():
     client = login_client(fresh_client(), "pricing")
     html = client.get("/pricing/products").data.decode()
-    assert 'aria-label="Search by name"' in html
+    assert 'aria-label="Search by name / ID / code"' in html
     assert '<th scope="col">' in html
 
 

@@ -90,7 +90,7 @@
     const productTom = new TomSelect(productPicker, {
         valueField: 'id',
         labelField: 'name',
-        searchField: ['name', 'brand', 'category'],
+        searchField: ['name', 'brand', 'category', 'product_code', 'id'],
         preload: true,
         maxOptions: 30,
         load: function (query, callback) {
@@ -107,9 +107,10 @@
             option: function (item, escape) {
                 const tag = item.effective_regime === 'serialized' ? 'serijski br.' : 'količina';
                 const status = item.status === 'privremen' ? ' · privremen' : '';
+                const code = item.product_code ? ' · ID: ' + escape(item.product_code) : '';
                 return '<div><strong>' + escape(item.name) + '</strong>'
                     + '<div class="device-muted">' + escape(item.brand || '') + ' · '
-                    + escape(item.category || '') + ' · ' + tag + status + '</div></div>';
+                    + escape(item.category || '') + code + ' · ' + tag + status + '</div></div>';
             },
             item: function (item, escape) { return '<div>' + escape(item.name) + '</div>'; }
         }

@@ -221,5 +221,5 @@ def test_link_modal_load_callback_passes_options_as_single_argument(client):
     work", reported 2026-11-06; reproduced with jsdom against TomSelect
     2.2.2: 0 rendered options vs 2 with the single-argument form)."""
     html = client.get("/pricing/products/product_sync").data.decode()
-    assert "callback(data.map(p => ({ id: p.id, name: p.name })));" in html
+    assert "product_code: p.product_code || ''" in html
     assert "callback(null, data" not in html

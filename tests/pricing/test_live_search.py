@@ -1,4 +1,4 @@
-"""Pricing list/quick-update live search.
+"""Pricing list, quick-update and Sale pricelist live search.
 
 User request (2026-12-14): while typing, once 3 characters are present the
 result list must refresh immediately (no Enter/blur wait). The browser fetches
@@ -23,13 +23,13 @@ def _db(temp_db):
     yield
 
 
-def _new_product(name, brand, category):
+def _new_product(name, brand, category, product_code=None):
     conn = get_db()
     try:
         cur = conn.execute(
-            "INSERT INTO products (name, brand, category, item_type) "
-            "VALUES (?, ?, ?, 'proizvod');",
-            (name, brand, category),
+            "INSERT INTO products (name, brand, category, item_type, product_code) "
+            "VALUES (?, ?, ?, 'proizvod', ?);",
+            (name, brand, category, product_code),
         )
         product_id = cur.lastrowid
         conn.commit()
@@ -57,8 +57,8 @@ def client():
 def make_product():
     created = []
 
-    def _make(name, brand=BRAND, category=CAT):
-        product_id = _new_product(name, brand, category)
+    def _make(name, brand=BRAND, category=CAT, product_code=None):
+        product_id = _new_product(name, brand, category, product_code)
         created.append(product_id)
         return product_id
 
@@ -70,6 +70,7 @@ def make_product():
 @pytest.mark.parametrize("path, count_id", [
     ("/pricing/products", "product-total-count"),
     ("/pricing/products/quick_update", "quick-update-total-count"),
+    ("/sale/pricelist", "sale-total-count"),
 ])
 def test_pages_are_wired_for_live_search(client, path, count_id):
     html = client.get(path).data.decode()
@@ -82,6 +83,7 @@ def test_pages_are_wired_for_live_search(client, path, count_id):
 @pytest.mark.parametrize("path", [
     "/pricing/products",
     "/pricing/products/quick_update",
+    "/sale/pricelist",
 ])
 def test_partial_returns_only_the_result_fragment(client, make_product, path):
     make_product("ZZLIVE Alpha")
@@ -105,3 +107,25 @@ def test_partial_returns_only_the_result_fragment(client, make_product, path):
     if path.endswith("quick_update"):
         # Row forms must carry the live search back to quick_update_save.
         assert 'name="ref_search" value="Alpha"' in html
+
+
+def test_search_matches_product_code_and_numeric_id(make_product):
+    client = login_client(app.test_client(), "pricing")
+    product_id = make_product(
+        "ZZLIVE Code Target", product_code="ZZLIVE-CODE-42")
+
+    for path in ("/pricing/products",
+                 "/pricing/products/quick_update",
+                 "/sale/pricelist"):
+        for term in ("ZZLIVE-CODE-42", str(product_id)):
+            html = client.get(path, query_string={
+                "brand": BRAND,
+                "search": term,
+            }).data.decode()
+            assert "ZZLIVE Code Target" in html, (path, term)
+
+    for term in ("ZZLIVE-CODE-42", str(product_id)):
+        payload = client.get("/api/v1/products", query_string={
+            "search": term,
+        }).get_json()
+        assert any(p["id"] == product_id for p in payload["data"]), term

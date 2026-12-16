@@ -34,13 +34,66 @@
         document.addEventListener("DOMContentLoaded", function () {
             // Initialize Tom Select on elements with .searchable-select class
             document.querySelectorAll('.searchable-select').forEach((el) => {
-                new TomSelect(el, {
+                const config = {
                     create: false,
                     sortField: {
                         field: "text",
                         direction: "asc"
                     }
-                });
+                };
+                const remoteUrl = el.dataset.remoteSearch;
+                if (remoteUrl) {
+                    // The offer pickers already contain every product they
+                    // can offer. A server-side search returns only the ids
+                    // matching the typed name / alias / numeric id / product
+                    // code; the client marks those ids with a local
+                    // `search_match` token. Product codes are never returned
+                    // or rendered in the offer UI (no code leaks into offers).
+                    config.searchField = ['text', 'search_match'];
+                    config.load = function (query, callback) {
+                        if (!query) {
+                            callback();
+                            return;
+                        }
+                        const ts = this;
+                        const seq = el._remoteSearchSeq = (el._remoteSearchSeq || 0) + 1;
+                        Object.values(ts.options).forEach(function (opt) {
+                            if (opt.search_match) opt.search_match = '';
+                        });
+                        const url = new URL(remoteUrl, window.location.origin);
+                        url.searchParams.set('q', query.trim());
+                        if (el.dataset.brandFilter) {
+                            url.searchParams.set('brand', el.dataset.brandFilter);
+                        }
+                        if (el.dataset.categoryFilter) {
+                            url.searchParams.set('category', el.dataset.categoryFilter);
+                        }
+                        if (el.dataset.includeInactive === '1') {
+                            url.searchParams.set('include_inactive', '1');
+                        }
+                        fetch(url.toString(), {
+                            credentials: 'same-origin',
+                            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                        }).then(function (response) {
+                            if (!response.ok) throw new Error('HTTP ' + response.status);
+                            return response.json();
+                        }).then(function (data) {
+                            if (seq !== el._remoteSearchSeq) {
+                                callback([]);
+                                return;
+                            }
+                            (data.ids || []).forEach(function (id) {
+                                const opt = ts.options[String(id)];
+                                if (opt) opt.search_match = query.trim();
+                            });
+                            ts.lastQuery = null;
+                            callback([]);
+                        }).catch(function () {
+                            callback([]);
+                        });
+                    };
+                }
+                el._tomSelect = new TomSelect(el, config);
             });
         });
     </script>

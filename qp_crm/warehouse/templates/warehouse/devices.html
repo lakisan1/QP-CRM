@@ -53,8 +53,9 @@
                 </select>
             </label>
             <label style="display:flex;flex-direction:column;">
-                <span style="margin-bottom:6px;font-size:13px;font-weight:500;">Pretraga (naziv / S/N / kupac):</span>
-                <input type="text" name="q" value="{{ search }}" style="margin-bottom:0;min-width:220px;">
+                <span style="margin-bottom:6px;font-size:13px;font-weight:500;">Pretraga (naziv / S/N / ID / šifra / kupac):</span>
+                <input type="text" name="q" value="{{ search }}" style="margin-bottom:0;min-width:220px;"
+                    aria-label="Pretraga (naziv, S/N, ID, šifra, kupac)">
             </label>
             {% if selected_status %}<input type="hidden" name="status" value="{{ selected_status }}">{% endif %}
             <button type="submit" class="btn btn-primary" style="margin-bottom:0;">Filtriraj</button>

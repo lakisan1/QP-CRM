@@ -590,11 +590,21 @@ def list_equipment(status=None, custodian_type=None, contact_id=None,
     if search:
         # P5-ROBA: the registry is also searched by the customer the device
         # is reserved for/sold to (the Excel KUPAC column).
-        clauses.append("(e.name_snapshot LIKE ? OR e.serial_number LIKE ? "
-                       "OR p.name LIKE ? OR cu.display_name LIKE ? "
-                       "OR e.customer_name LIKE ?)")
         pattern = f"%{search}%"
-        params += [pattern, pattern, pattern, pattern, pattern]
+        search_clauses = [
+            "e.name_snapshot LIKE ?",
+            "e.serial_number LIKE ?",
+            "p.name LIKE ?",
+            "p.product_code LIKE ?",
+            "cu.display_name LIKE ?",
+            "e.customer_name LIKE ?",
+        ]
+        search_params = [pattern] * 6
+        if search.isdigit():
+            search_clauses.append("p.id = ?")
+            search_params.append(int(search))
+        clauses.append("(" + " OR ".join(search_clauses) + ")")
+        params.extend(search_params)
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
     sql += " ORDER BY e.id DESC;"
