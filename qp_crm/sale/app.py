@@ -126,8 +126,12 @@ def list_sale():
         query = f"""
             SELECT p.*,
                    pr.final_price AS current_price,
+                   pr.date AS current_price_date,
                    {promotion_service.active_sale_price_sql("p.id")} AS current_discount_price,
-                   {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
+                   {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on,
+                   {promotion_service.scheduled_sale_price_sql("p.id")} AS scheduled_promotion_price,
+                   {promotion_service.scheduled_starts_sql("p.id")} AS scheduled_promotion_starts,
+                   {promotion_service.scheduled_ends_sql("p.id")} AS scheduled_promotion_ends
             FROM products p
             LEFT JOIN prices pr
               ON pr.id = (

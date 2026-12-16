@@ -24,14 +24,33 @@
                     {% if p.item_type and p.item_type != 'proizvod' %}
                     <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
                     {% endif %}
+                    {% if p.tracking_regime == 'qty' %}
+                    <span style="font-size: 11px; background: #16a085; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Količinski') }}</span>
+                    {% elif p.tracking_regime == 'serialized' %}
+                    <span style="font-size: 11px; background: #2980b9; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Serijski') }}</span>
+                    {% endif %}
                     {% if p.product_code %}
                     <br><span style="font-size: 12px; color: var(--text-muted);">ID: {{ p.product_code }}</span>
+                    {% endif %}
+                    {% if p.website_url %}
+                    <br><a href="{{ p.website_url }}" target="_blank" rel="noopener noreferrer"
+                        style="font-size: 12px;">{{ _('Website')|default('Sajt') }} ↗</a>
+                    {% endif %}
+                    {% if p.manufacturer_url %}
+                    {% if p.website_url %}<span style="font-size: 12px; color: var(--text-muted);">·</span>{% endif %}
+                    <a href="{{ p.manufacturer_url }}" target="_blank" rel="noopener noreferrer"
+                        style="font-size: 12px;">{{ _('Manufacturer')|default('Proizvođač') }} ↗</a>
                     {% endif %}
                 </td>
                 <td>{{ p.category }}</td>
                 <td>{{ p.brand }}</td>
                 <td>
                     {% if p.current_price is not none %}
+                    {% if p.current_price_date %}
+                    <div style="font-size: 11px; color: var(--text-muted);">
+                        od {{ p.current_price_date | format_date }}
+                    </div>
+                    {% endif %}
                     <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(p.current_price) }}</span>
                     {% endif %}
                 </td>
@@ -39,6 +58,10 @@
                     {% if p.current_discount_price is not none %}
                     <span style="color: #3498db; font-weight: bold;">{{ format_amount(p.current_discount_price) }}</span>
                     {% if p.promotion_ends_on %}<br><span style="font-size:11px;color:var(--text-muted);">do {{ p.promotion_ends_on }}</span>{% endif %}
+                    {% elif p.scheduled_promotion_price is not none %}
+                    <span style="font-size:11px;background:#e67e22;color:white;padding:2px 8px;border-radius:10px;">Zakazana</span>
+                    <br><span style="color:#3498db;font-weight:bold;">{{ format_amount(p.scheduled_promotion_price) }}</span>
+                    {% if p.scheduled_promotion_starts %}<br><span style="font-size:11px;color:var(--text-muted);">{{ p.scheduled_promotion_starts }} – {{ p.scheduled_promotion_ends }}</span>{% endif %}
                     {% endif %}
                 </td>
             </tr>
