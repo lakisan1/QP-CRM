@@ -107,6 +107,33 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.4.0)
+
+No manual database migration is required. On first boot the app creates two
+small tables for persistent **Ignoriši** decisions on the Product Sync page
+(`site_sync_ignored_pairs`, `site_sync_ignored_products`).
+
+### Product Sync
+
+- Pair suggestions are now fuzzy/aggressive (diacritics, punctuation, model
+  variants, article codes in names, aliases and `product_code`), and one
+  product can be offered several candidates.
+- **Ignoriši** hides a suggested pair, or a whole CRM-only / site-only
+  product from future offers. Ignored items are under the **Ignorisani**
+  filter and can be restored there.
+- **Poveži** works in both directions (site -> CRM and CRM -> site).
+- Link dialogs only offer products that are not already linked.
+- Main table search also matches CRM aliases/`product_code`/numeric id and
+  site brand/category/id.
+
+### Product list
+
+- The **Trenutna cena** column now shows the date of the current price row
+  (`od DD.MM.YYYY` / configured date format). Editing the price date updates
+  the shown date.
+
+---
+
 ## First run after this update (v1.3.0)
 
 No manual database migration is required. On first boot the app runs its
