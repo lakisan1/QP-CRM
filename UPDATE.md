@@ -107,6 +107,15 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.4.1)
+
+No manual migration is required. The Product Sync comparison table now shows
+the CRM product **ID** and **šifra** (`product_code`) under the CRM name, and
+the website product **Sajt ID** under the site name, making manual pairing
+easier.
+
+---
+
 ## First run after this update (v1.4.0)
 
 No manual database migration is required. On first boot the app creates two
