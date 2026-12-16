@@ -107,6 +107,47 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.5.1)
+
+No manual database migration is required. On first boot the app creates one
+small table, `offer_number_counters`, used by automatic offer numbering.
+Automatic numbering is off by default and existing offers are never renamed.
+
+### Offer naming
+
+- **Admin → Offer Settings → Offer Naming** now has **Enable Automatic Offer
+  Numbering** (off by default). **Allow Duplicate Offer Numbers** moved into
+  this card too.
+- New offers get a unique number in the format `PO-YYMMNNNN` (for example
+  `PO-26010001`). `YYMM` is taken from the offer date when the number is
+  assigned; the 4-digit sequence resets every calendar year. The number is
+  frozen after assignment and deleted numbers are not reused.
+- Turning automatic numbering on forces duplicate offer numbers off; the two
+  options are mutually exclusive. Toggling the option does not reset the
+  yearly counter — turning it back on continues from the saved counter.
+  The form shows a warning and asks for confirmation before saving a toggle.
+- Existing offers keep their current (including free-form) names. In
+  automatic mode the offer form shows the number as a locked AUTO value
+  instead of an editable field.
+
+### Admin / offer form
+
+- The admin main tab is now **General**; offer-specific settings live under
+  **Admin → Offer Settings** (Offer Defaults, Offer Naming, Email
+  Configuration, Text Presets). Admin header labels are now Audit, Warehouse
+  and Rent Templates.
+- Company Branding stacks PDF Footer Image and App Favicon below the navbar
+  logo.
+- The offer date is under the offer number. **Sačuvaj kao šablon** moved to
+  the fixed footer with the print actions. **Kreiraj ponudu** is
+  left-aligned; in the customer card **Izmeni** sits above the customer info
+  and **+ Dodaj novu musteriju** is a smaller blue button below the picker
+  with a confirmation prompt.
+- The unused **Offer → Uporedi ponude** (Compare Offers) tool was removed;
+  `/offer/compare` returns 404. It stored no data.
+
+---
+
 ## First run after this update (v1.5.0)
 
 No manual database migration is required. On first boot the app adds the
