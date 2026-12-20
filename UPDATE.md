@@ -107,6 +107,20 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.5.3)
+
+No manual database migration is required.
+
+### Pricing UI
+
+- Editing a brand now prefills **all** current values — import %, warranty %,
+  service % and margin % — together with the brand name and description,
+  instead of leaving the numeric fields empty.
+- Removed the explanatory text below the brand suggestions panel and on the
+  Categories page.
+
+---
+
 ## First run after this update (v1.5.2)
 
 No manual database migration is required. On first boot the app runs its
