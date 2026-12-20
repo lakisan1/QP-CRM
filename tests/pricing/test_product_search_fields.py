@@ -1,9 +1,8 @@
 """Offer product pickers search by name / alias / numeric id / product code.
 
-Product codes stay OFFER-INVISIBLE: the pickers keep the existing code-less
-option text, while the server answers a remote search with matching ids only.
-The client temporarily marks those ids as matching; the code itself never
-reaches the offer page or the JSON response.
+The picker option label shows the product's code (user request 2026-12-20)
+instead of the internal id; the server still answers a remote search with
+matching ids only. Codes never flow into offer item snapshots or PDFs.
 """
 
 import pytest
@@ -98,7 +97,7 @@ def test_offer_search_api_finds_code_and_id_without_returning_the_code():
         _cleanup([active_id, inactive_id], offer_id)
 
 
-def test_offer_pages_wire_remote_search_and_keep_codes_off_the_page():
+def test_offer_pages_wire_remote_search_and_show_codes_in_pickers():
     product_id = _insert_product(
         "ZZSEARCH Offer Product", "ZZSEARCH-OFFER-CODE")
     offer_id = _insert_offer(product_id)
@@ -106,8 +105,8 @@ def test_offer_pages_wire_remote_search_and_keep_codes_off_the_page():
     try:
         html = client.get(f"/offer/offers/{offer_id}/edit").data.decode()
         assert "ZZSEARCH Offer Product" in html
-        assert f"#{product_id}" in html
-        assert "ZZSEARCH-OFFER-CODE" not in html
+        assert "ZZSEARCH-OFFER-CODE" in html
+        assert f"· #{product_id}" not in html
         assert 'data-remote-search="/offer/api/products"' in html
         assert "search_match" in html
         assert "el.dataset.remoteSearch" in html
@@ -119,11 +118,11 @@ def test_offer_pages_wire_remote_search_and_keep_codes_off_the_page():
             query_string={"search": "ZZSEARCH-OFFER-CODE"},
         ).data.decode()
         assert "ZZSEARCH Offer Product" in filtered
-        assert "ZZSEARCH-OFFER-CODE" not in filtered
+        assert "ZZSEARCH-OFFER-CODE" in filtered
 
         offer_list = client.get("/offer/offers").data.decode()
         assert "ZZSEARCH Offer Product" in offer_list
-        assert "ZZSEARCH-OFFER-CODE" not in offer_list
+        assert "ZZSEARCH-OFFER-CODE" in offer_list
         assert 'data-remote-search="/offer/api/products"' in offer_list
         assert 'data-include-inactive="1"' in offer_list
     finally:

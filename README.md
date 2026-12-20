@@ -36,6 +36,7 @@ Manage your product catalog with precision. Calculate margins, track base costs,
 - **Smart Price Prefill**: A new price for an existing product starts from its previous price. The first price for a new product prefills import %, warranty %, service %, and margin % from the brand; all other fields stay blank and must be entered explicitly (0 is allowed). Brand defaults are editable in Brands, with deterministic suggestions from price history.
 - **Quick Price Update**: Update purchase prices and brand-level parameters for every product matching a brand/category filter, with a preview before applying.
 - **Categories as Taxonomy**: Categories are used only for classification, filtering and search. Pricing defaults live on the brand and in each product's price history, not on categories.
+- **Brand & Category Management**: Brands and Categories have inline add/edit forms with no separate search box. Typing in **Brand name** / **Category name** filters the table live and shows autocomplete suggestions; selecting a suggestion opens the matching record for editing. Edit mode shows a clear `Edit brand: …` / `Izmeni kategoriju: …` title and a blue **Save Edit** button, while add mode keeps the green **Save brand** / **Save category** button.
 - **Bulk Import/Export**: Import and Export your database with ease.
 - **Price Comparison**: Compare prices of products or different offers.
 - **Filters**: Advanced filtering for products or offers.
@@ -51,10 +52,30 @@ Easy price calculation and editing.
 Price defaults come from the brand and each product's previous price — categories are only for classification and filtering.
 
 ### 📄 Offer App
+- **Professional PDF Offers**: Create styled quotations with items, discounts, payment/delivery terms, live NBS exchange rates and a ready-made PDF.
+- **Product Picker**: The product search pickers show the product's **code** (`product_code`) after the name when it is set, instead of the internal id. Search still matches name, alias, code and numeric id; the code is shown only in the picker and is never copied into offer items or PDFs.
+- **Flexible Discounts**: Per-item and global discounts, special discounts, VAT and product-level discount toggles.
+- **Customer Directory & Templates**: Customer selection/prefill from the shared Imenik, reusable text presets, editable offer numbering and a duplicate-name guard.
+
+### 👥 Contacts / Imenik
+- **First-Step Contact Type**: A new contact must first be chosen as **Pravno lice (firma)** or **Fizičko lice**; the three-column form (Osnovni podaci / Lični podaci ili Firma / Kontakt podaci) appears only after that choice.
+- **Roles Dropdown**: Roles are selected from a multi-select dropdown with **Client** preselected by default, instead of a row of checkboxes.
+- **Contact Locations**: The “Dodaj lokaciju” form lives in its own card below the locations table, clearly separated from the list above.
+- **Header Navigation**: The Imenik header carries only the Imenik tab; a new contact is created with the **+ Novi kontakt** button on the list page.
+
+### 🛒 Sale / Pricelist
+- **Read-Only Pricelist**: Live selling prices with current price date, optional website/manufacturer links and promotional price columns.
+- **Search UI Parity**: The Sale search bar matches `/pricing/products` — a **Filteri** popover for brand/category, a search input with live results and count, multi-select item-type chips, the stale-price chip and a reset action at the bottom.
 
 ### ⚙️ Admin Panel
+- **Unified Accounts & Access Control**: One login for the whole app, per-module grants, admin-managed passwords, CSRF protection and per-user API keys with an audit log.
+- **Templates, Branding & Settings**: PDF template editor, company branding (logo/footer/favicon), offer defaults/mandatory fields, price settings, website sync and rent template administration.
+- **Audit Log & Backups**: Every create/update/delete is recorded and filterable; one-click database/asset backup and restore utilities.
 
 ### 📦 Rent Module
+- **Contract Lifecycle & Documents**: Contracts with client details, equipment lists and editable legal document templates with placeholder substitution.
+- **Automatic Payment Schedules**: Amortization calculation with rates, downpayment, salvage value and a professional payment-plan PDF.
+- **PDF & Email Workflow**: WeasyPrint PDFs with company branding, offer integration, email presets and a live document editor with dirty-state protection.
 
 ## 🚀 Quick Start
 

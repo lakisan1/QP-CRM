@@ -3,86 +3,80 @@
 {% block content %}
 <h1>{{ _('Sale')|default('Prodaja') }}</h1>
 
-<div class="card">
+<div class="card products-filter-card">
     <form method="get" action="{{ url_for('sale.list_sale') }}">
+        <input type="hidden" name="item_type_filter" value="1">
         <input type="hidden" name="stale_price_filter" value="1">
+
+        {% set active_filter_count = (1 if brand_filter else 0) + (1 if category_filter else 0) %}
+        <div class="product-filter-menu-row">
+            <details class="filter-popover">
+                <summary class="btn btn-secondary btn-sm">
+                    Filteri{% if active_filter_count %} ({{ active_filter_count }}){% endif %} ▾
+                </summary>
+                <div class="filter-popover-items">
+                    <label>Brend
+                        <select name="brand" class="searchable-select" onchange="this.form.submit()">
+                            <option value="">-- svi brendovi --</option>
+                            {% for b in brand_options %}
+                            <option value="{{ b }}" {% if brand_filter==b %}selected{% endif %}>
+                                {{ b }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label>Kategorija
+                        <select name="category" class="searchable-select" onchange="this.form.submit()">
+                            <option value="">-- sve kategorije --</option>
+                            {% for c in category_options %}
+                            <option value="{{ c }}" {% if category_filter==c %}selected{% endif %}>
+                                {{ c }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+            </details>
+        </div>
+
         <div class="filter-row" style="gap: 20px;">
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Brand:</span>
-                <div style="width: 200px;">
-                    <select name="brand" class="searchable-select" onchange="this.form.submit()"
-                        style="margin-bottom: 0;">
-                        <option value="">-- all brands --</option>
-                        {% for b in brand_options %}
-                        <option value="{{ b }}" {% if brand_filter==b %}selected{% endif %}>
-                            {{ b }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </div>
-            </label>
-            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Category:</span>
-                <div style="width: 200px;">
-                    <select name="category" class="searchable-select" onchange="this.form.submit()"
-                        style="margin-bottom: 0;">
-                        <option value="">-- all categories --</option>
-                        {% for c in category_options %}
-                        <option value="{{ c }}" {% if category_filter==c %}selected{% endif %}>
-                            {{ c }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                </div>
-            </label>
-            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">{{ _('Item type')|default('Vrsta stavke') }}:</span>
-                <div style="width: 160px;">
-                    <select name="item_type" class="searchable-select" onchange="this.form.submit()"
-                        style="margin-bottom: 0;">
-                        <option value="">-- {{ _('all')|default('sve') }} --</option>
-                        {% for value, label in item_types %}
-                        <option value="{{ value }}" {% if item_type_filter == value %}selected{% endif %}>{{ _(label) }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-            </label>
-            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Pretraga po imenu / ID / šifri proizvoda:</span>
-                <input type="text" name="search" value="{{ search_term or '' }}" onchange="this.form.submit()"
+                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">{{ _('Search by name / ID / code:') }}</span>
+                <input type="text" name="search" value="{{ search_term or '' }}"
+                    aria-label="{{ _('Search by name / ID / code') }}" onchange="this.form.submit()"
                     data-live-search="1"
                     data-live-results="#live-results"
                     data-live-count="#sale-total-count"
                     autocomplete="off"
                     style="margin-bottom: 0; width: 200px;">
             </label>
-            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
-                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Sortiraj po:</span>
-                <div style="width: 200px;">
-                    <select name="sort" class="searchable-select" onchange="this.form.submit()"
-                        style="margin-bottom: 0;">
-                        <option value="name_asc" {% if sort_option=='name_asc' %}selected{% endif %}>Name (A-Z)</option>
-                        <option value="name_desc" {% if sort_option=='name_desc' %}selected{% endif %}>Name (Z-A)
-                        </option>
-                        <option value="price_asc" {% if sort_option=='price_asc' %}selected{% endif %}>Price (Low to
-                            High)</option>
-                        <option value="price_desc" {% if sort_option=='price_desc' %}selected{% endif %}>Price (High to
-                            Low)</option>
-                    </select>
-                </div>
-            </label>
             <div style="display: flex; align-items: center; gap: 10px;">
-                <a href="{{ url_for('sale.list_sale', clear=1) }}" class="btn btn-secondary"
-                    style="font-size: 14px;">Reset pretrage</a>
                 <span
                     style="background: var(--accent-primary, #3498db); color: white; padding: 4px 12px; border-radius: 20px; font-weight: bold; font-size: 14px;">
                     <span id="sale-total-count">{{ total_count }}</span> {{ _('products')|default('products') }}
                 </span>
             </div>
         </div>
+
+        {# Vrsta stavke: isti čipovi kao na /pricing/products, sve uključeno
+           po defaultu. #}
+        <div class="itemtype-row">
+            <span class="itemtype-row-label">{{ _('Item type') }}:</span>
+            <div class="itemtype-chips">
+                {% for value, label in item_types %}
+                <label class="type-chip">
+                    <input type="checkbox" name="item_type" value="{{ value }}"
+                           {% if value in item_type_selected %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>{{ _(label) }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+
         {% if stale_price_enabled %}
         <div class="itemtype-row">
-            <span class="itemtype-row-label">Filter:</span>
+            <span class="itemtype-row-label">Ostalo:</span>
             <div class="itemtype-chips">
                 <label class="type-chip">
                     <input type="checkbox" name="stale_price" value="1"
@@ -93,8 +87,24 @@
             </div>
         </div>
         {% endif %}
+
+        <div class="products-reset-row">
+            <a href="{{ url_for('sale.list_sale', clear=1) }}" class="btn btn-secondary"
+                style="font-size: 14px;">{{ _('Reset search') }}</a>
+        </div>
     </form>
 </div>
 
 {% include 'sale/_sale_results.html' %}
+
+<script>
+    // Same behaviour as /pricing/products: close the Brand/Category filter
+    // menu when the user clicks elsewhere on the page.
+    document.addEventListener('click', function (event) {
+        const popover = document.querySelector('.products-filter-card .filter-popover');
+        if (popover && popover.open && !event.target.closest('.filter-popover')) {
+            popover.open = false;
+        }
+    });
+</script>
 {% endblock %}

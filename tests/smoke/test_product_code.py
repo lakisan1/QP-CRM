@@ -5,8 +5,9 @@ Follows the website_url / manufacturer_url pattern exactly (schema 3d):
 - the pricing product form (add + edit) carries the input and round-trips
   the value through POST -> DB -> GET;
 - it shows on product-facing surfaces only (products list, sale view);
-- it is OFFER-INVISIBLE by construction: add_item snapshots only
-  name/description/photo_path, so no offer surface ever carries it;
+- it shows in the offer product picker label (user request 2026-12-20),
+  but add_item snapshots only name/description/photo_path, so it never
+  enters offer item snapshots or PDFs;
 - api_v1 list/detail expose it; create accepts it; update treats absent
   as keep and empty string as clear.
 """
@@ -122,7 +123,7 @@ def test_code_shows_on_products_list():
 
 # ---------- offer invisibility ----------
 
-def test_code_never_appears_in_offer_form_items_or_snapshot():
+def test_code_shows_in_offer_picker_but_never_in_item_snapshot():
     pricing = login_client(app.test_client(), "pricing")
     offer = login_client(app.test_client(), "offer")
 
@@ -166,7 +167,7 @@ def test_code_never_appears_in_offer_form_items_or_snapshot():
     assert resp.status_code == 200
 
     form_html = offer.get(f"/offer/offers/{offer_id}/edit").data.decode()
-    assert "SECRET-CODE-9" not in form_html
+    assert "SECRET-CODE-9" in form_html  # shown in the product picker
 
     cur.execute(
         "SELECT item_name, item_description FROM offer_items WHERE offer_id = ?;",

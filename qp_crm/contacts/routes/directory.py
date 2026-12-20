@@ -124,9 +124,19 @@ def _safe_return_to():
 def new_contact():
     return_to = _safe_return_to()
     if request.method == "POST":
+        kind = request.form.get("kind")
+        # Vrsta is the first decision on the form (like the offer customer
+        # step): never silently default a new contact to "company".
+        if kind not in CONTACT_KINDS:
+            return render_template("contacts/form.html",
+                                   contact=None,
+                                   error="Vrsta kontakta je obavezna.",
+                                   countries=get_country_list(),
+                                   return_to=return_to,
+                                   selected_kind=""), 200
         ok, result = contact_service.create_contact(
             request.form.get("display_name"),
-            kind=request.form.get("kind", "company"),
+            kind=kind,
             roles=_form_roles(),
             fields=_form_fields(),
         )
@@ -134,7 +144,8 @@ def new_contact():
             return render_template("contacts/form.html",
                                    contact=None, error=result,
                                    countries=get_country_list(),
-                                   return_to=return_to), 200
+                                   return_to=return_to,
+                                   selected_kind=kind), 200
         flash("Kontakt sačuvan.", "success")
         # Musterija-first flow: when the user came from a document form
         # (Ponude/Rent 'Dodaj novu musteriju'), land back there with the
@@ -150,6 +161,7 @@ def new_contact():
         contact=None,
         countries=get_country_list(),
         return_to=return_to,
+        selected_kind="",
     )
 
 
@@ -197,7 +209,9 @@ def edit_contact(contact_id):
             contact["roles"] = contact_service.roles_of(contact_id)
             return render_template("contacts/form.html",
                                    contact=contact, error=result,
-                                   countries=get_country_list()), 200
+                                   countries=get_country_list(),
+                                   selected_kind=request.form.get("kind")
+                                   or contact["kind"]), 200
         # Archive is its own toggle on the detail page; the form does not
         # touch it (explicit archive route below).
         flash("Kontakt sačuvan.", "success")
@@ -206,6 +220,7 @@ def edit_contact(contact_id):
         "contacts/form.html",
         contact=contact,
         countries=get_country_list(),
+        selected_kind=contact["kind"],
     )
 
 

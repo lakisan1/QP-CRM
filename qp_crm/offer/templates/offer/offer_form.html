@@ -358,7 +358,7 @@
                             {% if selected_product_id and selected_product_id|int==p.id %}selected{% endif %}>
                             {{ p.name }}{% if p.brand %} ({{ p.brand }}){% endif %}
                             {% if p.category %} [{{ p.category }}]{% endif %}
-                            · #{{ p.id }}
+                            {% if p.product_code %} · {{ p.product_code }}{% endif %}
                         </option>
                         {% endfor %}
                     </select>

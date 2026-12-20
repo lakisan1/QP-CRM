@@ -96,7 +96,7 @@
                     <option value="{{ p.id }}" {% if item_filter and item_filter|int==p.id %}selected{% endif %}>
                         {{ p.name }}{% if p.brand %} ({{ p.brand }}){% endif %}
                         {% if p.category %} [{{ p.category }}]{% endif %}
-                        · #{{ p.id }}
+                        {% if p.product_code %} · {{ p.product_code }}{% endif %}
                     </option>
                     {% endfor %}
                 </select>

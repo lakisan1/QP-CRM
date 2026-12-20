@@ -2,6 +2,7 @@
 {% block title %}{{ 'Izmeni kontakt' if contact else 'Novi kontakt' }}{% endblock %}
 
 {% block content %}
+{% set selected_kind = selected_kind if selected_kind is defined else (contact.kind if contact else '') %}
 <h1>{{ 'Izmeni kontakt' if contact else 'Novi kontakt' }}</h1>
 
 {% if error %}
@@ -11,7 +12,7 @@
 {% endif %}
 
 <div class="card">
-    <form method="post">
+    <form method="post" id="contact-form">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         {# Musterija-first flow: a document form (Ponude/Rent) sent the user
            here with ?return_to=; carrying it through the POST so 'Sačuvaj'
@@ -19,139 +20,175 @@
         {% if return_to %}
         <input type="hidden" name="return_to" value="{{ return_to }}">
         {% endif %}
-        <div class="grid-3-col">
-            <div>
-                <h2>Osnovni podaci</h2>
-                <p>
-                    <label>Vrsta:<br>
-                        <select name="kind" id="kind-select" class="long-input">
-                            <option value="company" {{ 'selected' if contact and contact.kind == 'company' }}>Pravno lice (firma)</option>
-                            <option value="person" {{ 'selected' if contact and contact.kind == 'person' }}>Fizičko lice</option>
-                        </select>
-                    </label>
-                </p>
-                <p>
-                    <label>Naziv / Ime i prezime *:<br>
-                        <input type="text" name="display_name" required class="long-input"
-                               value="{{ contact.display_name if contact else '' }}"
-                               placeholder="Firma ili Ime i prezime">
-                    </label>
-                </p>
-                <p>
-                    <label>Uloge (više možete čekirati):</label>
-                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                        {% for r in contact_roles %}
-                        <label style="font-weight: normal; text-transform: capitalize;">
-                            <input type="checkbox" name="roles" value="{{ r }}"
-                                {{ 'checked' if (contact and r in (contact.roles if contact.roles is defined else [])) or (not contact and r == 'client') }}> {{ r }}
-                        </label>
-                        {% endfor %}
-                    </div>
-                </p>
-                <p>
-                    <label>Radno mesto / funkcija:<br>
-                        <input type="text" name="job_title" class="long-input" value="{{ contact.job_title if contact else '' }}">
-                    </label>
-                </p>
-            </div>
-            <div>
-                <h2>Lični podaci <small>(fizičko lice)</small></h2>
-                <p>
-                    <label>Ime:<br>
-                        <input type="text" name="first_name" class="long-input" value="{{ contact.first_name if contact else '' }}">
-                    </label>
-                </p>
-                <p>
-                    <label>Prezime:<br>
-                        <input type="text" name="last_name" class="long-input" value="{{ contact.last_name if contact else '' }}">
-                    </label>
-                </p>
-                <p>
-                    <label>JMBG:<br>
-                        <input type="text" name="jmbg" class="long-input" value="{{ contact.jmbg if contact else '' }}">
-                    </label>
-                </p>
-                <h2 style="margin-top: 12px;">Firma <small>(pravno lice)</small></h2>
-                <p>
-                    <label>PIB:<br>
-                        <input type="text" name="pib" class="long-input" value="{{ contact.pib if contact else '' }}">
-                    </label>
-                </p>
-                <p>
-                    <label>Matični broj:<br>
-                        <input type="text" name="mb" class="long-input" value="{{ contact.mb if contact else '' }}">
-                    </label>
-                </p>
-                <p>
-                    <label>Broj računa:<br>
-                        <input type="text" name="account" class="long-input" value="{{ contact.account if contact else '' }}">
-                    </label>
-                </p>
-            </div>
-            <div>
-                <h2>Kontakt podaci</h2>
-                <p>
-                    <label>Adresa:<br>
-                        <input type="text" name="billing_address" class="long-input" value="{{ contact.billing_address if contact else '' }}">
-                    </label>
-                </p>
-                <p>
-                    <label>Grad:<br>
-                        <input type="text" name="city" class="long-input" value="{{ contact.city if contact else '' }}">
-                    </label>
-                </p>
-                <p>
-                    <label>Poštanski broj:<br>
-                        <input type="text" name="postal_code" class="long-input" value="{{ contact.postal_code if contact and contact.postal_code is defined else '' }}" style="max-width: 200px;">
-                    </label>
-                </p>
-                <p>
-                    <label>Država:<br>
-                        <select name="country" class="long-input">
-                            {% for c in countries %}
-                            <option value="{{ c.name }}" {% if contact and contact.country == c.name %}selected{% endif %}{% if not contact and loop.first %}selected{% endif %}>
-                                {% if current_lang == 'en' %}{{ c.name_en }}{% else %}{{ c.name }}{% endif %} ({{ c.code }})
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </label>
-                </p>
-                <p>
-                    <label>eMail:<br>
-                        <input type="text" name="email" class="long-input" value="{{ contact.email if contact else '' }}" placeholder="email1@test.com; email2@test.com">
-                    </label>
-                </p>
-                <p>
-                    <label>Telefon:<br>
-                        <input type="text" name="phone" class="long-input" value="{{ contact.phone if contact else '' }}">
-                    </label>
-                </p>
-                <p>
-                    <label>Beleške:<br>
-                        <textarea name="notes" rows="4">{{ contact.notes if contact else '' }}</textarea>
-                    </label>
-                </p>
-            </div>
+
+        {# Step 1: the kind must be chosen before the rest of the form can be
+           filled (same "first step" pattern as the offer customer picker). #}
+        <div id="kind-step">
+            <h2 style="margin-top: 0;">Vrsta kontakta</h2>
+            <p>
+                <label>Vrsta *:<br>
+                    <select name="kind" id="kind-select" class="long-input" required>
+                        <option value="" {{ 'selected' if not selected_kind }}>-- izaberite vrstu --</option>
+                        <option value="company" {{ 'selected' if selected_kind == 'company' }}>Pravno lice (firma)</option>
+                        <option value="person" {{ 'selected' if selected_kind == 'person' }}>Fizičko lice</option>
+                    </select>
+                </label>
+            </p>
+            <p id="kind-hint" style="color: var(--text-muted); margin-bottom: 0;">
+                Prvo izaberite da li je kontakt fizičko ili pravno lice.
+            </p>
         </div>
-        <div class="form-actions" style="margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 20px; display: flex; gap: 15px;">
-            <button type="submit" class="btn btn-success">{{ 'Sačuvaj i vrati se u dokument' if return_to else 'Sačuvaj' }}</button>
-            <a href="{{ url_for('contacts.view_contact', contact_id=contact.id) if contact else url_for('contacts.list_contacts') }}" class="btn btn-secondary">Nazad</a>
+
+        <div id="contact-fields" style="display: none;">
+            <div class="grid-3-col">
+                <div>
+                    <h2>Osnovni podaci</h2>
+                    <p>
+                        <label id="display-name-label">Naziv / Ime i prezime:<br>
+                            <input type="text" name="display_name" id="display-name" required class="long-input"
+                                   value="{{ contact.display_name if contact else '' }}"
+                                   placeholder="Firma ili Ime i prezime">
+                        </label>
+                    </p>
+                    <p>
+                        <label>Uloge:<br>
+                            <select name="roles" id="roles-select" class="searchable-select long-input" multiple>
+                                {% for r in contact_roles %}
+                                <option value="{{ r }}"
+                                    {{ 'selected' if (contact and r in (contact.roles if contact.roles is defined else [])) or (not contact and r == 'client') }}>
+                                    {{ r.replace('_', ' ')|capitalize }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                    </p>
+                    <p>
+                        <label>Radno mesto / funkcija:<br>
+                            <input type="text" name="job_title" class="long-input" value="{{ contact.job_title if contact else '' }}">
+                        </label>
+                    </p>
+                </div>
+                <div>
+                    <div id="person-fields">
+                        <h2>Lični podaci <small>(fizičko lice)</small></h2>
+                        <p>
+                            <label>Ime:<br>
+                                <input type="text" name="first_name" class="long-input" value="{{ contact.first_name if contact else '' }}">
+                            </label>
+                        </p>
+                        <p>
+                            <label>Prezime:<br>
+                                <input type="text" name="last_name" class="long-input" value="{{ contact.last_name if contact else '' }}">
+                            </label>
+                        </p>
+                        <p>
+                            <label>JMBG:<br>
+                                <input type="text" name="jmbg" class="long-input" value="{{ contact.jmbg if contact else '' }}">
+                            </label>
+                        </p>
+                    </div>
+                    <div id="company-fields">
+                        <h2>Firma <small>(pravno lice)</small></h2>
+                        <p>
+                            <label>PIB:<br>
+                                <input type="text" name="pib" class="long-input" value="{{ contact.pib if contact else '' }}">
+                            </label>
+                        </p>
+                        <p>
+                            <label>Matični broj:<br>
+                                <input type="text" name="mb" class="long-input" value="{{ contact.mb if contact else '' }}">
+                            </label>
+                        </p>
+                        <p>
+                            <label>Broj računa:<br>
+                                <input type="text" name="account" class="long-input" value="{{ contact.account if contact else '' }}">
+                            </label>
+                        </p>
+                    </div>
+                </div>
+                <div>
+                    <h2>Kontakt podaci</h2>
+                    <p>
+                        <label>Adresa:<br>
+                            <input type="text" name="billing_address" class="long-input" value="{{ contact.billing_address if contact else '' }}">
+                        </label>
+                    </p>
+                    <p>
+                        <label>Grad:<br>
+                            <input type="text" name="city" class="long-input" value="{{ contact.city if contact else '' }}">
+                        </label>
+                    </p>
+                    <p>
+                        <label>Poštanski broj:<br>
+                            <input type="text" name="postal_code" class="long-input" value="{{ contact.postal_code if contact and contact.postal_code is defined else '' }}" style="max-width: 200px;">
+                        </label>
+                    </p>
+                    <p>
+                        <label>Država:<br>
+                            <select name="country" class="long-input">
+                                {% for c in countries %}
+                                <option value="{{ c.name }}" {% if contact and contact.country == c.name %}selected{% endif %}{% if not contact and loop.first %}selected{% endif %}>
+                                    {% if current_lang == 'en' %}{{ c.name_en }}{% else %}{{ c.name }}{% endif %} ({{ c.code }})
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </label>
+                    </p>
+                    <p>
+                        <label>eMail:<br>
+                            <input type="text" name="email" class="long-input" value="{{ contact.email if contact else '' }}" placeholder="email1@test.com; email2@test.com">
+                        </label>
+                    </p>
+                    <p>
+                        <label>Telefon:<br>
+                            <input type="text" name="phone" class="long-input" value="{{ contact.phone if contact else '' }}">
+                        </label>
+                    </p>
+                    <p>
+                        <label>Beleške:<br>
+                            <textarea name="notes" rows="4">{{ contact.notes if contact else '' }}</textarea>
+                        </label>
+                    </p>
+                </div>
+            </div>
+            <div class="form-actions" style="margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 20px; display: flex; gap: 15px;">
+                <button type="submit" class="btn btn-success">{{ 'Sačuvaj i vrati se u dokument' if return_to else 'Sačuvaj' }}</button>
+                <a href="{{ url_for('contacts.view_contact', contact_id=contact.id) if contact else url_for('contacts.list_contacts') }}" class="btn btn-secondary">Nazad</a>
+            </div>
         </div>
     </form>
 </div>
 
 <script>
-    // Vrsta kontakta: hide the irrelevant half (person vs company fields)
-    // live, so the form matches the selected kind without a reload.
+    // The kind is chosen first: hide the three-column form until it is set,
+    // then show only the half that belongs to that kind (person vs company).
     document.addEventListener("DOMContentLoaded", function () {
         const kindSelect = document.getElementById('kind-select');
-        if (!kindSelect) return;
+        const fields = document.getElementById('contact-fields');
+        if (!kindSelect || !fields) return;
+        const personFields = document.getElementById('person-fields');
+        const companyFields = document.getElementById('company-fields');
+        const displayLabel = document.getElementById('display-name-label');
+        const displayInput = document.getElementById('display-name');
         const apply = () => {
-            const person = kindSelect.value === 'person';
-            document.querySelectorAll('[name="pib"], [name="mb"], [name="account"]')
-                .forEach(el => { el.closest('p').style.display = person ? 'none' : ''; });
-            document.querySelectorAll('[name="first_name"], [name="last_name"], [name="jmbg"]')
-                .forEach(el => { el.closest('p').style.display = person ? '' : 'none'; });
+            const kind = kindSelect.value;
+            const chosen = kind === 'person' || kind === 'company';
+            fields.style.display = chosen ? '' : 'none';
+            personFields.style.display = kind === 'person' ? '' : 'none';
+            companyFields.style.display = kind === 'company' ? '' : 'none';
+            if (displayLabel) {
+                const title = kind === 'person' ? 'Ime i prezime *'
+                    : (kind === 'company' ? 'Naziv firme *' : 'Naziv / Ime i prezime *');
+                // field-titles.js turns the label title into the one red
+                // required-field pill; update that pill instead of adding a
+                // second star next to it.
+                const pill = displayLabel.querySelector('.field-title');
+                if (pill) pill.textContent = title;
+            }
+            if (displayInput) {
+                displayInput.placeholder = kind === 'person' ? 'Ime i prezime'
+                    : (kind === 'company' ? 'Naziv firme' : 'Firma ili Ime i prezime');
+            }
         };
         kindSelect.addEventListener('change', apply);
         apply();

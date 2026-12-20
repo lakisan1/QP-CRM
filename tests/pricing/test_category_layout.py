@@ -162,6 +162,16 @@ def test_category_name_field_shows_suggestions_and_clearly_enters_edit(client):
     assert 'id="categoryFormTitle"' in html
     assert "EDIT_CATEGORY_LABEL" in html
 
+    # The old separate search field is gone; Category name filters the table.
+    assert 'id="catSearch"' not in html
+    assert 'const input = document.getElementById("category_input");' in html
+    assert 'addEventListener("input", filterTable)' in html
+
+    # Add mode: green; edit mode: blue "Save Edit".
+    assert 'class="btn btn-success" id="saveCatBtn"' in html
+    assert "Save Edit" in html
+    assert 'saveBtn.classList.add("btn-primary")' in html
+
     js = client.get("/static/js/name_suggest.js")
     assert js.status_code == 200
     assert "attachNameSuggestions" in js.data.decode()

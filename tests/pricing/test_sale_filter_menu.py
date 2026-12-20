@@ -1,0 +1,121 @@
+"""Sale pricelist uses the same search/filter UI as /pricing/products."""
+
+import pytest
+
+from conftest import login_client
+from qp_crm.main import app
+from qp_crm.shared.db import get_db
+
+
+PREFIX = "ZZSALEUI"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _db(temp_db):
+    yield
+
+
+@pytest.fixture(scope="module")
+def client():
+    return login_client(app.test_client(), "pricing")
+
+
+@pytest.fixture
+def make_product():
+    created = []
+
+    def _make(name, item_type):
+        conn = get_db()
+        try:
+            cur = conn.execute(
+                "INSERT INTO products (name, brand, category, item_type) "
+                "VALUES (?, 'ZZSALEBRAND', 'ZZSALECAT', ?);",
+                (name, item_type),
+            )
+            created.append(cur.lastrowid)
+            conn.commit()
+        finally:
+            conn.close()
+
+    yield _make
+
+    conn = get_db()
+    try:
+        for product_id in created:
+            conn.execute("DELETE FROM prices WHERE product_id = ?;", (product_id,))
+            conn.execute("DELETE FROM products WHERE id = ?;", (product_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_sale_filter_ui_matches_products_layout(client):
+    html = client.get("/sale/pricelist").data.decode()
+
+    menu_pos = html.index('class="product-filter-menu-row"')
+    search_pos = html.index('name="search"')
+    itemtype_pos = html.index('class="itemtype-row"')
+    reset_pos = html.index('class="products-reset-row"')
+    assert menu_pos < search_pos < itemtype_pos < reset_pos
+
+    details_start = html.index('<details class="filter-popover">')
+    details_end = html.index("</details>", details_start)
+    menu_html = html[details_start:details_end]
+    assert 'name="brand"' in menu_html
+    assert 'name="category"' in menu_html
+    assert 'onchange="this.form.submit()"' in menu_html
+    assert "Filteri" in menu_html
+
+    # Brand/Category are in the popover, not inline in the search row.
+    filter_row_start = html.index('<div class="filter-row"', menu_pos)
+    filter_row_html = html[filter_row_start:itemtype_pos]
+    assert 'name="brand"' not in filter_row_html
+    assert 'name="category"' not in filter_row_html
+
+    # Item types are toggle chips, like the pricing list.
+    assert 'class="itemtype-chips"' in html
+    assert 'name="item_type" value="usluga"' in html
+    assert 'name="item_type_filter"' in html
+
+    # The unused sort dropdown is gone, matching /pricing/products.
+    assert 'name="sort"' not in html
+    assert "Sortiraj po" not in html
+
+
+def test_sale_item_type_chips_are_multi_select(client, make_product):
+    make_product(PREFIX + " service", "usluga")
+    make_product(PREFIX + " part", "deo")
+    make_product(PREFIX + " product", "proizvod")
+
+    html = client.get("/sale/pricelist", query_string=[
+        ("search", PREFIX),
+        ("item_type", "usluga"),
+        ("item_type", "deo"),
+        ("item_type_filter", "1"),
+    ]).data.decode()
+    assert PREFIX + " service" in html
+    assert PREFIX + " part" in html
+    assert PREFIX + " product" not in html
+
+
+def test_sale_item_type_selection_is_kept_in_session(client, make_product):
+    make_product(PREFIX + " persisted service", "usluga")
+    make_product(PREFIX + " persisted product", "proizvod")
+
+    client.get("/sale/pricelist", query_string={
+        "item_type": "usluga", "item_type_filter": "1",
+    })
+
+    # A later request without item_type falls back to the stored selection.
+    html = client.get("/sale/pricelist", query_string={
+        "search": PREFIX + " persisted",
+    }).data.decode()
+    assert "persisted service" in html
+    assert "persisted product" not in html
+
+    client.get("/sale/pricelist", query_string={"clear": "1"})
+    html = client.get("/sale/pricelist", query_string={
+        "search": PREFIX + " persisted",
+    }).data.decode()
+    assert "persisted service" in html
+    assert "persisted product" in html

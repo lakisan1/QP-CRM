@@ -69,7 +69,9 @@ def list_sale():
         session.pop("sale_filter_category", None)
         session.pop("sale_filter_search", None)
         session.pop("sale_filter_item_type", None)
+        session.pop("sale_filter_item_types", None)
         session.pop("sale_filter_stale_price", None)
+        session.pop("sale_sort_option", None)
         return redirect(url_for("sale.list_sale"))
 
     # Load from request or fallback to session
@@ -91,11 +93,27 @@ def list_sale():
     else:
         session["sale_filter_search"] = search_term
 
-    item_type_filter = request.args.get("item_type")
-    if item_type_filter is None:
-        item_type_filter = session.get("sale_filter_item_type", "")
+    # Item types are multi-select chips like /pricing/products: nothing
+    # ticked means "show everything" (the default). The hidden
+    # item_type_filter=1 marker tells a real submission (possibly with every
+    # box unticked) apart from a fresh visit, where the session decides.
+    # A plain ?item_type=usluga link keeps working without the marker.
+    requested_types = [t for t in request.args.getlist("item_type")
+                       if t in ITEM_TYPE_VALUES]
+    if request.args.get("item_type_filter") == "1":
+        item_type_selected = requested_types or list(ITEM_TYPE_VALUES)
+        session["sale_filter_item_types"] = item_type_selected
+    elif requested_types:
+        item_type_selected = requested_types
+        session["sale_filter_item_types"] = item_type_selected
     else:
-        session["sale_filter_item_type"] = item_type_filter
+        item_type_selected = session.get("sale_filter_item_types",
+                                         list(ITEM_TYPE_VALUES))
+    # canonical order, never empty
+    item_type_selected = [t for t in ITEM_TYPE_VALUES
+                          if t in item_type_selected]
+    if not item_type_selected:
+        item_type_selected = list(ITEM_TYPE_VALUES)
 
     stale_price_requested = request.args.get("stale_price") == "1"
     if (request.args.get("stale_price_filter") == "1"
@@ -106,12 +124,6 @@ def list_sale():
     else:
         stale_price_filter = (
             session.get("sale_filter_stale_price", "") == "1")
-
-    sort_option = request.args.get("sort")
-    if sort_option is None:
-        sort_option = session.get("sale_sort_option", "name_asc") # Default sort
-    else:
-        session["sale_sort_option"] = sort_option
 
     page = request.args.get("page", 1, type=int)
 
@@ -183,9 +195,10 @@ def list_sale():
             condition = catalog.name_or_alias_condition("p", search_term, params)
             if condition:
                 where_clauses.append(condition)
-        if item_type_filter in ITEM_TYPE_VALUES:
-            where_clauses.append("p.item_type = ?")
-            params.append(item_type_filter)
+        if set(item_type_selected) != set(ITEM_TYPE_VALUES):
+            where_clauses.append(
+                "p.item_type IN (" + ",".join("?" * len(item_type_selected)) + ")")
+            params.extend(item_type_selected)
         if stale_price_filter:
             condition, stale_params = price_settings_service.sql_condition(
                 stale_settings)
@@ -203,18 +216,9 @@ def list_sale():
 
         total_pages = math.ceil(total_count / items_per_page) if total_count > 0 else 1
 
-        # Sorting Logic
-        if sort_option == "name_asc":
-            query += " ORDER BY p.name ASC"
-        elif sort_option == "name_desc":
-            query += " ORDER BY p.name DESC"
-        elif sort_option == "price_asc":
-            query += " ORDER BY COALESCE(pr.final_price, 0) ASC"
-        elif sort_option == "price_desc":
-            query += " ORDER BY COALESCE(pr.final_price, 0) DESC"
-        else:
-            # Fallback
-            query += " ORDER BY p.name ASC"
+        # One canonical order, same as /pricing/products (the unused sort
+        # dropdown was removed there on 2026-12-11 and from Sale now).
+        query += " ORDER BY p.name ASC"
 
         query += f" LIMIT {items_per_page} OFFSET {offset};"
 
@@ -254,8 +258,7 @@ def list_sale():
         brand_options=brand_options,
         category_options=category_options,
         search_term=search_term,
-        item_type_filter=item_type_filter,
-        sort_option=sort_option,
+        item_type_selected=item_type_selected,
         stale_price_filter=stale_price_filter,
         stale_price_enabled=stale_price_enabled,
         stale_price_cutoff=stale_price_cutoff,

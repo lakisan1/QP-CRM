@@ -10,6 +10,7 @@ Extends the Phase-4 deals smoke discipline to /contacts:
 * the rent contract picker picks up directory clients (c<id> refs).
 """
 
+import re
 import secrets
 
 import pytest
@@ -172,3 +173,103 @@ def test_rent_picker_includes_directory_clients():
     # contract form lists the directory client
     form = client.get("/rent/contracts/new")
     assert b"Imenik Zakupac d.o.o." in form.data
+
+
+def test_header_has_no_new_contact_tab():
+    """The header only carries Imenik; new contact is the page button."""
+    client = login_client(app.test_client(), "offer")
+    html = client.get("/contacts/contacts").data.decode()
+
+    nav_start = html.index('<div class="nav-links">')
+    nav_end = html.index("</div>", nav_start)
+    nav_html = html[nav_start:nav_end]
+    assert "Imenik" in nav_html
+    assert "Novi kontakt" not in nav_html
+
+    # The in-page "+ Novi kontakt" button stays.
+    assert "+ Novi kontakt" in html
+
+
+def test_new_contact_form_requires_kind_first_and_roles_dropdown():
+    client = login_client(app.test_client(), "offer")
+    html = client.get("/contacts/contacts/new").data.decode()
+
+    # No default kind: the placeholder is selected until the user chooses.
+    assert 'name="kind"' in html
+    assert re.search(r'<option value=""[^>]*\bselected\b', html)
+    assert not re.search(r'<option value="company"[^>]*\bselected\b', html)
+    assert not re.search(r'<option value="person"[^>]*\bselected\b', html)
+
+    # Three-column form stays hidden until kind is picked; both person and
+    # company halves are present and JS shows only the matching one.
+    assert 'id="contact-fields" style="display: none;"' in html
+    assert '<div class="grid-3-col">' in html
+    assert 'id="person-fields"' in html
+    assert 'id="company-fields"' in html
+    assert "<h2>Osnovni podaci</h2>" in html
+    assert "<h2>Kontakt podaci</h2>" in html
+
+    # The required title stays a plain label title; field-titles.js adds the
+    # single red pill at runtime (no literal star / duplicate pill in HTML).
+    assert "<label>Vrsta *:<br>" in html
+    assert '<label id="display-name-label">Naziv / Ime i prezime:<br>' in html
+    assert '<span id="display-name-label">' not in html
+
+    # Roles are a multi-select dropdown (Client preselected), not checkboxes.
+    assert re.search(r'<select name="roles"[^>]*\bmultiple\b', html)
+    assert re.search(r'<option value="client"[^>]*\bselected\b', html)
+    assert 'type="checkbox" name="roles"' not in html
+
+
+def test_new_contact_without_kind_is_rejected():
+    client = login_client(app.test_client(), "offer")
+    resp = _post(client, "/contacts/contacts/new", {
+        "display_name": "Bez Vrste d.o.o.",
+        "roles": ["client"],
+    })
+    assert resp.status_code == 200
+    assert "Vrsta kontakta je obavezna." in resp.data.decode()
+
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT id FROM contacts WHERE display_name = ?;",
+            ("Bez Vrste d.o.o.",),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row is None
+
+
+def test_edit_contact_form_shows_saved_kind_and_roles():
+    client = login_client(app.test_client(), "offer")
+    resp = _post(client, "/contacts/contacts/new", {
+        "display_name": "Osoba Edit",
+        "kind": "person",
+        "roles": ["client", "supplier"],
+    })
+    contact_id = resp.headers["Location"].rstrip("/").rsplit("/", 1)[-1]
+
+    html = client.get(f"/contacts/contacts/{contact_id}/edit").data.decode()
+    assert re.search(r'<option value="person"[^>]*\bselected\b', html)
+    assert re.search(r'<option value="client"[^>]*\bselected\b', html)
+    assert re.search(r'<option value="supplier"[^>]*\bselected\b', html)
+
+
+def test_contact_detail_frames_add_location_form_as_its_own_card():
+    client = login_client(app.test_client(), "offer")
+    resp = _post(client, "/contacts/contacts/new", {
+        "display_name": "Lokacije Firma",
+        "kind": "company",
+        "roles": ["client"],
+    })
+    contact_url = resp.headers["Location"]
+    html = client.get(contact_url).data.decode()
+
+    # The locations table is one card; "Dodaj lokaciju" is a separate card
+    # below it, not loose content inside the table card.
+    loc_card = html.index("Lokacije (objekti, sajtovi)")
+    table_end = html.index("</table>", loc_card)
+    add_pos = html.index("Dodaj lokaciju")
+    assert table_end < add_pos
+    assert '</table>\n</div>\n\n<div class="card">\n    <h2 style="margin-top: 0;">Dodaj lokaciju</h2>' in html

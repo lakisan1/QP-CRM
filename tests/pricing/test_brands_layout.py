@@ -158,6 +158,16 @@ def test_brand_name_field_shows_suggestions_and_clearly_enters_edit(client):
     assert 'id="brandFormTitle"' in html
     assert "Edit brand: " in html
 
+    # The old separate search field is gone; Brand name filters the table.
+    assert 'id="brandSearch"' not in html
+    assert 'input = document.getElementById("brand_name");' in html
+    assert 'addEventListener("input", filterBrands)' in html
+
+    # Add mode: green "Save brand"; edit mode: blue "Save Edit".
+    assert 'class="btn btn-success" id="saveBrandBtn"' in html
+    assert "Save Edit" in html
+    assert 'saveBtn.classList.add("btn-primary")' in html
+
     js = client.get("/static/js/name_suggest.js")
     assert js.status_code == 200
     assert "attachNameSuggestions" in js.data.decode()

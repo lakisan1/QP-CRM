@@ -43,13 +43,13 @@ def _is_ajax_header_save():
 
 @bp.route("/api/products")
 def api_products():
-    """Product ids matching a picker query, without exposing product codes.
+    """Product ids matching a picker query, without returning product codes.
 
-    The offer pickers preload every product they can offer.  Product codes
-    must never be written into an offer page (OFFER-INVISIBLE), so instead of
-    rendering the codes this endpoint tells the client which ids match the
-    typed name, alias, numeric id or product code.  The client uses those ids
-    only as a temporary TomSelect search token; no code is returned.
+    The offer pickers preload every product they can offer and label each
+    option with its product code.  This endpoint tells the client which ids
+    match the typed name, alias, numeric id or product code; the client uses
+    those ids only as a temporary TomSelect search token, so no code is
+    returned by the search response itself.
     """
     query = (request.args.get("q") or "").strip()
     if not query:
@@ -198,7 +198,7 @@ def list_offers():
     # The offer-list item filter is historical: inactive articles stay
     # filterable, but a merged-away source is not a separate catalogue item.
     cur.execute("""
-        SELECT id, name, brand, category
+        SELECT id, name, brand, category, product_code
         FROM products
         WHERE merged_into IS NULL
         ORDER BY name;
@@ -857,6 +857,7 @@ def edit_offer(offer_id):
             p.brand,
             p.category,
             p.description,
+            p.product_code,
             (
                 SELECT pr.final_price
                 FROM prices pr

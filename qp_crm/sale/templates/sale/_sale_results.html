@@ -81,6 +81,6 @@
     {# Shared pager (templates/_pager.html). #}
     {% from '_pager.html' import pager %}
     {{ pager(current_page, total_pages,
-             url_for('sale.list_sale', page=current_page - 1, brand=brand_filter, category=category_filter, item_type=item_type_filter, search=search_term, sort=sort_option, stale_price=('1' if stale_price_filter else '')),
-             url_for('sale.list_sale', page=current_page + 1, brand=brand_filter, category=category_filter, item_type=item_type_filter, search=search_term, sort=sort_option, stale_price=('1' if stale_price_filter else ''))) }}
+             url_for('sale.list_sale', page=current_page - 1, brand=brand_filter, category=category_filter, item_type=item_type_selected, search=search_term, stale_price=('1' if stale_price_filter else '')),
+             url_for('sale.list_sale', page=current_page + 1, brand=brand_filter, category=category_filter, item_type=item_type_selected, search=search_term, stale_price=('1' if stale_price_filter else ''))) }}
 </div>

@@ -2783,3 +2783,54 @@ body:has(.offer-save-bar) {
     border: 1px solid var(--accent-warning);
     border-radius: 6px;
 }
+
+/* -------------------------------------------------------------------------
+   Brand/category search suggestions (user request 2026-12-21)
+   Same visual language as the filter popovers: a card-coloured dropdown
+   under the search input. The input keeps the existing max-width and the
+   table filter still runs on every keystroke.
+   ------------------------------------------------------------------------- */
+.name-suggest-wrap {
+    position: relative;
+    display: inline-block;
+    width: 300px;
+    max-width: 100%;
+}
+
+.name-suggest-list {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 1100;
+    max-height: 280px;
+    overflow-y: auto;
+    padding: 4px;
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.name-suggest-item {
+    padding: 8px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--text-main);
+}
+
+.name-suggest-item:hover,
+.name-suggest-item.active {
+    background-color: var(--bg-input);
+}
+
+/* The suggestion wrapper is attached to the form's name fields too: let it
+   take the full width those fields had before (the standalone 300px width
+   stays the fallback for search boxes). */
+.brand-form-field .name-suggest-wrap,
+.category-form-name .name-suggest-wrap {
+    display: block;
+    width: 100%;
+    max-width: none;
+}

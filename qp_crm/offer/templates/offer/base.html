@@ -43,11 +43,11 @@
                 const remoteUrl = el.dataset.remoteSearch;
                 if (remoteUrl) {
                     // The offer pickers already contain every product they
-                    // can offer. A server-side search returns only the ids
-                    // matching the typed name / alias / numeric id / product
-                    // code; the client marks those ids with a local
-                    // `search_match` token. Product codes are never returned
-                    // or rendered in the offer UI (no code leaks into offers).
+                    // can offer, labelled with its product code. A
+                    // server-side search returns only the ids matching the
+                    // typed name / alias / numeric id / product code; the
+                    // client marks those ids with a local `search_match`
+                    // token. The search response itself carries no codes.
                     config.searchField = ['text', 'search_match'];
                     config.load = function (query, callback) {
                         if (!query) {

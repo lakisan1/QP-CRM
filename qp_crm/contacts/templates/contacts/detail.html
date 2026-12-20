@@ -107,8 +107,10 @@
         {% else %}<tr><td colspan="8" style="color: var(--text-muted);">Glavna adresa nije uneta — dodajte je u formi kontakta, ili dodajte lokaciju ispod.</td></tr>{% endif %}
         {% endfor %}
     </table>
+</div>
 
-    <h3 style="margin-top: 16px;">Dodaj lokaciju</h3>
+<div class="card">
+    <h2 style="margin-top: 0;">Dodaj lokaciju</h2>
     <form method="post" action="{{ url_for('contacts.create_contact_location', contact_id=contact.id) }}" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <label>Naziv:<br><input type="text" name="name" required placeholder="Sajt / objekat"></label>

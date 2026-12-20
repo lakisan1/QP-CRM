@@ -113,11 +113,6 @@
 {% endif %}
 
 <div class="table-section card">
-    <div style="margin-bottom: 20px;">
-        <input type="text" id="brandSearch" aria-label="{{ _('Search brands') }}" placeholder="{{ _('Search brands...') }}" onkeyup="filterBrands()"
-            style="max-width: 300px; margin-bottom: 0;">
-    </div>
-
     <h2>Existing brands</h2>
     <table id="brandTable">
         <thead>
@@ -178,16 +173,21 @@
                 const el = document.getElementById("brand_" + field);
                 if (el) el.value = "";
             });
-        if (saveBtn) saveBtn.innerText = "Save brand";
+        if (saveBtn) {
+            saveBtn.innerText = "Save brand";
+            saveBtn.classList.remove("btn-primary");
+            saveBtn.classList.add("btn-success");
+        }
         const title = document.getElementById("brandFormTitle");
         if (title) title.textContent = "Add brand";
+        filterBrands();
         if (nameInput) nameInput.focus();
     }
 
     function filterBrands() {
         var input, filter, table, tr, td, i, txtValue;
-        input = document.getElementById("brandSearch");
-        filter = input.value.toUpperCase();
+        input = document.getElementById("brand_name");
+        filter = (input && input.value || "").toUpperCase();
         table = document.getElementById("brandTable");
         tr = table.getElementsByTagName("tr");
         for (i = 0; i < tr.length; i++) {
@@ -215,7 +215,11 @@
                 const brand = this.dataset.name || "";
 
                 const saveBtn = document.getElementById("saveBrandBtn");
-                if (saveBtn) saveBtn.innerText = "Save changes";
+                if (saveBtn) {
+                    saveBtn.innerText = "Save Edit";
+                    saveBtn.classList.remove("btn-success");
+                    saveBtn.classList.add("btn-primary");
+                }
                 const title = document.getElementById("brandFormTitle");
                 if (title) title.textContent = "Edit brand: " + brand;
 
@@ -227,9 +231,12 @@
                         const el = document.getElementById("brand_" + field);
                         if (el) el.value = this.dataset[field.replace("_percent", "") + "Percent"] || "";
                     });
+                filterBrands();
                 nameInput.focus();
             });
         });
+
+        nameInput.addEventListener("input", filterBrands);
 
         const brandNames = Array.from(document.querySelectorAll(".brand-edit-btn"))
             .map(function (button) { return button.dataset.name || ""; })

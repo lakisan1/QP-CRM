@@ -31,11 +31,6 @@
 </div>
 
 <div class="table-section card">
-    <div style="margin-bottom: 20px;">
-        <input type="text" id="catSearch" aria-label="{{ _('Search categories') }}"
-            placeholder="{{ _('Search categories...') }}" onkeyup="filterTable()"
-            style="max-width: 300px; margin-bottom: 0;">
-    </div>
     <table id="catTable">
         <thead>
             <tr>
@@ -79,12 +74,19 @@
         if (oldInput) oldInput.value = "";
         const title = document.getElementById("categoryFormTitle");
         if (title) title.textContent = CATEGORY_FORM_TITLE;
+        const saveBtn = document.getElementById("saveCatBtn");
+        if (saveBtn) {
+            saveBtn.innerText = "Save category";
+            saveBtn.classList.remove("btn-primary");
+            saveBtn.classList.add("btn-success");
+        }
+        filterTable();
         if (input) input.focus();
     }
 
     function filterTable() {
-        const input = document.getElementById("catSearch");
-        const filter = (input.value || "").toUpperCase();
+        const input = document.getElementById("category_input");
+        const filter = ((input && input.value) || "").toUpperCase();
         const table = document.getElementById("catTable");
         const rows = table.getElementsByTagName("tr");
         for (let i = 1; i < rows.length; i++) {
@@ -107,9 +109,18 @@
                 oldInput.value = name;
                 const title = document.getElementById("categoryFormTitle");
                 if (title) title.textContent = EDIT_CATEGORY_LABEL + ": " + name;
+                const saveBtn = document.getElementById("saveCatBtn");
+                if (saveBtn) {
+                    saveBtn.innerText = "Save Edit";
+                    saveBtn.classList.remove("btn-success");
+                    saveBtn.classList.add("btn-primary");
+                }
+                filterTable();
                 input.focus();
             });
         });
+
+        input.addEventListener("input", filterTable);
 
         const categoryNames = Array.from(document.querySelectorAll(".cat-edit-btn"))
             .map(function (button) { return button.dataset.category || ""; })

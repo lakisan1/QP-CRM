@@ -115,6 +115,7 @@ TRANSLATIONS = {
         '+ Add Row': '+ Dodaj red',
         'A product with this name already exists.': 'Proizvod sa ovim imenom već postoji.',
         'Add / Edit Category': 'Dodaj / izmeni kategoriju',
+        'Edit Category': 'Izmeni kategoriju',
         'Add. Costs': 'Dodatni tr.',
         'Additional Costs': 'Dodatni troškovi',
         'Administrative Cost (€)': 'Administrativni trošak (€)',
