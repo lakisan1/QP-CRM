@@ -107,6 +107,66 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.5.2)
+
+No manual database migration is required. On first boot the app runs its
+idempotent schema migrations: it creates the `categories` taxonomy (copying
+category names from products and from the retired
+`category_pricing_defaults` table) and adds the four brand pricing-default
+columns. The old `category_pricing_defaults` table stays untouched for
+rollback compatibility and is no longer read.
+
+### Pricing defaults and bulk update
+
+- **Brands now store pricing defaults**: import %, warranty %, service % and
+  margin %. They are edited on the Brands page and can be filled from
+  reviewable suggestions derived from each brand's latest product prices.
+- **New price prefill**: the first price for a product prefills those four
+  values from its brand; later prices keep prefilling from the product's own
+  previous price. All remaining cost fields start empty and must be entered
+  explicitly (an explicit `0` is accepted).
+- **Quick / bulk update**: besides the purchase-price percentage, selected
+  brand parameters can be applied to every product matching the current
+  brand / category / search filter, with a preview before confirming.
+- **Categories are a pure taxonomy**: they are used only for classification,
+  filtering and search; pricing defaults live on brands and in each product's
+  price history.
+
+### Brands and Categories pages
+
+- The **Brand name** / **Category name** field is now live search: typing
+  filters the table below and shows autocomplete suggestions; selecting a
+  suggestion opens that brand/category for editing. The old separate search
+  box was removed.
+- Edit mode shows a clear `Edit brand: …` / `Izmeni kategoriju: …` title and
+  a blue **Save Edit** button. Add mode keeps the green
+  **Save brand** / **Save category** button.
+
+### Offers
+
+- The offer product pickers (offer edit form and offer-list "Artikal" filter)
+  now show the product's **code** (`product_code`) after the name instead of
+  the internal id. The code is still never copied into offer items or PDFs.
+
+### Contacts / Imenik
+
+- Creating a contact starts with the **Pravno lice / Fizičko lice** choice;
+  only then does the three-column form appear (Osnovni podaci / Lični podaci
+  ili Firma / Kontakt podaci).
+- Roles are a multi-select dropdown with **Client** preselected by default.
+- The **Dodaj lokaciju** form is now a separate card below the locations
+  table; the header contains only the Imenik tab (new contact is the
+  **+ Novi kontakt** button on the list page).
+
+### Sale pricelist
+
+- The search/filter UI now matches `/pricing/products`: a **Filteri** popover
+  for brand/category, live search with result count, multi-select item-type
+  chips, the **Zastarela cena** chip and a reset action at the bottom. The
+  unused sort dropdown was removed.
+
+---
+
 ## First run after this update (v1.5.1)
 
 No manual database migration is required. On first boot the app creates one
