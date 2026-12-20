@@ -16,7 +16,7 @@
     {% from '_banner.html' import banner with context %}
     {% call banner() %}
         <a href="{{ url_for('pricing.list_products') }}" {% if request.endpoint=='pricing.list_products' %}class="active" {% endif %}>{{ _('Product List') }}</a>
-        <a href="{{ url_for('pricing.category_defaults') }}" {% if request.endpoint=='pricing.category_defaults' %}class="active" {% endif %}>{{ _('Categories') }}</a>
+        <a href="{{ url_for('pricing.categories') }}" {% if request.endpoint=='pricing.categories' %}class="active" {% endif %}>{{ _('Categories') }}</a>
         <a href="{{ url_for('pricing.brands') }}" {% if request.endpoint=='pricing.brands' %}class="active" {% endif %}>{{ _('Brands') }}</a>
         <a href="{{ url_for('pricing.quick_update_products') }}" class="{% if request.endpoint=='pricing.quick_update_products' %}active{% endif %}">{{ _('Quick Update') }}</a>
         <a href="{{ url_for('pricing.temporary_products') }}" class="{% if request.endpoint in ('pricing.temporary_products','pricing.merge_product') %}active{% endif %}">Privremeni</a>

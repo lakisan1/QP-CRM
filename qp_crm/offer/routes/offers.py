@@ -5,6 +5,7 @@ from flask import jsonify, redirect, render_template, request, session, url_for
 
 from ..app import bp, get_country_list, get_db, get_mandatory_fields, recalc_totals
 from qp_crm.services import contact_service
+from qp_crm.services import category_service
 from qp_crm.services import price_settings_service
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services.offer_service import renumber_offer_items
@@ -910,14 +911,8 @@ def edit_offer(offer_id):
     brand_rows = cur.fetchall()
     brand_options = [row["brand"] for row in brand_rows]
 
-    # Category options for dropdown (from pricing app table)
-    cur.execute("""
-        SELECT category
-        FROM category_pricing_defaults
-        ORDER BY category;
-    """)
-    cat_rows = cur.fetchall()
-    category_options = [row["category"] for row in cat_rows]
+    # Category options for dropdown (pure taxonomy; no pricing role)
+    category_options = category_service.list_names(cur)
 
     # Fetch presets for dropdowns
     cur.execute("SELECT * FROM text_presets ORDER BY name ASC;")

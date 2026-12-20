@@ -242,7 +242,7 @@ today; it is null when no action is running. Actions are date-bounded and
 managed from the product's price page, not through the price-history write
 endpoints. `promotion_ends_on` is the last day of the active action.
 
-`product_code` is an optional free-text external ID / catalogue code (vendor sku, kataloški broj) on the product, same visibility rule: product pages only, never in offers. On update, absent = keep current, empty string = clear.
+`product_code` is an optional free-text external ID / catalogue code (vendor sku, kataloški broj) on the product. It is shown in the offer product picker label, but never copied into offer items or PDFs. On update, absent = keep current, empty string = clear.
 
 `item_type` is REQUIRED on create: one of `proizvod`, `usluga`, `softver`,
 `deo`, `dodatna_oprema`. On update, absent = keep current; present must be
@@ -400,22 +400,16 @@ GET /api/v1/categories?search=tool
   "success": true,
   "data": [
     {
-      "category": "Tools",
-      "import_percent": 0.07,
-      "margin_percent": 0.40,
-      "domestic_transport": 50.0,
-      "default_extras": 0.0,
-      "warranty_percent": 0.0,
-      "service_percent": 0.0,
-      "instalation": 0.0,
-      "traning": 0.0,
-      "other": 0.0
+      "category": "Tools"
     }
   ]
 }
 ```
 
-**Note:** Percentage values are stored as fractions (0.07 = 7%). When creating/updating, you can pass either `7` or `0.07` — values > 1.0 are automatically divided by 100.
+**Note:** Categories are now a pure product taxonomy used for classification,
+filtering and search. Pricing defaults (import %, warranty %, service %,
+margin %) live on the brand and are configured in the Pricing UI (Brands
+page). Legacy pricing fields in a category payload are ignored.
 
 #### Create/Update Category
 
@@ -424,20 +418,12 @@ POST /api/v1/categories
 Content-Type: application/json
 
 {
-  "category": "Tools",
-  "import_percent": 7,
-  "margin_percent": 40,
-  "domestic_transport": 50,
-  "default_extras": 0,
-  "warranty_percent": 2,
-  "service_percent": 5,
-  "instalation": 100,
-  "traning": 0,
-  "other": 0
+  "category": "Tools"
 }
 ```
 
-Only `category` is required. All other fields default to `0`. If a category with that name already exists, it is updated (upsert behavior).
+Only `category` is required. If a category with that name already exists, the
+call is a no-op.
 
 #### Delete Category
 
@@ -845,12 +831,12 @@ curl -X PUT http://localhost:5000/api/v1/products/5 \
   -d '{"description": "Updated description", "category": "Power Tools"}'
 ```
 
-### Create a category with defaults
+### Create a category
 ```bash
 curl -X POST http://localhost:5000/api/v1/categories \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"category": "Machines", "import_percent": 5, "margin_percent": 35, "domestic_transport": 100}'
+  -d '{"category": "Machines"}'
 ```
 
 ---
@@ -862,4 +848,7 @@ curl -X POST http://localhost:5000/api/v1/categories \
 3. **Photo upload**: For file uploads, use `multipart/form-data` with field name `photo`. For URL downloads, pass `photo_url` in JSON.
 4. **Category/brand names in delete**: URL-encode special characters. The API auto-decodes them.
 5. **Duplicate handling**: Product names are case-insensitive unique. Attempting to create a duplicate returns 409.
-6. **Percentage values**: When creating categories, pass percentages as you'd naturally write them (e.g., `7` for 7%). The API handles conversion. When reading, values are returned as fractions (e.g., `0.07`).
+6. **Pricing defaults**: Category endpoints no longer store percentages. Brand
+   defaults (import/warranty/service/margin) are managed in the Brands page of
+   the Pricing UI; product price history remains the source for the remaining
+   price fields.

@@ -102,6 +102,27 @@
                 aria-label="{{ _('Percent change of the purchase price') }}"
                 style="margin-bottom: 0; width: 180px;">
         </label>
+        <div style="flex-basis: 100%;">
+            {% if brand_filter %}
+            <span style="font-weight: 500; font-size: 14px;">Parametri brenda (opciono):</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 16px; margin-top: 8px;">
+                {% for opt in brand_default_options %}
+                <label style="display: flex; align-items: center; gap: 6px; font-size: 14px;
+                    {% if opt.value is none %}color: var(--text-muted);{% endif %}">
+                    <input type="checkbox" name="{{ opt.field }}" value="1"
+                        {% if opt.value is none %}disabled{% endif %}>
+                    {{ opt.label }}
+                    {% if opt.value is not none %}({{ opt.value }}%){% else %}(nije podešeno){% endif %}
+                </label>
+                {% endfor %}
+            </div>
+            <small style="display:block; margin-top: 6px;">
+                Čekirana polja se uzimaju iz brenda „{{ brand_filter }}“; sva ostala polja (nabavna cena, transport, montaža…) iz poslednje cene svakog proizvoda.
+            </small>
+            {% else %}
+            <small>Za primenu parametara brenda prvo izaberi brend u filteru iznad.</small>
+            {% endif %}
+        </div>
         <button type="submit" class="btn btn-primary" style="margin-bottom: 0px;">
             {{ _('Review changes') }}
         </button>

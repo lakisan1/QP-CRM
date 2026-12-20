@@ -386,7 +386,8 @@ def factory_reset():
             "stock_movements", "equipment_shortfalls", "reservations",
             "equipment", "product_aliases",
             "products", "prices", "offers", "offer_items", "offer_number_counters", "brands",
-            "category_pricing_defaults", "text_presets", "price_rounding_rules",
+            "categories", "category_pricing_defaults",
+            "text_presets", "price_rounding_rules",
             "rent_clients", "rent_contracts",
             "rent_contract_documents", "rent_templates",
             # P5-unification: the shared directory resets too (children

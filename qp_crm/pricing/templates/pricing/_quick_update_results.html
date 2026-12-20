@@ -55,6 +55,7 @@
                 {% endif %}
             </td>
 
+            {% if p.latest_base_price is not none %}
             <!-- Update Form for this row -->
             <form method="POST" action="{{ url_for('pricing.quick_update_save', product_id=p.id) }}">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
@@ -88,6 +89,13 @@
                     <button type="submit" class="btn btn-success btn-sm">{{ _('Save') }}</button>
                 </td>
             </form>
+            {% else %}
+            <td colspan="3" style="text-align: center;">
+                <span style="color: var(--text-muted); margin-right: 8px;">Nema cene</span>
+                <a href="{{ url_for('pricing.new_price', product_id=p.id) }}"
+                    class="btn btn-primary btn-sm">Unesi prvu cenu</a>
+            </td>
+            {% endif %}
         </tr>
         {% endfor %}
     </table>

@@ -22,6 +22,7 @@ from qp_crm.shared.schema import (
     TRACKING_BY_ITEM_TYPE,
 )
 from qp_crm.services import product_catalog_service as catalog
+from qp_crm.services import category_service
 from qp_crm.services import product_description_service as description_service
 from qp_crm.services import promotion_service
 from qp_crm.services import site_product_match_service as site_match
@@ -522,6 +523,7 @@ def create_product():
           tracking_regime, description_data, extra_urls[0], extra_urls[1],
           extra_urls[2]))
     new_id = cur.lastrowid
+    category_service.ensure(cur, category)
     conn.commit()
     conn.close()
 
@@ -731,6 +733,7 @@ def update_product(product_id):
           final_item_type, final_tracking_regime, final_description_data,
           final_extra_urls[0], final_extra_urls[1], final_extra_urls[2],
           product_id))
+    category_service.ensure(cur, final_category)
     conn.commit()
     conn.close()
 
@@ -1055,36 +1058,18 @@ def convert_product_descriptions():
 @api_v1.route("/categories")
 @require_api_key
 def list_categories():
-    """List all categories with their default pricing parameters."""
+    """List all categories (pure taxonomy; pricing defaults live on brands)."""
     search = request.args.get("search", "").strip()
     conn = get_db()
-    cur = conn.cursor()
+    try:
+        names = category_service.list_names(conn.cursor())
+    finally:
+        conn.close()
 
     if search:
-        cur.execute("""
-            SELECT * FROM category_pricing_defaults
-            WHERE category LIKE ?
-            ORDER BY category;
-        """, (f"%{search}%",))
-    else:
-        cur.execute("SELECT * FROM category_pricing_defaults ORDER BY category;")
-    rows = cur.fetchall()
-    conn.close()
-
-    categories = []
-    for r in rows:
-        categories.append({
-            "category": r["category"],
-            "import_percent": r["import_percent"],
-            "margin_percent": r["margin_percent"],
-            "domestic_transport": r["domestic_transport"],
-            "default_extras": r["default_extras"],
-            "warranty_percent": r["warranty_percent"] or 0,
-            "service_percent": r["service_percent"] or 0,
-            "instalation": r["instalation"] or 0,
-            "traning": r["traning"] or 0,
-            "other": r["other"] or 0,
-        })
+        needle = search.lower()
+        names = [name for name in names if needle in name.lower()]
+    categories = [{"category": name} for name in names]
 
     return jsonify({"success": True, "data": categories})
 
@@ -1092,78 +1077,22 @@ def list_categories():
 @api_v1.route("/categories", methods=["POST"])
 @require_api_key
 def create_or_update_category():
-    """Create or update a category with pricing defaults. Accepts JSON."""
+    """Create a category. Pricing parameters now live on the brand, not the
+    category; any legacy pricing fields in the payload are ignored."""
     data = request.get_json(silent=True) or {}
     category = (data.get("category") or "").strip()
     if not category:
         return jsonify({"success": False, "error": "Category name is required."}), 400
 
-    import_percent = float(data.get("import_percent", 0))
-    margin_percent = float(data.get("margin_percent", 0))
-    domestic_transport = float(data.get("domestic_transport", 0))
-    default_extras = float(data.get("default_extras", 0))
-    warranty_percent = float(data.get("warranty_percent", 0))
-    service_percent = float(data.get("service_percent", 0))
-    instalation = float(data.get("instalation", 0))
-    traning = float(data.get("traning", 0))
-    other = float(data.get("other", 0))
-
-    # Values are stored as fractions (0.07 = 7%). If user passes 7, convert.
-    # We detect: if > 1.0, assume they passed percent and divide by 100.
-    pct_fields = {
-        "import_percent": import_percent,
-        "margin_percent": margin_percent,
-        "warranty_percent": warranty_percent,
-        "service_percent": service_percent,
-    }
-    for key in pct_fields:
-        if pct_fields[key] > 1.0:
-            pct_fields[key] = pct_fields[key] / 100.0
-
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("""
-        INSERT INTO category_pricing_defaults (
-            category, import_percent, margin_percent,
-            domestic_transport, default_extras,
-            warranty_percent, service_percent,
-            instalation, traning, other
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(category) DO UPDATE SET
-            import_percent = excluded.import_percent,
-            margin_percent = excluded.margin_percent,
-            domestic_transport = excluded.domestic_transport,
-            default_extras = excluded.default_extras,
-            warranty_percent = excluded.warranty_percent,
-            service_percent = excluded.service_percent,
-            instalation = excluded.instalation,
-            traning = excluded.traning,
-            other = excluded.other;
-    """, (
-        category,
-        pct_fields["import_percent"], pct_fields["margin_percent"],
-        domestic_transport, default_extras,
-        pct_fields["warranty_percent"], pct_fields["service_percent"],
-        instalation, traning, other
-    ))
+    category_service.ensure(cur, category)
     conn.commit()
     conn.close()
 
     return jsonify({
         "success": True,
-        "data": {
-            "category": category,
-            "import_percent": pct_fields["import_percent"],
-            "margin_percent": pct_fields["margin_percent"],
-            "domestic_transport": domestic_transport,
-            "default_extras": default_extras,
-            "warranty_percent": pct_fields["warranty_percent"],
-            "service_percent": pct_fields["service_percent"],
-            "instalation": instalation,
-            "traning": traning,
-            "other": other,
-        }
+        "data": {"category": category}
     })
 
 
@@ -1186,7 +1115,7 @@ def delete_category(category_name):
             "error": f"Cannot delete category '{cat_name}' because it is used by one or more products."
         }), 409
 
-    cur.execute("DELETE FROM category_pricing_defaults WHERE category = ?;", (cat_name,))
+    cur.execute("DELETE FROM categories WHERE name = ?;", (cat_name,))
     if cur.rowcount == 0:
         conn.close()
         return jsonify({"success": False, "error": f"Category '{cat_name}' not found."}), 404
@@ -2320,8 +2249,7 @@ def sync_table():
     # Fetch brand/category dropdown options for the "Add to CRM" dialog
     cur.execute("SELECT name FROM brands ORDER BY name;")
     brand_names = [r["name"] for r in cur.fetchall()]
-    cur.execute("SELECT category FROM category_pricing_defaults ORDER BY category;")
-    cat_names = [r["category"] for r in cur.fetchall()]
+    cat_names = category_service.list_names(cur)
     cur.execute("SELECT MAX(fetched_at) AS fetched_at FROM site_products;")
     fetched_row = cur.fetchone()
     fetched_at = fetched_row["fetched_at"] if fetched_row else None
@@ -2876,6 +2804,7 @@ def sync_add_product():
           product_code or None,
           TRACKING_BY_ITEM_TYPE.get("proizvod", "serialized"), description_data))
     new_id = cur.lastrowid
+    category_service.ensure(cur, category)
 
     # Link immediately (1:1). Check site side not already linked.
     cur.execute("SELECT site_product_id FROM products WHERE site_product_id = ?;", (site_id,))
@@ -3462,6 +3391,8 @@ def openapi_spec():
                 "get": {
                     "summary": "List all categories",
                     "operationId": "listCategories",
+                    "description": "Categories are a pure product taxonomy; "
+                                   "they carry no pricing parameters.",
                     "parameters": [
                         {"name": "search", "in": "query", "schema": {"type": "string"}},
                     ],
@@ -3470,7 +3401,7 @@ def openapi_spec():
                     }
                 },
                 "post": {
-                    "summary": "Create or update a category",
+                    "summary": "Create a category",
                     "operationId": "createOrUpdateCategory",
                     "requestBody": {
                         "content": {
@@ -3479,15 +3410,6 @@ def openapi_spec():
                                     "type": "object",
                                     "properties": {
                                         "category": {"type": "string"},
-                                        "import_percent": {"type": "number", "description": "7 for 7% or 0.07"},
-                                        "margin_percent": {"type": "number", "description": "40 for 40% or 0.40"},
-                                        "domestic_transport": {"type": "number"},
-                                        "default_extras": {"type": "number"},
-                                        "warranty_percent": {"type": "number"},
-                                        "service_percent": {"type": "number"},
-                                        "instalation": {"type": "number"},
-                                        "traning": {"type": "number"},
-                                        "other": {"type": "number"},
                                     },
                                     "required": ["category"],
                                 }

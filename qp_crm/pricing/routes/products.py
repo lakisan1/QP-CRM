@@ -14,7 +14,9 @@ from qp_crm.shared.schema import (
 )
 from qp_crm.shared.utils import _, get_current_language
 from qp_crm.services import product_catalog_service as catalog
+from qp_crm.services import category_service
 from qp_crm.services import product_description_service as description_service
+from qp_crm.services import pricing_defaults_service
 from qp_crm.services import price_settings_service
 from qp_crm.services import promotion_service
 
@@ -233,22 +235,9 @@ def _coefficients_from_row(row):
     return {field: row[field] or 0.0 for field in PRICE_COEFFICIENT_FIELDS}
 
 
-def _price_coefficients(conn, product_id, latest_price):
-    """Coefficients of a product: its latest price, else category defaults."""
-    if latest_price is not None:
-        return _coefficients_from_row(latest_price)
-
-    cur = conn.cursor()
-    cur.execute("SELECT category FROM products WHERE id = ?;", (product_id,))
-    product = cur.fetchone()
-    default_row = None
-    if product and product["category"]:
-        cur.execute(
-            "SELECT * FROM category_pricing_defaults WHERE category = ?;",
-            (product["category"],),
-        )
-        default_row = cur.fetchone()
-    return _coefficients_from_row(default_row)
+def _pct_display(value):
+    """Stored fraction -> percent shown in the UI, or None."""
+    return None if value is None else round(float(value) * 100, 2)
 
 
 def _compute_price_values(base_price, extras, coefficients):
@@ -304,9 +293,9 @@ def _insert_price_row(cur, product_id, date_str, values):
 def _product_filter_options(cur):
     """Brand/category dropdowns shared by the product list and quick update.
 
-    Categories intentionally include values found on products but missing
-    from category_pricing_defaults: otherwise those products cannot be
-    selected for filtering (and therefore not for a bulk update).
+    Categories come from the pure taxonomy table plus any category still
+    found only on product rows, so legacy/API-created categories remain
+    selectable for filtering and bulk updates.
     """
     cur.execute("""
         SELECT DISTINCT brand
@@ -316,14 +305,7 @@ def _product_filter_options(cur):
     """)
     brand_options = [row["brand"] for row in cur.fetchall()]
 
-    cur.execute("""
-        SELECT category FROM category_pricing_defaults
-        UNION
-        SELECT DISTINCT category FROM products
-        WHERE category IS NOT NULL AND category != ''
-        ORDER BY category;
-    """)
-    category_options = [row["category"] for row in cur.fetchall()]
+    category_options = category_service.list_names(cur)
     return brand_options, category_options
 
 
@@ -380,7 +362,7 @@ def _bulk_price_rows(conn, brand, category, search, stale_price=False):
 
 
 def _bulk_candidates(conn, brand, category, search, percent,
-                     stale_price=False):
+                     stale_price=False, brand_params=None):
     """Rows the bulk percent can change, plus the rows it must skip."""
     candidates = []
     skipped = []
@@ -391,21 +373,30 @@ def _bulk_candidates(conn, brand, category, search, percent,
             skipped.append(row)
             continue
         old_base = float(old_base)
-        new_base = round(max(0.0, old_base * (1.0 + percent / 100.0)), 2)
+        if percent is None:
+            new_base = old_base
+        else:
+            new_base = round(
+                max(0.0, old_base * (1.0 + percent / 100.0)), 2)
+        coefficients = _coefficients_from_row(row)
+        if brand_params:
+            coefficients.update(brand_params)
         values = _compute_price_values(
             new_base,
             float(row["old_extras"] or 0),
-            _coefficients_from_row(row),
+            coefficients,
         )
         candidates.append((row, new_base, values))
     return candidates, skipped
 
 
-def _bulk_percent(raw_percent):
+def _bulk_percent(raw_percent, required=True):
     """Parse the bulk percentage, returning (value, English error key)."""
     text = (raw_percent or "").strip().replace(",", ".")
     if not text:
-        return None, "Enter a percentage."
+        if required:
+            return None, "Enter a percentage."
+        return None, None
     try:
         value = float(text)
     except ValueError:
@@ -417,6 +408,14 @@ def _bulk_percent(raw_percent):
     if value < -100 or value > 10000:
         return None, "The percentage must be between -100 and 10000."
     return value, None
+
+
+def _selected_brand_fields(source):
+    """Brand-default fields ticked in the bulk form (query or POST data)."""
+    return [
+        field for field in pricing_defaults_service.BRAND_DEFAULT_FIELDS
+        if (source.get(field) or "").strip().lower() in ("1", "on", "true", "yes")
+    ]
 
 # ---------- PRODUCTS ----------
 
@@ -789,6 +788,19 @@ def quick_update_products():
             category_options=category_options,
         )
 
+    raw_brand_defaults = (
+        pricing_defaults_service.get_brand_defaults(conn, brand_filter)
+        if brand_filter else {}
+    )
+    context["brand_default_options"] = [
+        {
+            "field": field,
+            "label": pricing_defaults_service.BRAND_DEFAULT_LABELS[field],
+            "value": _pct_display(raw_brand_defaults.get(field)),
+        }
+        for field in pricing_defaults_service.BRAND_DEFAULT_FIELDS
+    ]
+
     conn.close()
     template = ("pricing/_quick_update_results.html" if partial
                 else "pricing/quick_update.html")
@@ -825,8 +837,15 @@ def quick_update_save(product_id):
     cur.execute("SELECT * FROM prices WHERE product_id = ? ORDER BY date DESC, id DESC LIMIT 1;", (product_id,))
     latest_price = cur.fetchone()
 
-    
-    coefficients = _price_coefficients(conn, product_id, latest_price)
+    if latest_price is None:
+        conn.close()
+        flash(
+            "Proizvod još nema cenu. Prvu cenu unesi preko forme „Nova cena“.",
+            "error",
+        )
+        return redirect(url_for("pricing.new_price", product_id=product_id))
+
+    coefficients = _coefficients_from_row(latest_price)
 
     # Percent adjustment of the purchase price (see the parse above): only
     # meaningful when a stored price exists to adjust. A -100 % (or more)
@@ -862,9 +881,42 @@ def quick_update_save(product_id):
         stale_price=ref_stale_price))
 
 
+def _bulk_brand_params(conn, brand, selected_fields):
+    """Selected brand defaults that the bulk operation will apply."""
+    if not selected_fields:
+        return {}, None
+    if not brand:
+        return None, "Select a brand to apply its brand parameters."
+    defaults = pricing_defaults_service.get_brand_defaults(conn, brand)
+    missing = [field for field in selected_fields if defaults[field] is None]
+    if missing:
+        labels = ", ".join(
+            pricing_defaults_service.BRAND_DEFAULT_LABELS[field]
+            for field in missing
+        )
+        return None, (
+            f"Brend „{brand}“ nema podešenu vrednost za: {labels}."
+        )
+    return {field: defaults[field] for field in selected_fields}, None
+
+
+def _bulk_preview_redirect_kwargs(brand, category, search, stale_price,
+                                  raw_percent, selected_fields):
+    kwargs = {
+        "brand": brand,
+        "category": category,
+        "search": search,
+        "stale_price": ("1" if stale_price else ""),
+        "percent": raw_percent or "",
+    }
+    for field in selected_fields:
+        kwargs[field] = "1"
+    return kwargs
+
+
 @bp.route("/products/quick_update_bulk")
 def quick_update_bulk_preview():
-    """Review a percentage change before it is written to every matching row.
+    """Review a bulk purchase-price/parameter change before writing.
 
     The page reuses the quick-update filters (brand / category / search), so
     "brand + category" is an intersection. The preview only reads; the confirm
@@ -874,34 +926,52 @@ def quick_update_bulk_preview():
     category = request.args.get("category") or ""
     search = request.args.get("search") or ""
     stale_price = request.args.get("stale_price") == "1"
+    selected_fields = _selected_brand_fields(request.args)
 
-    percent, error = _bulk_percent(request.args.get("percent"))
+    percent, error = _bulk_percent(
+        request.args.get("percent"), required=not selected_fields)
     if not brand and not category:
         error = "Select at least one brand or category."
         percent = None
 
     previews = []
     skipped = []
+    brand_params = {}
     if not error:
         conn = get_db()
         try:
-            candidates, skipped = _bulk_candidates(
-                conn, brand, category, search, percent,
-                stale_price=stale_price)
+            brand_params, brand_error = _bulk_brand_params(
+                conn, brand, selected_fields)
+            if brand_error:
+                error = brand_error
+                candidates = []
+            else:
+                candidates, skipped = _bulk_candidates(
+                    conn, brand, category, search, percent,
+                    stale_price=stale_price, brand_params=brand_params)
         finally:
             conn.close()
-        if not candidates and not skipped:
+        if not error and not candidates and not skipped:
             error = "No products match these filters."
-        for row, new_base, values in candidates:
-            previews.append({
-                "name": row["name"],
-                "brand": row["brand"],
-                "category": row["category"],
-                "old_base": float(row["old_base_price"]),
-                "new_base": new_base,
-                "old_final": row["old_final_price"],
-                "new_final": values["final_price"],
-            })
+        if not error:
+            for row, new_base, values in candidates:
+                param_changes = []
+                for field in selected_fields:
+                    param_changes.append({
+                        "label": pricing_defaults_service.BRAND_DEFAULT_LABELS[field],
+                        "old_pct": _pct_display(row[field]),
+                        "new_pct": _pct_display(brand_params.get(field)),
+                    })
+                previews.append({
+                    "name": row["name"],
+                    "brand": row["brand"],
+                    "category": row["category"],
+                    "old_base": float(row["old_base_price"]),
+                    "new_base": new_base,
+                    "old_final": row["old_final_price"],
+                    "new_final": values["final_price"],
+                    "param_changes": param_changes,
+                })
 
     percent_label = ""
     if percent is not None:
@@ -915,6 +985,11 @@ def quick_update_bulk_preview():
         stale_price=stale_price,
         percent=percent,
         percent_label=percent_label,
+        selected_fields=selected_fields,
+        selected_field_labels=[
+            pricing_defaults_service.BRAND_DEFAULT_LABELS[field]
+            for field in selected_fields
+        ],
         previews=previews,
         skipped=skipped,
         error=error,
@@ -937,21 +1012,39 @@ def quick_update_bulk_apply():
     search = request.form.get("search") or ""
     stale_price = request.form.get("stale_price") == "1"
     raw_percent = request.form.get("percent") or ""
+    selected_fields = _selected_brand_fields(request.form)
 
-    percent, error = _bulk_percent(raw_percent)
+    percent, error = _bulk_percent(raw_percent, required=not selected_fields)
     if error or (not brand and not category):
         # The preview route renders the same validation messages.
         return redirect(url_for(
             "pricing.quick_update_bulk_preview",
-            brand=brand, category=category, search=search,
-            stale_price=("1" if stale_price else ""), percent=raw_percent,
+            **_bulk_preview_redirect_kwargs(
+                brand, category, search, stale_price,
+                raw_percent, selected_fields),
         ))
 
     conn = get_db()
     try:
+        brand_params, brand_error = _bulk_brand_params(
+            conn, brand, selected_fields)
+        if brand_error:
+            return redirect(url_for(
+                "pricing.quick_update_bulk_preview",
+                **_bulk_preview_redirect_kwargs(
+                    brand, category, search, stale_price,
+                    raw_percent, selected_fields),
+            ))
         candidates, skipped = _bulk_candidates(
             conn, brand, category, search, percent,
-            stale_price=stale_price)
+            stale_price=stale_price, brand_params=brand_params)
+        if not candidates and not skipped:
+            return redirect(url_for(
+                "pricing.quick_update_bulk_preview",
+                **_bulk_preview_redirect_kwargs(
+                    brand, category, search, stale_price,
+                    raw_percent, selected_fields),
+            ))
         cur = conn.cursor()
         date_str = date.today().isoformat()
         ended = 0
@@ -1009,12 +1102,10 @@ def add_product():
         pack_size = _optional_float(request.form.get("pack_size"))
 
         # reload categories/brands for error cases
-        cur.execute("SELECT category FROM category_pricing_defaults ORDER BY category;")
-        cat_rows = cur.fetchall()
         cur.execute("SELECT name FROM brands ORDER BY name;")
         brand_rows = cur.fetchall()
 
-        categories = [row["category"] for row in cat_rows]
+        categories = category_service.list_names(cur)
         brand_options = [row["name"] for row in brand_rows]
 
         if item_type not in ITEM_TYPE_VALUES:
@@ -1196,6 +1287,7 @@ def add_product():
               extra_urls[1] or None, extra_urls[2] or None))
         
         new_product_id = cur.lastrowid
+        category_service.ensure(cur, category)
         conn.commit()
         conn.close()
 
@@ -1211,8 +1303,6 @@ def add_product():
         return redirect(url_for("pricing.list_products"))
 
     # GET – load existing categories and brands
-    cur.execute("SELECT category FROM category_pricing_defaults ORDER BY category;")
-    cat_rows = cur.fetchall()
     cur.execute("SELECT name FROM brands ORDER BY name;")
     brand_rows = cur.fetchall()
     
@@ -1234,9 +1324,9 @@ def add_product():
                 product["description_data"] = (
                     description_service.dump_description_data(converted))
             
+    categories = category_service.list_names(cur)
     conn.close()
 
-    categories = [row["category"] for row in cat_rows]
     brand_options = [row["name"] for row in brand_rows]
 
     return _render_product_form(
@@ -1288,8 +1378,7 @@ def edit_product(product_id):
             # raised UnboundLocalError (a 500) instead of showing the
             # validation message. Load them here, before first use; the
             # later branches re-load them anyway and stay correct.
-            cur.execute("SELECT category FROM category_pricing_defaults ORDER BY category;")
-            categories = [row["category"] for row in cur.fetchall()]
+            categories = category_service.list_names(cur)
             cur.execute("SELECT name FROM brands ORDER BY name;")
             brand_options = [row["name"] for row in cur.fetchall()]
             product_dict = dict(product)
@@ -1360,9 +1449,7 @@ def edit_product(product_id):
             existing = None
 
         # reload categories/brands in case of error
-        cur.execute("SELECT category FROM category_pricing_defaults ORDER BY category;")
-        cat_rows = cur.fetchall()
-        categories = [row["category"] for row in cat_rows]
+        categories = category_service.list_names(cur)
 
         cur.execute("SELECT name FROM brands ORDER BY name;")
         brand_rows = cur.fetchall()
@@ -1530,6 +1617,7 @@ def edit_product(product_id):
               description_data, extra_urls[0] or None,
               extra_urls[1] or None, extra_urls[2] or None,
               product_id))
+        category_service.ensure(cur, category)
         conn.commit()
         conn.close()
 
@@ -1541,9 +1629,7 @@ def edit_product(product_id):
         return redirect(url_for("pricing.list_products"))
 
     # GET – load categories and brands for dropdowns
-    cur.execute("SELECT category FROM category_pricing_defaults ORDER BY category;")
-    cat_rows = cur.fetchall()
-    categories = [row["category"] for row in cat_rows]
+    categories = category_service.list_names(cur)
 
     cur.execute("SELECT name FROM brands ORDER BY name;")
     brand_rows = cur.fetchall()

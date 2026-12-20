@@ -188,13 +188,13 @@ Najveći modul. Upravlja proizvodima, cenama, brendovima i kategorijama.
 - Dodaje `CUSTOM_LIBS_DIR` u `sys.path` (folder koji **ne postoji** — mrtav kod).
 - Koristi zajedničku bazu preko `shared.db`.
 - Funkcije:
-  - `init_db()` — pravi tabele: `products`, `prices`, `brands`, `category_pricing_defaults`.
+  - `init_db()` — pravi tabele: `products`, `prices`, `brands`, `categories` (čist šifarnik kategorija) i `category_pricing_defaults` samo kao nasleđenu tabelu u starim bazama (više se ne koristi).
   - `migrate_schema()` — migracija šeme baze.
   - `add_product()` — dodaje proizvod (ime, opis, kategorija, brend, slika).
   - `edit_product(product_id)` — menja proizvod.
   - `delete_product(product_id)` — briše proizvod + sliku.
   - `price_history(product_id)` — istorija cena proizvoda.
-  - `new_price(product_id)` — nova cena (sa podrazumevanim parametrima iz kategorije).
+  - `new_price(product_id)` — nova cena; za postojeći proizvod se popunjava iz njegove poslednje cene, a za novi iz podrazumevanih vrednosti brenda (uvoz/garancija/servis/zarada). Kategorija ne utiče na cenu.
   - `edit_price(product_id, price_id)` — menja cenu.
   - `delete_price(product_id, price_id)` — briše cenu.
 - **Rute (pod `/pricing`):**
@@ -207,7 +207,7 @@ Najveći modul. Upravlja proizvodima, cenama, brendovima i kategorijama.
   - `/products/<id>/prices/new` — nova cena
   - `/products/<id>/prices/<price_id>/edit` — izmena cene
   - `/products/<id>/prices/<price_id>/delete` — brisanje cene
-  - `/category-defaults` — kategorije
+  - `/categories` — kategorije (čist šifarnik; stari `/category-defaults` preusmerava)
   - `/brands` — brendovi
 - Slike proizvoda se čuvaju u `IMAGE_DIR` (iz `shared.config`).
 
@@ -226,8 +226,8 @@ Najveći modul. Upravlja proizvodima, cenama, brendovima i kategorijama.
   - `POST /api/v1/products` — kreira proizvod (JSON ili multipart).
   - `PUT /api/v1/products/<id>` — menja proizvod.
   - `DELETE /api/v1/products/<id>` — briše proizvod.
-  - `GET /api/v1/categories` — kategorije.
-  - `POST /api/v1/categories` — kreira/menja kategoriju.
+  - `GET /api/v1/categories` — kategorije (samo nazivi, bez cenovnih parametara).
+  - `POST /api/v1/categories` — kreira kategoriju.
   - `DELETE /api/v1/categories/<name>` — briše kategoriju.
   - `GET /api/v1/brands` — brendovi.
   - `POST /api/v1/brands` — kreira brend.
@@ -394,7 +394,7 @@ Upravlja ugovorima o zakupu, dokumentima, PDF šablonima i obračunom rata.
   - `/api_keys`, `/api_keys/issue`, `/api_keys/<id>/toggle` — Admin → API Keys (Phase 3, per-user)
   - `/api_key/generate`, `/api_key/revoke` — legacy globalni ključ (DEPRECATED)
   - `/rent/templates`, `/rent/templates/<slug>`
-- **Factory reset:** čisti tabela: products, prices, offers, offer_items, brands, category_pricing_defaults, text_presets, price_rounding_rules, rent_clients, rent_equipment, rent_contracts, rent_contract_documents, rent_templates; resetuje PDF templates (čuva System Default); resetuje global_settings na podrazumevane; re-seed rent templates; briše slike; restaura branding iz `app_assets/defaults`.
+- **Factory reset:** čisti tabela: products, prices, offers, offer_items, brands, categories, category_pricing_defaults (nasleđena), text_presets, price_rounding_rules, rent_clients, rent_equipment, rent_contracts, rent_contract_documents, rent_templates; resetuje PDF templates (čuva System Default); resetuje global_settings na podrazumevane; re-seed rent templates; briše slike; restaura branding iz `app_assets/defaults`.
 
 ---
 
@@ -472,7 +472,6 @@ pozivi šalju header. `api_v1.*` je izuzet (Bearer auth, ne cookie).
 legacy per-app lozinke su migrirane i obrisane; svaki login/API poziv je
 audited (`login_audit` / `api_audit`); brute-force je usporen in-process
 lockoutom (5 neuspeha / 15 min po IP+username paru → 15 min lockout).
-
 
 
 

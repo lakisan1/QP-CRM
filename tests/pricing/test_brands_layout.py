@@ -24,6 +24,24 @@ def test_brand_form_is_above_table_and_sticky(client):
     assert form_pos < table_pos
 
 
+def test_brand_form_stacks_name_then_pricing_then_about(client):
+    html = client.get("/pricing/brands").data.decode()
+    form_start = html.index('<form method="post" class="brand-form-inline">')
+    form_end = html.index("</form>", form_start)
+    form = html[form_start:form_end]
+    order = [
+        'id="brand_name"',
+        'id="brand_import_percent"',
+        'id="brand_warranty_percent"',
+        'id="brand_service_percent"',
+        'id="brand_margin_percent"',
+        'id="brand_about"',
+    ]
+    positions = [form.index(field) for field in order]
+    assert positions == sorted(positions)
+    assert "Ova četiri procenta" not in html
+
+
 def test_brand_name_is_not_a_link_and_edit_button_is_in_action(client):
     conn = get_db()
     try:
@@ -126,3 +144,20 @@ def test_openapi_exposes_brand_about():
     update = detail["put"]["requestBody"]["content"]["application/json"][
         "schema"]["properties"]
     assert "about" in update
+
+
+def test_brand_name_field_shows_suggestions_and_clearly_enters_edit(client):
+    html = client.get("/pricing/brands").data.decode()
+    assert 'id="brand_name"' in html
+    assert "js/name_suggest.js" in html
+    assert "attachNameSuggestions(nameInput, brandNames" in html
+    assert "attachNameSuggestions(searchInput" not in html
+    # Picking a suggestion triggers the same Edit button handler.
+    assert "button.click();" in html
+    # The form heading switches from Add to Edit in edit mode.
+    assert 'id="brandFormTitle"' in html
+    assert "Edit brand: " in html
+
+    js = client.get("/static/js/name_suggest.js")
+    assert js.status_code == 200
+    assert "attachNameSuggestions" in js.data.decode()

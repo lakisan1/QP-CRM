@@ -41,6 +41,7 @@ TABLE_LABELS = {
     "reservations": "Rezervacije",
     "equipment_shortfalls": "Manjkovi opreme",
     "brands": "Brendovi",
+    "categories": "Kategorije",
     "users": "Korisnici",
     "category_pricing_defaults": "Podrazumevane cene kategorija",
     "text_presets": "Tekstualni preset-i",

@@ -8,6 +8,57 @@
     {% if price %}Edit price – {{ product.name }}{% else %}New price – {{ product.name }}{% endif %}
 </h1>
 
+{% if not price %}
+    {% if source == 'last_price' %}
+    <div class="card" style="border-left: 5px solid #3498db;">
+        Vrednosti su preuzete iz poslednje cene ovog proizvoda{% if source_date %} ({{ source_date }}){% endif %}.
+        Pregledaj ih i izmeni ono što se promenilo.
+    </div>
+    {% elif source == 'brand' %}
+    <div class="card" style="border-left: 5px solid #f39c12;">
+        Uvoz %, Gar. %, Ser. % i Zarada % su preuzeti iz brenda „{{ product.brand or '' }}“.
+        Ostala polja su prazna i obavezna — unesi vrednost (i 0 ako troška nema).
+    </div>
+    {% else %}
+    <div class="card" style="border-left: 5px solid #f39c12;">
+        Brend nema podešene podrazumevane vrednosti. Sva polja su obavezna — unesi vrednost (i 0 ako troška nema).
+    </div>
+    {% endif %}
+{% endif %}
+
+{% if brand_default_hint %}
+<div class="card" style="border-left: 5px solid #f39c12;">
+    <strong>Brend „{{ product.brand }}“ sada podrazumeva:</strong>
+    {% for item in brand_default_hint %}
+        {{ item.label }} {{ item.brand_pct }}%{% if item.old_pct is not none %} (prošla cena {{ item.old_pct }}%){% endif %}{% if not loop.last %}, {% endif %}
+    {% endfor %}
+    <button type="button" id="applyBrandDefaultsBtn" class="btn btn-secondary btn-sm"
+        style="margin-left: 10px;">Primeni brend default</button>
+    <script type="application/json" id="brand-defaults-data">{{ brand_default_values | tojson | safe }}</script>
+    <script>
+        (function () {
+            const button = document.getElementById('applyBrandDefaultsBtn');
+            const dataEl = document.getElementById('brand-defaults-data');
+            if (!button || !dataEl) return;
+            button.addEventListener('click', function () {
+                let data;
+                try { data = JSON.parse(dataEl.textContent); } catch (e) { return; }
+                Object.keys(data || {}).forEach(function (field) {
+                    const value = data[field];
+                    if (value === null || value === undefined) return;
+                    const input = document.getElementById(field);
+                    if (input) input.value = value;
+                });
+                const base = document.getElementById('base_price');
+                if (base && typeof calculatePrice === 'function') {
+                    calculatePrice(base);
+                }
+            });
+        })();
+    </script>
+</div>
+{% endif %}
+
 <style>
     .forms-row {
         display: flex;
@@ -108,64 +159,64 @@
                     <p>
                         <label>{{ _('Purchase Price') }}:<br>
                             <input type="number" step="any" name="base_price" id="base_price" required
-                                oninput="calculatePrice(this);" value="{% if price %}{{ price.base_price }}{% endif %}">
+                                oninput="calculatePrice(this);" value="{% if price %}{% if price.base_price is not none %}{{ price.base_price }}{% endif %}{% elif defaults.base_price is not none %}{{ defaults.base_price }}{% endif %}">
                         </label>
                     </p>
 
                     <p>
                         <label>{{ _('Additional Costs') }}:<br>
-                            <input type="number" step="any" name="extras" id="extras" oninput="calculatePrice(this)"
-                                value="{% if price %}{{ price.extras }}{% else %}{{ defaults.extras }}{% endif %}">
+                            <input type="number" step="any" name="extras" id="extras" required oninput="calculatePrice(this)"
+                                value="{% if price %}{% if price.extras is not none %}{{ price.extras }}{% endif %}{% elif defaults.extras is not none %}{{ defaults.extras }}{% endif %}">
                         </label>
                     </p>
 
                     <p>
                         <label>Uvoz %:<br>
-                            <input type="number" step="any" name="import_percent" id="import_percent"
+                            <input type="number" step="any" min="0" max="100" name="import_percent" id="import_percent" required
                                 oninput="calculatePrice(this)"
-                                value="{% if price %}{{ ((price.import_percent or 0) * 100) | round(2) }}{% else %}{{ defaults.import_percent | round(2) }}{% endif %}">
+                                value="{% if price %}{% if price.import_percent is not none %}{{ (price.import_percent * 100) | round(2) }}{% endif %}{% elif defaults.import_percent is not none %}{{ defaults.import_percent | round(2) }}{% endif %}">
                         </label>
                     </p>
 
                     <p>
                         <label>Domaci transport:<br>
-                            <input type="number" step="any" name="domestic_transport" id="domestic_transport"
+                            <input type="number" step="any" name="domestic_transport" id="domestic_transport" required
                                 oninput="calculatePrice(this)"
-                                value="{% if price %}{{ price.domestic_transport }}{% else %}{{ defaults.domestic_transport }}{% endif %}">
+                                value="{% if price %}{% if price.domestic_transport is not none %}{{ price.domestic_transport }}{% endif %}{% elif defaults.domestic_transport is not none %}{{ defaults.domestic_transport }}{% endif %}">
                         </label>
                     </p>
 
                     <p>
                         <label>Garancija %:<br>
-                            <input type="number" step="any" name="warranty_percent" id="warranty_percent"
+                            <input type="number" step="any" min="0" max="100" name="warranty_percent" id="warranty_percent" required
                                 oninput="calculatePrice(this)"
-                                value="{% if price %}{{ ((price.warranty_percent or 0) * 100) | round(2) }}{% else %}{{ defaults.warranty_percent | round(2) }}{% endif %}">
+                                value="{% if price %}{% if price.warranty_percent is not none %}{{ (price.warranty_percent * 100) | round(2) }}{% endif %}{% elif defaults.warranty_percent is not none %}{{ defaults.warranty_percent | round(2) }}{% endif %}">
                         </label>
                     </p>
                     <p>
                         <label>Servis %:<br>
-                            <input type="number" step="any" name="service_percent" id="service_percent"
+                            <input type="number" step="any" min="0" max="100" name="service_percent" id="service_percent" required
                                 oninput="calculatePrice(this)"
-                                value="{% if price %}{{ ((price.service_percent or 0) * 100) | round(2) }}{% else %}{{ defaults.service_percent | round(2) }}{% endif %}">
+                                value="{% if price %}{% if price.service_percent is not none %}{{ (price.service_percent * 100) | round(2) }}{% endif %}{% elif defaults.service_percent is not none %}{{ defaults.service_percent | round(2) }}{% endif %}">
                         </label>
                     </p>
                     <p>
                         <label>Instalacija:<br>
-                            <input type="number" step="any" name="instalation" id="instalation"
+                            <input type="number" step="any" name="instalation" id="instalation" required
                                 oninput="calculatePrice(this)"
-                                value="{% if price %}{{ price.instalation }}{% else %}{{ defaults.instalation }}{% endif %}">
+                                value="{% if price %}{% if price.instalation is not none %}{{ price.instalation }}{% endif %}{% elif defaults.instalation is not none %}{{ defaults.instalation }}{% endif %}">
                         </label>
                     </p>
                     <p>
                         <label>Obuka:<br>
-                            <input type="number" step="any" name="traning" id="traning" oninput="calculatePrice(this)"
-                                value="{% if price %}{{ price.traning }}{% else %}{{ defaults.traning }}{% endif %}">
+                            <input type="number" step="any" name="traning" id="traning" required oninput="calculatePrice(this)"
+                                value="{% if price %}{% if price.traning is not none %}{{ price.traning }}{% endif %}{% elif defaults.traning is not none %}{{ defaults.traning }}{% endif %}">
                         </label>
                     </p>
                     <p>
                         <label>Ostalo:<br>
-                            <input type="number" step="any" name="other" id="other" oninput="calculatePrice(this)"
-                                value="{% if price %}{{ price.other }}{% else %}{{ defaults.other }}{% endif %}">
+                            <input type="number" step="any" name="other" id="other" required oninput="calculatePrice(this)"
+                                value="{% if price %}{% if price.other is not none %}{{ price.other }}{% endif %}{% elif defaults.other is not none %}{{ defaults.other }}{% endif %}">
                         </label>
                     </p>
 
@@ -186,9 +237,9 @@
                     <h2 style="color: #2ecc71;">{{ _('Final Price and Profit') }}</h2>
                     <p>
                         <label>{{ _('Margin %') }}:<br>
-                            <input type="number" step="any" name="margin_percent" id="margin_percent"
+                            <input type="number" step="any" min="0" max="100" name="margin_percent" id="margin_percent" required
                                 oninput="calculatePrice(this)"
-                                value="{% if price %}{{ ((price.margin_percent or 0) * 100) | round(2) }}{% else %}{{ defaults.margin_percent | round(2) }}{% endif %}">
+                                value="{% if price %}{% if price.margin_percent is not none %}{{ (price.margin_percent * 100) | round(2) }}{% endif %}{% elif defaults.margin_percent is not none %}{{ defaults.margin_percent | round(2) }}{% endif %}">
                         </label>
                     </p>
 
@@ -200,7 +251,7 @@
                     <p>
                         <label>{{ _('Final Price (rounded)') }}:<br>
                             <input type="number" step="any" name="final_price" id="final_price"
-                                oninput="calculatePrice(this)" value="{% if price %}{{ price.final_price }}{% endif %}">
+                                oninput="calculatePrice(this)" value="{% if price %}{% if price.final_price is not none %}{{ price.final_price }}{% endif %}{% elif defaults.final_price is not none %}{{ defaults.final_price }}{% endif %}">
                             <small>{{ _('optional — leave empty to use the calculated price') }}</small>
                         </label>
                     </p>

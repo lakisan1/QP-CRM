@@ -90,7 +90,10 @@ def test_quick_update_page_has_the_percent_input(client):
     # (and with it the percent input) renders.
     product_id = _new_product_with_price("ui", 1000.0)
     try:
-        html = client.get("/pricing/products/quick_update").data.decode()
+        html = client.get(
+            "/pricing/products/quick_update",
+            query_string={"search": "ZZQU ui"},
+        ).data.decode()
         assert 'name="base_price_percent"' in html
         assert 'step="1" name="base_price_percent"' in html
         assert 'placeholder="&plusmn; %"' in html

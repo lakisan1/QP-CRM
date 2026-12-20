@@ -24,7 +24,12 @@
         {% endif %}
     </p>
     <p>
-        <strong>{{ _('Change') }}:</strong> {{ percent_label }}
+        <strong>{{ _('Change') }}:</strong>
+        {% if percent_label %}{{ percent_label }}{% else %}—{% endif %}
+        {% if selected_field_labels %}
+        &nbsp;|&nbsp;
+        <strong>Parametri brenda:</strong> {{ selected_field_labels | join(', ') }}
+        {% endif %}
         &nbsp;|&nbsp;
         <strong>{{ _('Affected products') }}:</strong> {{ previews|length }}
         {% if skipped %}
@@ -45,6 +50,9 @@
             <th scope="col">{{ _('Category') }}</th>
             <th scope="col">{{ _('Purchase Price') }}</th>
             <th scope="col">{{ _('Selling price') }}</th>
+            {% if selected_fields %}
+            <th scope="col">Parametri brenda</th>
+            {% endif %}
         </tr>
         {% for p in previews %}
         <tr>
@@ -62,6 +70,18 @@
                 {% endif %}
                 &rarr; {{ format_amount(p.new_final) }}
             </td>
+            {% if selected_fields %}
+            <td>
+                {% for change in p.param_changes %}
+                <div>
+                    {{ change.label }}:
+                    {% if change.old_pct is not none %}{{ change.old_pct }}%{% else %}—{% endif %}
+                    &rarr;
+                    {% if change.new_pct is not none %}{{ change.new_pct }}%{% else %}—{% endif %}
+                </div>
+                {% endfor %}
+            </td>
+            {% endif %}
         </tr>
         {% endfor %}
     </table>
@@ -72,7 +92,10 @@
         <input type="hidden" name="category" value="{{ category }}">
         <input type="hidden" name="search" value="{{ search }}">
         <input type="hidden" name="stale_price" value="{{ '1' if stale_price else '' }}">
-        <input type="hidden" name="percent" value="{{ percent }}">
+        <input type="hidden" name="percent" value="{{ percent if percent is not none else '' }}">
+        {% for field in selected_fields %}
+        <input type="hidden" name="{{ field }}" value="1">
+        {% endfor %}
         <button type="submit" class="btn btn-success">{{ _('Confirm update') }}</button>
         <a href="{{ back_url }}" class="btn btn-secondary">{{ _('Cancel') }}</a>
     </form>

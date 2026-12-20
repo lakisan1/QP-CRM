@@ -1,0 +1,124 @@
+{% extends "pricing/base.html" %}
+{% block title %}Categories{% endblock %}
+{% block content %}
+<h1>{{ _('Categories') }}</h1>
+
+<div class="category-form-sticky">
+    <div class="card category-form-card">
+        <h2 id="categoryFormTitle">{{ _('Add / Edit Category') }}</h2>
+        <form method="post" class="category-form">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+
+            <div class="category-form-top">
+                <div class="category-form-identity">
+                    <label class="category-form-field category-form-name">
+                        <span>{{ _('Category Name') }}:</span>
+                        <input type="text" name="category" id="category_input" required>
+                    </label>
+                </div>
+                <div class="category-form-actions">
+                    <button type="submit" class="btn btn-success" id="saveCatBtn">Save category</button>
+                    <button type="button" class="btn btn-secondary" onclick="clearCategoryForm()">Clear</button>
+                </div>
+            </div>
+
+            <input type="hidden" name="old_category" id="old_category">
+        </form>
+        <p style="margin: 12px 0 0;">
+            <small>Kategorije služe samo za klasifikaciju, filtere i pretragu. Ne utiču na cenu; cenovni podaci se vezuju za brend i istoriju proizvoda.</small>
+        </p>
+    </div>
+</div>
+
+<div class="table-section card">
+    <div style="margin-bottom: 20px;">
+        <input type="text" id="catSearch" aria-label="{{ _('Search categories') }}"
+            placeholder="{{ _('Search categories...') }}" onkeyup="filterTable()"
+            style="max-width: 300px; margin-bottom: 0;">
+    </div>
+    <table id="catTable">
+        <thead>
+            <tr>
+                <th scope="col">Category</th>
+                <th scope="col" style="width: 120px;">Proizvoda</th>
+                <th scope="col" style="width: 220px;">Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for c in categories %}
+            <tr>
+                <td>{{ c.name }}</td>
+                <td>{{ c.product_count }}</td>
+                <td style="text-align: center;">
+                    <button type="button" class="btn btn-secondary btn-sm cat-edit-btn"
+                            data-category="{{ c.name }}"
+                            style="margin-right: 8px;">Edit</button>
+                    <form action="{{ url_for('pricing.delete_category') }}" method="post"
+                        onsubmit="return confirm('Are you sure you want to delete category \'{{ c.name }}\'?');"
+                        style="display:inline;">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="category_to_delete" value="{{ c.name }}">
+                        <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<script src="{{ url_for('static', filename='js/name_suggest.js') }}"></script>
+<script>
+    const CATEGORY_FORM_TITLE = {{ _('Add / Edit Category')|tojson }};
+    const EDIT_CATEGORY_LABEL = {{ _('Edit Category')|tojson }};
+
+    function clearCategoryForm() {
+        const input = document.getElementById("category_input");
+        const oldInput = document.getElementById("old_category");
+        if (input) input.value = "";
+        if (oldInput) oldInput.value = "";
+        const title = document.getElementById("categoryFormTitle");
+        if (title) title.textContent = CATEGORY_FORM_TITLE;
+        if (input) input.focus();
+    }
+
+    function filterTable() {
+        const input = document.getElementById("catSearch");
+        const filter = (input.value || "").toUpperCase();
+        const table = document.getElementById("catTable");
+        const rows = table.getElementsByTagName("tr");
+        for (let i = 1; i < rows.length; i++) {
+            const cell = rows[i].getElementsByTagName("td")[0];
+            if (!cell) continue;
+            const text = (cell.textContent || cell.innerText);
+            rows[i].style.display = text.toUpperCase().indexOf(filter) > -1 ? "" : "none";
+        }
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+        const input = document.getElementById("category_input");
+        const oldInput = document.getElementById("old_category");
+        if (!input || !oldInput) return;
+        document.querySelectorAll(".cat-edit-btn").forEach(function (button) {
+            button.addEventListener("click", function (e) {
+                e.preventDefault();
+                const name = this.dataset.category || "";
+                input.value = name;
+                oldInput.value = name;
+                const title = document.getElementById("categoryFormTitle");
+                if (title) title.textContent = EDIT_CATEGORY_LABEL + ": " + name;
+                input.focus();
+            });
+        });
+
+        const categoryNames = Array.from(document.querySelectorAll(".cat-edit-btn"))
+            .map(function (button) { return button.dataset.category || ""; })
+            .filter(Boolean);
+        attachNameSuggestions(input, categoryNames, function (name) {
+            const button = Array.from(document.querySelectorAll(".cat-edit-btn"))
+                .find(function (item) { return (item.dataset.category || "") === name; });
+            if (button) button.click();
+        });
+    });
+</script>
+{% endblock %}

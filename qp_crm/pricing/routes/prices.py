@@ -1,12 +1,109 @@
 """Price routes: history, new, edit and delete price entries."""
 
+import math
 from datetime import date
 
 from flask import flash, redirect, render_template, request, url_for
 
 from ..app import apply_rounding, bp, get_db
 from qp_crm.services import price_settings_service
+from qp_crm.services import pricing_defaults_service
 from qp_crm.services import promotion_service
+
+
+# Every cost input is mandatory.  A blank is NOT zero: the user must type an
+# explicit 0 when a cost does not apply.  The four brand-level percentages
+# (import/warranty/service/margin) are the only ones the form may prefill for
+# a product without history; they are still required if the brand has none.
+PRICE_REQUIRED_INPUTS = (
+    "base_price",
+    "extras",
+    "import_percent",
+    "margin_percent",
+    "warranty_percent",
+    "service_percent",
+    "domestic_transport",
+    "instalation",
+    "traning",
+    "other",
+)
+
+PRICE_PERCENT_INPUTS = (
+    "import_percent",
+    "margin_percent",
+    "warranty_percent",
+    "service_percent",
+)
+
+PRICE_FIELD_LABELS = {
+    "base_price": "Cena",
+    "extras": "Dodaci",
+    "import_percent": "Uvoz %",
+    "margin_percent": "Zarada %",
+    "warranty_percent": "Garancija %",
+    "service_percent": "Servis %",
+    "domestic_transport": "Domaći transport",
+    "instalation": "Montaža",
+    "traning": "Obuka",
+    "other": "Ostalo",
+}
+
+
+def _parse_price_form(form):
+    """Parse and validate the shared price form.
+
+    Returns ``(values, error)``.  Blank required fields are errors (an
+    explicit "0" is valid).  Percent fields are validated as 0-100.
+    """
+    values = {}
+    for field in PRICE_REQUIRED_INPUTS:
+        raw = (form.get(field) or "").strip().replace(",", ".")
+        label = PRICE_FIELD_LABELS[field]
+        if raw == "":
+            return None, f"Polje „{label}“ je obavezno (unesi i 0 ako nema troška)."
+        try:
+            value = float(raw)
+        except ValueError:
+            return None, f"Polje „{label}“ mora biti broj."
+        if not math.isfinite(value):
+            return None, f"Polje „{label}“ mora biti konačan broj."
+        if field in PRICE_PERCENT_INPUTS and not (0 <= value <= 100):
+            return None, f"Polje „{label}“ mora biti između 0 i 100."
+        values[field] = value
+
+    final_raw = (form.get("final_price") or "").strip().replace(",", ".")
+    final_value = None
+    if final_raw != "":
+        try:
+            final_value = float(final_raw)
+        except ValueError:
+            return None, "Polje „Finalna cena“ mora biti broj."
+        if not math.isfinite(final_value):
+            return None, "Polje „Finalna cena“ mora biti konačan broj."
+    values["final_price"] = final_value
+    return values, None
+
+
+def _percent_display(value):
+    """Stored fraction -> the percent shown in the form, or None."""
+    return None if value is None else round(float(value) * 100, 2)
+
+
+def _display_price_prefill(price):
+    """Convert a price row to the form's displayed (percent) values."""
+    return {
+        "base_price": price["base_price"],
+        "extras": price["extras"],
+        "import_percent": _percent_display(price["import_percent"]),
+        "margin_percent": _percent_display(price["margin_percent"]),
+        "warranty_percent": _percent_display(price["warranty_percent"]),
+        "service_percent": _percent_display(price["service_percent"]),
+        "domestic_transport": price["domestic_transport"],
+        "instalation": price["instalation"],
+        "traning": price["traning"],
+        "other": price["other"],
+        "final_price": price["final_price"],
+    }
 
 # ---------- PRICES ----------
 
@@ -62,62 +159,26 @@ def new_price(product_id):
         conn.close()
         return "Product not found", 404
 
-    # Load defaults for this product's category (if any)
-    defaults = {
-        "import_percent": 0.0,
-        "margin_percent": 0.0,
-        "domestic_transport": 0.0,
-        "default_extras": 0.0,
-        "warranty_percent": 0.0,
-        "service_percent": 0.0,
-        "instalation": 0.0,
-        "traning": 0.0,
-        "other": 0.0,
-    }
-    if product["category"]:
-        cur.execute("""
-            SELECT * FROM category_pricing_defaults
-            WHERE category = ?;
-        """, (product["category"],))
-        row = cur.fetchone()
-        if row:
-            defaults = {
-                "import_percent": row["import_percent"],
-                "margin_percent": row["margin_percent"],
-                "domestic_transport": row["domestic_transport"],
-                "default_extras": row["default_extras"],
-                "warranty_percent": row["warranty_percent"] or 0,
-                "service_percent": row["service_percent"] or 0,
-                "instalation": row["instalation"] or 0,
-                "traning": row["traning"] or 0,
-                "other": row["other"] or 0,
-            }
-
     if request.method == "POST":
+        values, error = _parse_price_form(request.form)
+        if error:
+            conn.close()
+            flash(error, "error")
+            return redirect(url_for(
+                "pricing.new_price", product_id=product_id))
+
         date_str = request.form.get("date") or date.today().isoformat()
-        base_price = float(request.form.get("base_price") or 0)
-        extras = float(request.form.get("extras") or 0)
-
-        # User inputs percent as e.g. 7 (for 7%), we convert to 0.07
-        import_percent_input = float(request.form.get("import_percent") or 0)
-        margin_percent_input = float(request.form.get("margin_percent") or 0)
-        
-        warranty_percent_input = float(request.form.get("warranty_percent") or 0)
-        service_percent_input = float(request.form.get("service_percent") or 0)
-
-        import_percent = import_percent_input / 100.0
-        margin_percent = margin_percent_input / 100.0
-        warranty_percent = warranty_percent_input / 100.0
-        service_percent = service_percent_input / 100.0
-
-        domestic_transport = float(request.form.get("domestic_transport") or 0)
-        
-        # New absolute costs
-        instalation = float(request.form.get("instalation") or 0)
-        traning = float(request.form.get("traning") or 0)
-        other = float(request.form.get("other") or 0)
-
-        final_price = float(request.form.get("final_price") or 0)
+        base_price = values["base_price"]
+        extras = values["extras"]
+        import_percent = values["import_percent"] / 100.0
+        margin_percent = values["margin_percent"] / 100.0
+        warranty_percent = values["warranty_percent"] / 100.0
+        service_percent = values["service_percent"] / 100.0
+        domestic_transport = values["domestic_transport"]
+        instalation = values["instalation"]
+        traning = values["traning"]
+        other = values["other"]
+        final_price = values["final_price"] or 0.0
 
         base_total = base_price + extras
 
@@ -167,6 +228,57 @@ def new_price(product_id):
         conn.close()
         return redirect(url_for("pricing.list_products"))
 
+    latest_price = pricing_defaults_service.get_latest_price(conn, product_id)
+    brand_defaults = pricing_defaults_service.get_brand_defaults(
+        conn, product["brand"])
+    brand_defaults_display = {
+        field: _percent_display(brand_defaults[field])
+        for field in pricing_defaults_service.BRAND_DEFAULT_FIELDS
+    }
+
+    defaults = {
+        "base_price": None,
+        "extras": None,
+        "import_percent": None,
+        "margin_percent": None,
+        "warranty_percent": None,
+        "service_percent": None,
+        "domestic_transport": None,
+        "instalation": None,
+        "traning": None,
+        "other": None,
+        "final_price": None,
+    }
+    source = "none"
+    source_date = None
+    brand_default_hint = []
+    if latest_price is not None:
+        defaults = _display_price_prefill(latest_price)
+        source = "last_price"
+        source_date = latest_price["date"]
+        for field in pricing_defaults_service.BRAND_DEFAULT_FIELDS:
+            brand_value = brand_defaults[field]
+            if brand_value is None:
+                continue
+            old_value = latest_price[field]
+            if (old_value is None
+                    or abs(float(old_value) - float(brand_value)) > 1e-9):
+                brand_default_hint.append({
+                    "field": field,
+                    "label": pricing_defaults_service.BRAND_DEFAULT_LABELS[field],
+                    "brand_pct": brand_defaults_display[field],
+                    "old_pct": _percent_display(old_value),
+                })
+    else:
+        for field in pricing_defaults_service.BRAND_DEFAULT_FIELDS:
+            if brand_defaults[field] is not None:
+                defaults[field] = brand_defaults_display[field]
+        if any(
+            brand_defaults[field] is not None
+            for field in pricing_defaults_service.BRAND_DEFAULT_FIELDS
+        ):
+            source = "brand"
+
     # Load rounding rules for JS
     cur.execute("SELECT * FROM price_rounding_rules ORDER BY target, limit_val ASC;")
     rules_rows = cur.fetchall()
@@ -176,21 +288,14 @@ def new_price(product_id):
             {'limit': r['limit_val'], 'step': r['step_val'], 'method': r['method']})
 
     conn.close()
-    # When rendering form, show percents as "x 100"
     return render_template(
         "pricing/price_form.html",
         product=product,
-        defaults={
-            "import_percent": defaults["import_percent"] * 100,
-            "margin_percent": defaults["margin_percent"] * 100,
-            "domestic_transport": defaults["domestic_transport"],
-            "extras": defaults["default_extras"],
-            "warranty_percent": (defaults.get("warranty_percent") or 0) * 100,
-            "service_percent": (defaults.get("service_percent") or 0) * 100,
-            "instalation": defaults.get("instalation") or 0,
-            "traning": defaults.get("traning") or 0,
-            "other": defaults.get("other") or 0,
-        },
+        defaults=defaults,
+        source=source,
+        source_date=source_date,
+        brand_default_hint=brand_default_hint,
+        brand_default_values=brand_defaults_display,
         today=date.today().isoformat(),
         price=None,
         rounding_rules=rules_json
@@ -217,29 +322,27 @@ def edit_price(product_id, price_id):
 
     if request.method == "POST":
         action = request.form.get("action") or "save"
+        values, error = _parse_price_form(request.form)
+        if error:
+            conn.close()
+            flash(error, "error")
+            return redirect(url_for(
+                "pricing.edit_price",
+                product_id=product_id, price_id=price_id,
+            ))
+
         date_str = request.form.get("date") or date.today().isoformat()
-        base_price = float(request.form.get("base_price") or 0)
-        extras = float(request.form.get("extras") or 0)
-
-        import_percent_input = float(request.form.get("import_percent") or 0)
-        margin_percent_input = float(request.form.get("margin_percent") or 0)
-        
-        warranty_percent_input = float(request.form.get("warranty_percent") or 0)
-        service_percent_input = float(request.form.get("service_percent") or 0)
-
-        import_percent = import_percent_input / 100.0
-        margin_percent = margin_percent_input / 100.0
-        warranty_percent = warranty_percent_input / 100.0
-        service_percent = service_percent_input / 100.0
-
-        domestic_transport = float(request.form.get("domestic_transport") or 0)
-        
-        # New absolute costs
-        instalation = float(request.form.get("instalation") or 0)
-        traning = float(request.form.get("traning") or 0)
-        other = float(request.form.get("other") or 0)
-        
-        final_price = float(request.form.get("final_price") or 0)
+        base_price = values["base_price"]
+        extras = values["extras"]
+        import_percent = values["import_percent"] / 100.0
+        margin_percent = values["margin_percent"] / 100.0
+        warranty_percent = values["warranty_percent"] / 100.0
+        service_percent = values["service_percent"] / 100.0
+        domestic_transport = values["domestic_transport"]
+        instalation = values["instalation"]
+        traning = values["traning"]
+        other = values["other"]
+        final_price = values["final_price"] or 0.0
 
         # Discount inputs
         base_total = base_price + extras
@@ -329,37 +432,6 @@ def edit_price(product_id, price_id):
         conn.close()
         return redirect(url_for("pricing.list_products"))
 
-    # GET – load category defaults (not critical for edit, but ok)
-    defaults = {
-        "import_percent": 0.0,
-        "margin_percent": 0.0,
-        "domestic_transport": 0.0,
-        "default_extras": 0.0,
-        "warranty_percent": 0.0,
-        "service_percent": 0.0,
-        "instalation": 0.0,
-        "traning": 0.0,
-        "other": 0.0,
-    }
-    if product["category"]:
-        cur.execute("""
-            SELECT * FROM category_pricing_defaults
-            WHERE category = ?;
-        """, (product["category"],))
-        row = cur.fetchone()
-        if row:
-            defaults = {
-                "import_percent": row["import_percent"],
-                "margin_percent": row["margin_percent"],
-                "domestic_transport": row["domestic_transport"],
-                "default_extras": row["default_extras"],
-                "warranty_percent": row["warranty_percent"] or 0,
-                "service_percent": row["service_percent"] or 0,
-                "instalation": row["instalation"] or 0,
-                "traning": row["traning"] or 0,
-                "other": row["other"] or 0,
-            }
-
     # Load rounding rules for JS
     cur.execute("SELECT * FROM price_rounding_rules ORDER BY target, limit_val ASC;")
     rules_rows = cur.fetchall()
@@ -372,17 +444,7 @@ def edit_price(product_id, price_id):
     return render_template(
         "pricing/price_form.html",
         product=product,
-        defaults={
-            "import_percent": defaults["import_percent"] * 100,
-            "margin_percent": defaults["margin_percent"] * 100,
-            "domestic_transport": defaults["domestic_transport"],
-            "extras": defaults["default_extras"],
-            "warranty_percent": (defaults.get("warranty_percent") or 0) * 100,
-            "service_percent": (defaults.get("service_percent") or 0) * 100,
-            "instalation": defaults.get("instalation") or 0,
-            "traning": defaults.get("traning") or 0,
-            "other": defaults.get("other") or 0,
-        },
+        defaults={},
         today=price["date"],
         price=price,
         rounding_rules=rules_json

@@ -2,6 +2,9 @@
 {% block title %}Brands{% endblock %}
 
 {% block content %}
+{% macro pct(value) -%}
+{% if value is not none %}{{ (value * 100) | round(2) }}{% endif %}
+{%- endmacro %}
 <h1>Brands</h1>
 
 {% if error %}
@@ -12,26 +15,102 @@
 
 <div class="brand-form-sticky">
     <div class="card brand-form-card">
-        <h2>Add / edit brand</h2>
+        <h2 id="brandFormTitle">Add brand</h2>
         <form method="post" class="brand-form-inline">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-            <label class="brand-form-field">
+            <label class="brand-form-field" style="flex: 1 1 100%;">
                 <span>Brand name:</span>
                 <input type="text" name="name" id="brand_name" required>
             </label>
-            <label class="brand-form-field brand-form-about">
+            <div style="display: flex; flex-wrap: wrap; gap: 12px; flex: 1 1 100%;">
+                <label class="brand-form-field" style="flex: 0 1 150px;">
+                    <span>Uvoz %:</span>
+                    <input type="number" step="any" min="0" max="100" inputmode="decimal"
+                        name="import_percent" id="brand_import_percent" placeholder="npr. 20">
+                </label>
+                <label class="brand-form-field" style="flex: 0 1 150px;">
+                    <span>Gar. %:</span>
+                    <input type="number" step="any" min="0" max="100" inputmode="decimal"
+                        name="warranty_percent" id="brand_warranty_percent" placeholder="npr. 0">
+                </label>
+                <label class="brand-form-field" style="flex: 0 1 150px;">
+                    <span>Ser. %:</span>
+                    <input type="number" step="any" min="0" max="100" inputmode="decimal"
+                        name="service_percent" id="brand_service_percent" placeholder="npr. 0">
+                </label>
+                <label class="brand-form-field" style="flex: 0 1 150px;">
+                    <span>Zarada %:</span>
+                    <input type="number" step="any" min="0" max="100" inputmode="decimal"
+                        name="margin_percent" id="brand_margin_percent" placeholder="npr. 50">
+                </label>
+            </div>
+            <label class="brand-form-field brand-form-about" style="flex: 1 1 100%;">
                 <span>O proizvođaču:</span>
                 <textarea name="about" id="brand_about" rows="2"
                           placeholder="Kratak opis proizvođača (opciono)"></textarea>
             </label>
             <input type="hidden" name="old_name" id="old_name">
-            <div class="brand-form-actions">
+            <div class="brand-form-actions" style="flex: 1 1 100%;">
                 <button type="submit" class="btn btn-success" id="saveBrandBtn">Save brand</button>
                 <button type="button" class="btn btn-secondary" onclick="clearBrandForm()">Clear</button>
             </div>
         </form>
     </div>
 </div>
+
+{% if suggestion_rows %}
+<div class="card">
+    <h2 style="margin-top: 0;">Predlozi iz istorije</h2>
+    <p style="margin-top: 0;">
+        Predlog je izveden iz poslednje sačuvane cene svakog proizvoda ovog brenda.
+        Ništa se ne upisuje dok ne potvrdiš; prazna polja koja nemaju nedvosmislen predlog ostaju za ručni unos.
+    </p>
+    <table class="larg-table product-table">
+        <thead>
+            <tr>
+                <th scope="col">Brand</th>
+                <th scope="col">Predlog</th>
+                <th scope="col" style="width: 200px;">Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in suggestion_rows %}
+            <tr>
+                <td>{{ row.name }}</td>
+                <td>
+                    {% for item in row.fields %}
+                    {% set s = item.suggestion %}
+                    <div style="margin-bottom: 4px;">
+                        <strong>{{ item.label }}:</strong>
+                        {% if s.value is not none %}
+                            {{ (s.value * 100) | round(2) }}% ({{ s.count }}/{{ s.total }})
+                        {% elif s.ambiguous %}
+                            nerešeno:
+                            {% for alt in s.alternatives %}
+                                {{ (alt.value * 100) | round(2) }}% ({{ alt.count }}){% if not loop.last %} / {% endif %}
+                            {% endfor %}
+                        {% else %}
+                            nema podataka
+                        {% endif %}
+                        {% if s.invalid %}
+                        <span class="stale-pill" style="font-size: 11px;">{{ s.invalid }} nevažećih vrednosti</span>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </td>
+                <td style="text-align: center;">
+                    <form method="post" action="{{ url_for('pricing.apply_brand_suggestions') }}">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="brand_name" value="{{ row.name }}">
+                        <button type="submit" class="btn btn-secondary btn-sm">Popuni prazna polja</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
 
 <div class="table-section card">
     <div style="margin-bottom: 20px;">
@@ -44,6 +123,10 @@
         <thead>
             <tr>
                 <th scope="col">Brand</th>
+                <th scope="col">Uvoz %</th>
+                <th scope="col">Gar. %</th>
+                <th scope="col">Ser. %</th>
+                <th scope="col">Zarada %</th>
                 <th scope="col">O proizvođaču</th>
                 <th scope="col">Action</th>
             </tr>
@@ -52,15 +135,23 @@
             {% for b in brands %}
             <tr>
                 <td>{{ b.name }}</td>
+                <td>{{ pct(b.import_percent) or '—' }}</td>
+                <td>{{ pct(b.warranty_percent) or '—' }}</td>
+                <td>{{ pct(b.service_percent) or '—' }}</td>
+                <td>{{ pct(b.margin_percent) or '—' }}</td>
                 <td style="white-space: pre-wrap;">{{ b.about or '' }}</td>
                 <td style="text-align: center;">
                     <button type="button" class="btn btn-secondary btn-sm brand-edit-btn"
                             data-name="{{ b.name }}" data-about="{{ b.about or '' }}"
+                            data-import-percent="{{ pct(b.import_percent) }}"
+                            data-warranty-percent="{{ pct(b.warranty_percent) }}"
+                            data-service-percent="{{ pct(b.service_percent) }}"
+                            data-margin-percent="{{ pct(b.margin_percent) }}"
                             style="margin-right: 8px;">Edit</button>
                     <form action="{{ url_for('pricing.delete_brand') }}" method="post"
                         onsubmit="return confirm('Are you sure you want to delete brand \'{{ b.name }}\'?');"
                         style="display:inline;">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="brand_to_delete" value="{{ b.name }}">
                         <button type="submit" class="btn btn-danger btn-sm">Delete</button>
                     </form>
@@ -71,6 +162,7 @@
     </table>
 </div>
 
+<script src="{{ url_for('static', filename='js/name_suggest.js') }}"></script>
 <script>
     function clearBrandForm() {
         const nameInput = document.getElementById("brand_name");
@@ -81,7 +173,14 @@
         if (nameInput) nameInput.value = "";
         if (oldNameInput) oldNameInput.value = "";
         if (aboutInput) aboutInput.value = "";
+        ["import_percent", "warranty_percent", "service_percent", "margin_percent"]
+            .forEach(function (field) {
+                const el = document.getElementById("brand_" + field);
+                if (el) el.value = "";
+            });
         if (saveBtn) saveBtn.innerText = "Save brand";
+        const title = document.getElementById("brandFormTitle");
+        if (title) title.textContent = "Add brand";
         if (nameInput) nameInput.focus();
     }
 
@@ -117,12 +216,28 @@
 
                 const saveBtn = document.getElementById("saveBrandBtn");
                 if (saveBtn) saveBtn.innerText = "Save changes";
+                const title = document.getElementById("brandFormTitle");
+                if (title) title.textContent = "Edit brand: " + brand;
 
                 nameInput.value = brand;
                 oldNameInput.value = brand;  // remember original
                 if (aboutInput) aboutInput.value = this.dataset.about || "";
+                ["import_percent", "warranty_percent", "service_percent", "margin_percent"]
+                    .forEach(function (field) {
+                        const el = document.getElementById("brand_" + field);
+                        if (el) el.value = this.dataset[field.replace("_percent", "") + "Percent"] || "";
+                    });
                 nameInput.focus();
             });
+        });
+
+        const brandNames = Array.from(document.querySelectorAll(".brand-edit-btn"))
+            .map(function (button) { return button.dataset.name || ""; })
+            .filter(Boolean);
+        attachNameSuggestions(nameInput, brandNames, function (name) {
+            const button = Array.from(document.querySelectorAll(".brand-edit-btn"))
+                .find(function (item) { return (item.dataset.name || "") === name; });
+            if (button) button.click();
         });
     });
 </script>

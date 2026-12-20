@@ -120,8 +120,8 @@ def test_quick_update_page_shows_the_bulk_form(client, make_product):
     assert 'step="1" name="percent"' in html
     assert "/pricing/products/quick_update_bulk" in html
     assert "Review changes" in html
-    # A product category that has no category_pricing_defaults row must still
-    # be selectable in the filter (otherwise this bulk scope is unreachable).
+    # A product category that is not in the taxonomy table must still be
+    # selectable in the filter (otherwise this bulk scope is unreachable).
     assert f'<option value="{CAT_A}"' in html
 
 

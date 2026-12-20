@@ -48,6 +48,21 @@ def _drop(product_id):
         conn.close()
 
 
+def _add_price(product_id, base_price=1000.0):
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT INTO prices (product_id, date, base_price, extras, "
+            "import_percent, margin_percent, warranty_percent, service_percent, "
+            "domestic_transport, instalation, traning, other) "
+            "VALUES (?, '2026-01-01', ?, 0, 0, 0.4, 0, 0, 0, 0, 0, 0);",
+            (product_id, base_price),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 @pytest.fixture(scope="module")
 def client():
     return login_client(app.test_client(), "pricing")
@@ -86,9 +101,12 @@ def test_pages_are_wired_for_live_search(client, path, count_id):
     "/sale/pricelist",
 ])
 def test_partial_returns_only_the_result_fragment(client, make_product, path):
-    make_product("ZZLIVE Alpha")
+    alpha_id = make_product("ZZLIVE Alpha")
     make_product("ZZLIVE Beta")
     make_product("ZZLIVE Other", brand=OTHER_BRAND)
+    if path.endswith("quick_update"):
+        # Quick Update only offers the row form when a price history exists.
+        _add_price(alpha_id)
 
     resp = client.get(path, query_string={
         "brand": BRAND,

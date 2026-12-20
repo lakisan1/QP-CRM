@@ -33,7 +33,9 @@ Easy to add photos to products.\
 Manage your product catalog with precision. Calculate margins, track base costs, and visualize profit with color-coded alerts.
 - **Dynamic Calculation**: Automatic rounding and margin-based pricing.
 - **Price History**: Keep track of every price change over time.
-- **Quick Price Update**: Update prices for multiple products on one page.
+- **Smart Price Prefill**: A new price for an existing product starts from its previous price. The first price for a new product prefills import %, warranty %, service %, and margin % from the brand; all other fields stay blank and must be entered explicitly (0 is allowed). Brand defaults are editable in Brands, with deterministic suggestions from price history.
+- **Quick Price Update**: Update purchase prices and brand-level parameters for every product matching a brand/category filter, with a preview before applying.
+- **Categories as Taxonomy**: Categories are used only for classification, filtering and search. Pricing defaults live on the brand and in each product's price history, not on categories.
 - **Bulk Import/Export**: Import and Export your database with ease.
 - **Price Comparison**: Compare prices of products or different offers.
 - **Filters**: Advanced filtering for products or offers.
@@ -46,7 +48,7 @@ Seamlessly add products.
 Easy price calculation and editing.
 ![Edit Price](README_Images/PriceApp/EditPrice.png)
 
-Presets from category and brand.
+Price defaults come from the brand and each product's previous price — categories are only for classification and filtering.
 
 ### 📄 Offer App
 

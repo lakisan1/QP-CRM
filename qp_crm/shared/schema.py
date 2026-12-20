@@ -48,7 +48,7 @@ import sqlite3
 # ---------------------------------------------------------------------------
 
 def create_pricing_tables(cur):
-    """products, category_pricing_defaults, brands, global_settings (+seed),
+    """products, categories, brands, global_settings (+seed),
     site_products, prices. Verbatim from pricing/app.py init_db."""
 
     # Products table
@@ -66,7 +66,7 @@ def create_pricing_tables(cur):
             extra_url_1 TEXT,        -- optional website-only links (2026-12-15)
             extra_url_2 TEXT,
             extra_url_3 TEXT,
-            product_code TEXT,       -- optional external ID / catalogue code (offer-invisible)
+            product_code TEXT,       -- optional external ID / catalogue code (shown in offer picker labels; never in offer items)
             item_type TEXT NOT NULL DEFAULT 'proizvod',  -- ITEM_TYPES: proizvod|usluga|
                                      -- softver|deo|dodatna_oprema
             tracking_regime TEXT NOT NULL DEFAULT 'untracked',
@@ -89,27 +89,27 @@ def create_pricing_tables(cur):
         );
     """)
 
-    # Category defaults table
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS category_pricing_defaults (
-            category TEXT PRIMARY KEY,
-            import_percent REAL,        -- e.g. 0.07 for 7%
-            margin_percent REAL,        -- e.g. 0.40 for 40%
-            domestic_transport REAL,    -- fixed cost per unit
-            default_extras REAL,        -- extra costs per unit
-            warranty_percent REAL,
-            service_percent REAL,
-            instalation REAL,
-            traning REAL,
-            other REAL
-        );
-    """)
+    # Categories (pure taxonomy, 2026-12-20).  The old
+    # category_pricing_defaults table mixed "what the product is" with
+    # pricing coefficients; pricing defaults now live on the brand and in
+    # each product's price history.  The legacy table is intentionally not
+    # created for fresh databases (legacy DBs keep it as an inert leftover
+    # and migrate_pricing copies its category names into categories).
+    create_categories_table(cur)
 
     # Brands table
     cur.execute("""
         CREATE TABLE IF NOT EXISTS brands (
             name TEXT PRIMARY KEY,
-            about TEXT                     -- "O proizvođaču" (future device/site data)
+            about TEXT,                    -- "O proizvođaču" (future device/site data)
+            -- Brand-level pricing defaults (2026-12-20), stored as
+            -- fractions (0.20 = 20%).  NULL means "not set": the price
+            -- form requires the user to enter a value instead of silently
+            -- falling back to zero.
+            import_percent REAL,
+            warranty_percent REAL,
+            service_percent REAL,
+            margin_percent REAL
         );
     """)
 
@@ -184,6 +184,49 @@ def create_pricing_tables(cur):
     create_product_promotions(cur)
     create_site_price_sync_tables(cur)
     create_site_sync_dismissals(cur)
+
+
+def create_categories_table(cur):
+    """Pure product taxonomy (2026-12-20).
+
+    Categories are names only: they classify/search/group products and no
+    longer carry pricing coefficients.  Pricing defaults live on brands
+    (import/warranty/service/margin) and in each product's price history
+    (base price, extras, transport, installation, training, other).
+    """
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS categories (
+            name TEXT PRIMARY KEY
+        );
+    """)
+
+
+def migrate_categories(cur):
+    """Populate the categories taxonomy from product rows and the retired
+    category_pricing_defaults table (if a legacy DB still has it).
+
+    Idempotent: INSERT OR IGNORE makes repeated boots a no-op.  The old
+    table is left in place untouched so a rollback to the previous version
+    still has its data; no current code reads it.
+    """
+    create_categories_table(cur)
+    cur.execute("""
+        INSERT OR IGNORE INTO categories (name)
+        SELECT DISTINCT category
+        FROM products
+        WHERE category IS NOT NULL AND category != '';
+    """)
+    has_legacy = cur.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'category_pricing_defaults';"
+    ).fetchone()
+    if has_legacy:
+        cur.execute("""
+            INSERT OR IGNORE INTO categories (name)
+            SELECT DISTINCT category
+            FROM category_pricing_defaults
+            WHERE category IS NOT NULL AND category != '';
+        """)
 
 
 # ---------------------------------------------------------------------------
@@ -716,6 +759,18 @@ def migrate_pricing(cur):
     add_column_if_missing(cur, "site_products", "sku TEXT")
     # brands.about ("O proizvođaču") for older DBs
     add_column_if_missing(cur, "brands", "about TEXT")
+    # Brand-level pricing defaults (2026-12-20). NULL = not set; the UI
+    # requires an explicit value instead of treating a missing default as 0.
+    for col_name in (
+        "import_percent", "warranty_percent",
+        "service_percent", "margin_percent",
+    ):
+        add_column_if_missing(cur, "brands", f"{col_name} REAL")
+
+    # Categories become a pure name list.  Copy every known category name
+    # into it once; the retired category_pricing_defaults table is kept as
+    # an inert leftover for rollback compatibility, never read again.
+    migrate_categories(cur)
 
     # prices discount columns for legacy DBs (was duplicated in init_db AND
     # migrate_schema; single copy now)
@@ -726,7 +781,7 @@ def migrate_pricing(cur):
     ):
         add_column_if_missing(cur, "prices", f"{col_name} {col_type}")
 
-    # 1. Add columns to category_pricing_defaults if missing
+    # 1. Price coefficient columns added after the original prices CREATE
     new_cols = [
         ("warranty_percent", "REAL"),
         ("service_percent", "REAL"),
@@ -734,9 +789,6 @@ def migrate_pricing(cur):
         ("traning", "REAL"),
         ("other", "REAL")
     ]
-    for col_name, col_type in new_cols:
-        add_column_if_missing(cur, "category_pricing_defaults", f"{col_name} {col_type}")
-
     # 2. Add columns to prices if missing
     for col_name, col_type in new_cols:
         add_column_if_missing(cur, "prices", f"{col_name} {col_type}")
@@ -762,7 +814,8 @@ def migrate_pricing(cur):
     add_column_if_missing(cur, "products", "extra_url_2 TEXT")
     add_column_if_missing(cur, "products", "extra_url_3 TEXT")
     # 3d. Optional external product ID / catalogue code (vendor sku, kataloški
-    # broj). Free text, empty-as-NULL, offer-invisible like 3c.
+    # broj). Free text, empty-as-NULL. Shown in the offer product picker
+    # labels, but never copied into offer item snapshots or PDFs.
     add_column_if_missing(cur, "products", "product_code TEXT")
     # 3d-2. Structured product description (user request 2026-12-15). NULL
     # means a legacy free-text description; a JSON object means the structured

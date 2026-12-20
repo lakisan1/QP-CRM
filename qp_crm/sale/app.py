@@ -11,6 +11,7 @@ from qp_crm.shared.utils import format_amount
 from qp_crm.shared.schema import ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_VALUES
 from qp_crm.shared.web import get_theme, register_product_image, require_module
 from qp_crm.services import product_catalog_service as catalog
+from qp_crm.services import category_service
 from qp_crm.services import price_settings_service
 from qp_crm.services import promotion_service
 
@@ -230,14 +231,8 @@ def list_sale():
         brand_rows = cur.fetchall()
         brand_options = [row["brand"] for row in brand_rows]
 
-        # Categories for dropdown (from category defaults)
-        cur.execute("""
-            SELECT category
-            FROM category_pricing_defaults
-            ORDER BY category;
-        """)
-        cat_rows = cur.fetchall()
-        category_options = [row["category"] for row in cat_rows]
+        # Categories for dropdown (pure taxonomy; no pricing role)
+        category_options = category_service.list_names(cur)
 
 
     except sqlite3.OperationalError:
