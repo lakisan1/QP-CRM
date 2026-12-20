@@ -171,3 +171,36 @@ def test_brand_name_field_shows_suggestions_and_clearly_enters_edit(client):
     js = client.get("/static/js/name_suggest.js")
     assert js.status_code == 200
     assert "attachNameSuggestions" in js.data.decode()
+
+
+def test_brand_edit_button_carries_all_current_values(client):
+    name = "ZZEDITVALUES"
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO brands "
+            "(name, about, import_percent, warranty_percent, service_percent, margin_percent) "
+            "VALUES (?, 'Trenutni opis', 0.2, 0.05, 0.1, 0.45);",
+            (name,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        html = client.get("/pricing/brands").data.decode()
+        assert f'data-name="{name}"' in html
+        assert 'data-import-percent="20.0"' in html
+        assert 'data-warranty-percent="5.0"' in html
+        assert 'data-service-percent="10.0"' in html
+        assert 'data-margin-percent="45.0"' in html
+        # The handler must read the captured button dataset (not `this`
+        # inside the nested forEach), otherwise the fields stay empty.
+        assert "const data = this.dataset;" in html
+        assert 'data[field.replace("_percent", "") + "Percent"]' in html
+    finally:
+        conn = get_db()
+        try:
+            conn.execute("DELETE FROM brands WHERE name = ?;", (name,))
+            conn.commit()
+        finally:
+            conn.close()
