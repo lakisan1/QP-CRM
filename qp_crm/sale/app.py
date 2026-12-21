@@ -11,7 +11,6 @@ from qp_crm.shared.utils import format_amount
 from qp_crm.shared.schema import ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_VALUES
 from qp_crm.shared.web import get_theme, register_product_image, require_module
 from qp_crm.services import product_catalog_service as catalog
-from qp_crm.services import category_service
 from qp_crm.services import price_settings_service
 from qp_crm.services import promotion_service
 
@@ -147,6 +146,14 @@ def list_sale():
             price_settings_service.cutoff_date(stale_settings)
             if stale_price_enabled else None)
 
+        scope_clauses, scope_params = catalog.active_scope("p")
+        brand_options, category_options, brand_filter, category_filter = (
+            catalog.brand_category_filter_options(
+                cur, brand_filter, category_filter,
+                scope_clauses=scope_clauses, scope_params=scope_params))
+        session["sale_filter_brand"] = brand_filter
+        session["sale_filter_category"] = category_filter
+
         # Fetch default items per page
         cur.execute("SELECT value FROM global_settings WHERE key = 'default_items_per_page';")
         row = cur.fetchone()
@@ -184,7 +191,7 @@ def list_sale():
         # The public catalogue only offers usable articles. A merged-away
         # source is never a separate product; temporary/inactive stay visible
         # in pricing and history, not here.
-        where_clauses, params = catalog.active_scope("p")
+        where_clauses, params = list(scope_clauses), list(scope_params)
         if brand_filter:
             where_clauses.append("p.brand = ?")
             params.append(brand_filter)
@@ -224,19 +231,6 @@ def list_sale():
 
         cur.execute(query, params)
         products = cur.fetchall()
-
-        # Distinct brands for dropdown
-        cur.execute("""
-            SELECT DISTINCT brand
-            FROM products
-            WHERE brand IS NOT NULL AND brand != ''
-            ORDER BY brand;
-        """)
-        brand_rows = cur.fetchall()
-        brand_options = [row["brand"] for row in brand_rows]
-
-        # Categories for dropdown (pure taxonomy; no pricing role)
-        category_options = category_service.list_names(cur)
 
 
     except sqlite3.OperationalError:

@@ -5,7 +5,6 @@ from flask import jsonify, redirect, render_template, request, session, url_for
 
 from ..app import bp, get_country_list, get_db, get_mandatory_fields, recalc_totals
 from qp_crm.services import contact_service
-from qp_crm.services import category_service
 from qp_crm.services import price_settings_service
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services.offer_service import renumber_offer_items
@@ -849,6 +848,14 @@ def edit_offer(offer_id):
     # which product should be pre-selected in dropdown (after quick-add)
     selected_product_id = request.args.get("product_id")
 
+    scope_clauses, scope_params = catalog.active_scope("p")
+    brand_options, category_options, brand_filter, category_filter = (
+        catalog.brand_category_filter_options(
+            cur, brand_filter, category_filter,
+            scope_clauses=scope_clauses, scope_params=scope_params))
+    session["offer_edit_filter_brand"] = brand_filter
+    session["offer_edit_filter_category"] = category_filter
+
     # Build products query with optional filters (and latest price)
     query = """
         SELECT
@@ -874,7 +881,7 @@ def edit_offer(offer_id):
             ) AS latest_price_date
         FROM products p
     """
-    clauses, params = catalog.active_scope("p")
+    clauses, params = list(scope_clauses), list(scope_params)
 
     if brand_filter:
         clauses.append("p.brand = ?")
@@ -901,19 +908,6 @@ def edit_offer(offer_id):
         product["price_is_stale"] = price_settings_service.is_stale_price(
             product.get("latest_price_date"), stale_settings)
 
-
-    # Brand options for dropdown
-    cur.execute("""
-        SELECT DISTINCT brand
-        FROM products
-        WHERE brand IS NOT NULL AND brand != ''
-        ORDER BY brand;
-    """)
-    brand_rows = cur.fetchall()
-    brand_options = [row["brand"] for row in brand_rows]
-
-    # Category options for dropdown (pure taxonomy; no pricing role)
-    category_options = category_service.list_names(cur)
 
     # Fetch presets for dropdowns
     cur.execute("SELECT * FROM text_presets ORDER BY name ASC;")

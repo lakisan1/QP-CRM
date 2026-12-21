@@ -97,6 +97,77 @@ def warehouse_scope(alias="p", include_inactive=False):
     return scope_clauses(alias, statuses)
 
 
+def brand_category_filter_options(cur, brand="", category="", *,
+                                  scope_clauses=None, scope_params=None):
+    """Cascading brand/category filter choices for list pages.
+
+    Returns ``(brand_options, category_options, brand, category)``.
+
+    * with a brand selected, categories are limited to categories that
+      actually occur on products of that brand;
+    * with a category selected, brands are limited to brands that actually
+      occur in that category;
+    * with neither selected, both lists are the full scope (all categories
+      come from the taxonomy + product rows, as before).
+
+    When both are present but the pair has no product, the category is
+    dropped (brand wins), so the UI never shows an impossible combination.
+    Callers persist the returned values to their session when needed.
+    """
+    base_clauses = list(scope_clauses or [])
+    base_params = list(scope_params or [])
+    brand = (brand or "").strip()
+    category = (category or "").strip()
+
+    def _distinct(column, extra_clauses, extra_params, order_column):
+        clauses = base_clauses + extra_clauses
+        sql = "SELECT DISTINCT " + column + " FROM products p"
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY " + order_column + ";"
+        cur.execute(sql, base_params + list(extra_params))
+        return [row[0] for row in cur.fetchall()]
+
+    def _categories_for_brand(name):
+        return _distinct(
+            "p.category",
+            ["p.brand = ?", "p.category IS NOT NULL", "p.category != ''"],
+            [name],
+            "p.category",
+        )
+
+    def _brands_for_category(name):
+        return _distinct(
+            "p.brand",
+            ["p.category = ?", "p.brand IS NOT NULL", "p.brand != ''"],
+            [name],
+            "p.brand",
+        )
+
+    if brand:
+        category_options = _categories_for_brand(brand)
+        if category and category not in category_options:
+            category = ""
+    else:
+        category_options = None
+
+    if category:
+        brand_options = _brands_for_category(category)
+    else:
+        brand_options = _distinct(
+            "p.brand",
+            ["p.brand IS NOT NULL", "p.brand != ''"],
+            [],
+            "p.brand",
+        )
+
+    if category_options is None:
+        from qp_crm.services import category_service
+        category_options = category_service.list_names(cur)
+
+    return brand_options, category_options, brand, category
+
+
 def name_or_alias_condition(alias, term, params):
     """Search by product name, alias, product code, or numeric product id.
 

@@ -145,16 +145,13 @@ def search_contacts(term="", limit=30):
         conn.close()
 
 
-def filter_options():
-    """Brand + category values for the table's filter selects."""
+def filter_options(brand=None, category=None):
+    """Cascading brand + category values for the table's filter selects."""
+    from qp_crm.services import product_catalog_service as catalog
     conn = get_db()
     try:
-        brands = [r["brand"] for r in conn.execute(
-            "SELECT DISTINCT brand FROM products "
-            "WHERE brand IS NOT NULL AND TRIM(brand) <> '' ORDER BY brand;")]
-        categories = [r["category"] for r in conn.execute(
-            "SELECT DISTINCT category FROM products "
-            "WHERE category IS NOT NULL AND TRIM(category) <> '' ORDER BY category;")]
+        brands, categories, _, _ = catalog.brand_category_filter_options(
+            conn.cursor(), brand or "", category or "")
         return {"brands": brands, "categories": categories}
     finally:
         conn.close()
@@ -305,6 +302,18 @@ def list_device_groups(status=None, brand=None, category=None, search="",
     Pagination is by PRODUCT GROUP (see the 2026-12-10 request); the qty
     products count as groups too.
     """
+    # Cascading filter options: a brand limits the category list to its own
+    # categories and a category limits the brand list to brands that have it.
+    from qp_crm.services import product_catalog_service as catalog
+    opt_conn = get_db()
+    try:
+        brand_options, category_options, brand, category = (
+            catalog.brand_category_filter_options(
+                opt_conn.cursor(), brand or "", category or ""))
+    finally:
+        opt_conn.close()
+    filter_options_data = {"brands": brand_options, "categories": category_options}
+
     clauses, params, explicit_status = _query_filters(
         status, brand, category, search, include_delivered, product_id,
         customer_contact_id)
@@ -438,7 +447,8 @@ def list_device_groups(status=None, brand=None, category=None, search="",
             "total_devices": total_devices, "total_groups": total_groups,
             "page": page, "per_page": per_page or max(total_groups, 1),
             "total_pages": total_pages, "stats": device_stats(),
-            "filter_options": filter_options()}
+            "filter_options": filter_options_data,
+            "brand_filter": brand, "category_filter": category}
 
 
 def device_stats():

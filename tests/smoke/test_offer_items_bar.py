@@ -59,9 +59,26 @@ def test_items_bar_is_above_a_full_width_table():
 def test_active_filters_render_chips():
     client = login_client(app.test_client(), "admin")
     offer_id = _make_offer()
-    html = client.get(
-        f"/offer/offers/{offer_id}/edit?brand=Hofmann&category=Geodyna"
-    ).get_data(as_text=True)
-    assert "filter-chip" in html
-    assert "Brend: Hofmann" in html
-    assert "Kategorija: Geodyna" in html
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "INSERT INTO products (name, brand, category, item_type) "
+            "VALUES ('ZZBAR Filter Product', 'Hofmann', 'Geodyna', 'proizvod');")
+        product_id = cur.lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        html = client.get(
+            f"/offer/offers/{offer_id}/edit?brand=Hofmann&category=Geodyna"
+        ).get_data(as_text=True)
+        assert "filter-chip" in html
+        assert "Brend: Hofmann" in html
+        assert "Kategorija: Geodyna" in html
+    finally:
+        conn = get_db()
+        try:
+            conn.execute("DELETE FROM products WHERE id = ?;", (product_id,))
+            conn.commit()
+        finally:
+            conn.close()

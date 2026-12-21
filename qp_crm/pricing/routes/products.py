@@ -290,23 +290,15 @@ def _insert_price_row(cur, product_id, date_str, values):
     ))
 
 
-def _product_filter_options(cur):
-    """Brand/category dropdowns shared by the product list and quick update.
+def _product_filter_options(cur, brand_filter="", category_filter=""):
+    """Cascading brand/category dropdowns for the product list / quick update.
 
-    Categories come from the pure taxonomy table plus any category still
-    found only on product rows, so legacy/API-created categories remain
-    selectable for filtering and bulk updates.
+    A selected brand limits the category choices to that brand's categories;
+    a selected category limits the brand choices to that category's brands.
     """
-    cur.execute("""
-        SELECT DISTINCT brand
-        FROM products
-        WHERE brand IS NOT NULL AND brand != ''
-        ORDER BY brand;
-    """)
-    brand_options = [row["brand"] for row in cur.fetchall()]
-
-    category_options = category_service.list_names(cur)
-    return brand_options, category_options
+    return catalog.brand_category_filter_options(
+        cur, brand_filter, category_filter,
+        scope_clauses=["p.merged_into IS NULL"])
 
 
 def _bulk_price_rows(conn, brand, category, search, stale_price=False):
@@ -537,6 +529,11 @@ def list_products():
         price_settings_service.cutoff_date(stale_settings)
         if stale_price_enabled else None)
 
+    brand_options, category_options, brand_filter, category_filter = (
+        _product_filter_options(cur, brand_filter, category_filter))
+    session["products_filter_brand"] = brand_filter
+    session["products_filter_category"] = category_filter
+
     # Fetch default items per page
     cur.execute("SELECT value FROM global_settings WHERE key = 'default_items_per_page';")
     row = cur.fetchone()
@@ -639,12 +636,10 @@ def list_products():
         "total_pages": total_pages,
         "total_count": total_count,
     }
-    if not partial:
-        brand_options, category_options = _product_filter_options(cur)
-        context.update(
-            brand_options=brand_options,
-            category_options=category_options,
-        )
+    context.update(
+        brand_options=brand_options,
+        category_options=category_options,
+    )
 
     conn.close()
     template = ("pricing/_products_results.html" if partial
@@ -699,6 +694,11 @@ def quick_update_products():
     stale_price_cutoff = (
         price_settings_service.cutoff_date(stale_settings)
         if stale_price_enabled else None)
+
+    brand_options, category_options, brand_filter, category_filter = (
+        _product_filter_options(cur, brand_filter, category_filter))
+    session["products_filter_brand"] = brand_filter
+    session["products_filter_category"] = category_filter
 
     # Fetch default items per page
     cur.execute("SELECT value FROM global_settings WHERE key = 'default_items_per_page';")
@@ -781,12 +781,10 @@ def quick_update_products():
         "bulk_updated": request.args.get("bulk_updated", type=int),
         "bulk_skipped": request.args.get("bulk_skipped", type=int),
     }
-    if not partial:
-        brand_options, category_options = _product_filter_options(cur)
-        context.update(
-            brand_options=brand_options,
-            category_options=category_options,
-        )
+    context.update(
+        brand_options=brand_options,
+        category_options=category_options,
+    )
 
     raw_brand_defaults = (
         pricing_defaults_service.get_brand_defaults(conn, brand_filter)
