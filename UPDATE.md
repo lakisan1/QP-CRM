@@ -107,6 +107,21 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.6.0)
+
+No manual database migration is required.
+
+### More flexible product / device search
+
+- Product and device lookup now normalizes **case, diacritics and
+  punctuation** on both sides. For example, a product named `EE-E25` is found
+  by typing `ee25`, `EE-25`, `EEE25` or the full `EE-E25`.
+- The same normalized search is used on **Pricing → Products**, **Quick
+  Update**, **Sale / Pricelist**, the **offer product pickers** and the
+  product API (as well as the Warehouse device search/pickers).
+
+---
+
 ## First run after this update (v1.5.5)
 
 No manual database migration is required.

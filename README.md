@@ -32,6 +32,7 @@ Easy to add photos to products.\
 ### 🏷️ Pricing App
 Manage your product catalog with precision. Calculate margins, track base costs, and visualize profit with color-coded alerts.
 - **Dynamic Calculation**: Automatic rounding and margin-based pricing.
+- **Flexible Product Search**: Product searches match without case, diacritics or punctuation — for example `ee25` and `EE-25` both find `EE-E25`. The same normalized lookup is used on Products, Quick Update, Sale, offer product pickers and the API.
 - **Price History**: Keep track of every price change over time.
 - **Smart Price Prefill**: A new price for an existing product starts from its previous price. The first price for a new product prefills import %, warranty %, service %, and margin % from the brand; all other fields stay blank and must be entered explicitly (0 is allowed). Brand defaults are editable in Brands, with deterministic suggestions from price history.
 - **Quick Price Update**: Update purchase prices and brand-level parameters for every product matching a brand/category filter, with a preview before applying.
