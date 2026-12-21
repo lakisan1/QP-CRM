@@ -107,6 +107,22 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.5.4)
+
+No manual database migration is required.
+
+### Cascading brand / category filters
+
+- On **Pricing → Products**, **Quick Update**, **Sale / Pricelist**, the
+  **offer product filter** and the **Warehouse device table**, choosing a
+  brand limits the category list to categories that exist for that brand.
+- Choosing a category limits the brand list to brands that contain that
+  category.
+- If a brand + category combination has no products, the category is reset
+  automatically so the UI never shows an impossible filter state.
+
+---
+
 ## First run after this update (v1.5.3)
 
 No manual database migration is required.

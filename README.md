@@ -37,6 +37,7 @@ Manage your product catalog with precision. Calculate margins, track base costs,
 - **Quick Price Update**: Update purchase prices and brand-level parameters for every product matching a brand/category filter, with a preview before applying.
 - **Categories as Taxonomy**: Categories are used only for classification, filtering and search. Pricing defaults live on the brand and in each product's price history, not on categories.
 - **Brand & Category Management**: Brands and Categories have inline add/edit forms with no separate search box. Typing in **Brand name** / **Category name** filters the table live and shows autocomplete suggestions; selecting a suggestion opens the matching record for editing. Edit mode shows a clear `Edit brand: …` / `Izmeni kategoriju: …` title and a blue **Save Edit** button, while add mode keeps the green **Save brand** / **Save category** button.
+- **Cascading Filters**: On Products, Quick Update, Sale, the offer product picker and the Warehouse device table, the brand and category filters narrow each other — selecting a brand shows only that brand's categories, and selecting a category shows only brands that contain it.
 - **Bulk Import/Export**: Import and Export your database with ease.
 - **Price Comparison**: Compare prices of products or different offers.
 - **Filters**: Advanced filtering for products or offers.
