@@ -127,3 +127,36 @@ def test_offer_pages_wire_remote_search_and_show_codes_in_pickers():
         assert 'data-include-inactive="1"' in offer_list
     finally:
         _cleanup([product_id], offer_id)
+
+
+def test_picker_search_ignores_case_and_punctuation():
+    name = "EE-E25 ZZSEARCHFLEX"
+    code = "ZZFLEX-CODE25"
+    product_id = _insert_product(name, code)
+    offer_id = _insert_offer(product_id)
+    client = login_client(app.test_client(), "admin")
+    try:
+        for query in (
+            "ee25 zzsearchflex",
+            "EE-25 ZZSEARCHFLEX",
+            "eee25 zzsearchflex",
+            "ee25",
+            "ZZFLEX-CODE25",
+            "zzflexcode25",
+        ):
+            payload = client.get(
+                "/offer/api/products", query_string={"q": query},
+            ).get_json()
+            assert product_id in payload["ids"], query
+
+        for query in ("EE-25 ZZSEARCHFLEX", "ee25 zzsearchflex"):
+            html = client.get(
+                "/pricing/products", query_string={"search": query},
+            ).data.decode()
+            assert name in html, query
+            html = client.get(
+                "/sale/pricelist", query_string={"search": query},
+            ).data.decode()
+            assert name in html, query
+    finally:
+        _cleanup([product_id], offer_id)

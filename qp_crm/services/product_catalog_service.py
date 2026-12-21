@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from qp_crm.shared.config import IMAGE_DIR
-from qp_crm.shared.db import get_db
+from qp_crm.shared.db import _sql_norm, get_db
 from qp_crm.shared.schema import (
     ITEM_TYPE_VALUES,
     PRODUCT_STATUS_ACTIVE,
@@ -171,20 +171,24 @@ def brand_category_filter_options(cur, brand="", category="", *,
 def name_or_alias_condition(alias, term, params):
     """Search by product name, alias, product code, or numeric product id.
 
+    Matching is done on the shared `norm()` key (casefolded, diacritics and
+    punctuation removed) on both sides, so "ee25" and "EE-25" both find the
+    product named "EE-E25".  Product codes are matched as a substring; a
+    purely numeric term also matches the exact internal id.
+
     The EXISTS form cannot duplicate a row when several aliases match.  It is
     the read-time companion to resolve_name: searching the old name returns
-    the surviving product exactly once.  Product codes are matched as a
-    substring; a purely numeric term also matches the exact internal id.
+    the surviving product exactly once.
     """
     term = (term or "").strip()
     if not term:
         return None
-    pattern = f"%{term}%"
+    pattern = f"%{_sql_norm(term)}%"
     conditions = [
-        f"{alias}.name LIKE ?",
+        f"norm({alias}.name) LIKE ?",
         f"EXISTS (SELECT 1 FROM product_aliases pa "
-        f"WHERE pa.product_id = {alias}.id AND pa.alias LIKE ?)",
-        f"COALESCE({alias}.product_code, '') LIKE ?",
+        f"WHERE pa.product_id = {alias}.id AND norm(pa.alias) LIKE ?)",
+        f"norm(COALESCE({alias}.product_code, '')) LIKE ?",
     ]
     params.extend([pattern, pattern, pattern])
     if term.isdigit():
