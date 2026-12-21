@@ -107,6 +107,26 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.5.5)
+
+No manual database migration is required.
+
+### Product list tags
+
+- On **Pricing → Products** and **Sale / Pricelist**, all product tags
+  (status, item type and qty/serialized tracking) are now shown in their own
+  row below the product name and above the ID / website / manufacturer line.
+
+### Brand / category filter choices
+
+- On **Pricing → Products**, the cascading brand/category choices now ignore
+  inactive products while **Prikaži neaktivne** is off. A brand/category
+  combination cannot appear in the filters when its only products are
+  inactive (which previously made the cascade look wrong for some brands and
+  categories).
+
+---
+
 ## First run after this update (v1.5.4)
 
 No manual database migration is required.
