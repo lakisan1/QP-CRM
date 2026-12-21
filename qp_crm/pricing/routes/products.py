@@ -290,15 +290,22 @@ def _insert_price_row(cur, product_id, date_str, values):
     ))
 
 
-def _product_filter_options(cur, brand_filter="", category_filter=""):
+def _product_filter_options(cur, brand_filter="", category_filter="",
+                            include_inactive=True):
     """Cascading brand/category dropdowns for the product list / quick update.
 
     A selected brand limits the category choices to that brand's categories;
     a selected category limits the brand choices to that category's brands.
+    The product list hides inactive rows by default, so their brands /
+    categories must not appear as filter options unless "Prikaži neaktivne"
+    is on (otherwise a brand/category can be selected and the list is empty).
     """
+    scope_clauses = ["p.merged_into IS NULL"]
+    if not include_inactive:
+        scope_clauses.append("p.status <> 'neaktivan'")
     return catalog.brand_category_filter_options(
         cur, brand_filter, category_filter,
-        scope_clauses=["p.merged_into IS NULL"])
+        scope_clauses=scope_clauses)
 
 
 def _bulk_price_rows(conn, brand, category, search, stale_price=False):
@@ -530,7 +537,8 @@ def list_products():
         if stale_price_enabled else None)
 
     brand_options, category_options, brand_filter, category_filter = (
-        _product_filter_options(cur, brand_filter, category_filter))
+        _product_filter_options(cur, brand_filter, category_filter,
+                                include_inactive=show_inactive))
     session["products_filter_brand"] = brand_filter
     session["products_filter_category"] = category_filter
 

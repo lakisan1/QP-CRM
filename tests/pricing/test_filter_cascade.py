@@ -153,3 +153,49 @@ def test_category_limits_brand_options_on_offer_edit(client, offer_id):
     assert BRAND_A in brands
     assert BRAND_B in brands
     assert BRAND_C not in brands
+
+
+def test_inactive_products_do_not_create_filter_choices_by_default(client):
+    brand = "ZZCASCINACTIVEBRAND"
+    category = "ZZCASCINACTIVECAT"
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "INSERT INTO products (name, brand, category, item_type, status) "
+            "VALUES ('ZZCASC Inactive Product', ?, ?, 'proizvod', "
+            "'neaktivan');",
+            (brand, category),
+        )
+        inactive_id = cur.lastrowid
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        html = client.get("/pricing/products", query_string={
+            "brand": "", "category": category, "show_inactive_filter": "1",
+        }).data.decode()
+        assert brand not in _select_values(html, "brand")
+
+        html = client.get("/pricing/products", query_string={
+            "brand": "", "category": category, "show_inactive": "1",
+            "show_inactive_filter": "1",
+        }).data.decode()
+        assert brand in _select_values(html, "brand")
+
+        html = client.get("/pricing/products", query_string={
+            "brand": brand, "category": "", "show_inactive_filter": "1",
+        }).data.decode()
+        assert category not in _select_values(html, "category")
+
+        html = client.get("/pricing/products", query_string={
+            "brand": brand, "category": "", "show_inactive": "1",
+            "show_inactive_filter": "1",
+        }).data.decode()
+        assert category in _select_values(html, "category")
+    finally:
+        conn = get_db()
+        try:
+            conn.execute("DELETE FROM products WHERE id = ?;", (inactive_id,))
+            conn.commit()
+        finally:
+            conn.close()

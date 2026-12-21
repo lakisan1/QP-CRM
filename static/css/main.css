@@ -2834,3 +2834,24 @@ body:has(.offer-save-bar) {
     width: 100%;
     max-width: none;
 }
+
+/* Product list (Pricing + Sale): tags are always a row under the product
+   name, above the ID / website / manufacturer metadata line. */
+.product-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.product-meta {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.4;
+}
+
+.product-meta a {
+    font-size: 12px;
+}

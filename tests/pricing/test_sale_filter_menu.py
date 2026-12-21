@@ -24,13 +24,14 @@ def client():
 def make_product():
     created = []
 
-    def _make(name, item_type):
+    def _make(name, item_type, product_code=None, tracking_regime="untracked"):
         conn = get_db()
         try:
             cur = conn.execute(
-                "INSERT INTO products (name, brand, category, item_type) "
-                "VALUES (?, 'ZZSALEBRAND', 'ZZSALECAT', ?);",
-                (name, item_type),
+                "INSERT INTO products (name, brand, category, item_type, "
+                "product_code, tracking_regime) "
+                "VALUES (?, 'ZZSALEBRAND', 'ZZSALECAT', ?, ?, ?);",
+                (name, item_type, product_code, tracking_regime),
             )
             created.append(cur.lastrowid)
             conn.commit()
@@ -119,3 +120,22 @@ def test_sale_item_type_selection_is_kept_in_session(client, make_product):
     }).data.decode()
     assert "persisted service" in html
     assert "persisted product" in html
+
+
+def test_sale_list_tags_are_own_row_above_id(client, make_product):
+    make_product("ZZSALE Badge Row", "dodatna_oprema",
+                 product_code="ZZ-SALE-BADGE", tracking_regime="qty")
+    html = client.get(
+        "/sale/pricelist", query_string={"search": "ZZSALE Badge Row"},
+    ).data.decode()
+
+    table_pos = html.index('<table class="larg-table product-table">')
+    table_html = html[table_pos:]
+    name_pos = table_html.index("ZZSALE Badge Row")
+    badges_pos = table_html.index('class="product-badges"', name_pos)
+    id_pos = table_html.index("ID: ZZ-SALE-BADGE", badges_pos)
+    assert name_pos < badges_pos < id_pos
+    badges_html = table_html[badges_pos:table_html.index("</div>", badges_pos)]
+    assert "Količinski" in badges_html
+    assert ("Dodatna oprema" in badges_html
+            or "Additional equipment" in badges_html)

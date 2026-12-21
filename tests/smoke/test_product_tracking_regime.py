@@ -221,3 +221,24 @@ def test_item_type_has_no_default_selection():
     html = client.get("/pricing/products/add").data.decode()
     assert 'value="" selected' in html
     assert 'value="proizvod" selected' not in html
+
+
+def test_product_list_tags_are_own_row_above_id():
+    client = login_client(app.test_client(), "pricing")
+    _create_product(client, "Badge Row Layout", item_type="dodatna_oprema",
+                    product_code="ZZ-BADGE-ROW")
+    html = client.get(
+        "/pricing/products",
+        query_string={"search": "Badge Row Layout"},
+    ).data.decode()
+
+    table_pos = html.index('<table class="larg-table product-table">')
+    table_html = html[table_pos:]
+    name_pos = table_html.index("Badge Row Layout")
+    badges_pos = table_html.index('class="product-badges"', name_pos)
+    id_pos = table_html.index("ID: ZZ-BADGE-ROW", badges_pos)
+    assert name_pos < badges_pos < id_pos
+    badges_html = table_html[badges_pos:table_html.index("</div>", badges_pos)]
+    assert ("Dodatna oprema" in badges_html
+            or "Additional equipment" in badges_html)
+    assert "Količinski" in badges_html

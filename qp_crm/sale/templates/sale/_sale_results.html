@@ -22,25 +22,33 @@
                     <a href="{{ url_for('sale.view_product', product_id=p.id) }}"
                         style="text-decoration: none; color: var(--accent-primary, #3498db); font-weight: 500;">{{ p.name
                         }}</a>
-                    {% if p.item_type and p.item_type != 'proizvod' %}
-                    <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
-                    {% endif %}
-                    {% if p.tracking_regime == 'qty' %}
-                    <span style="font-size: 11px; background: #16a085; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Količinski') }}</span>
-                    {% elif p.tracking_regime == 'serialized' %}
-                    <span style="font-size: 11px; background: #2980b9; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Serijski') }}</span>
+                    {% set show_item_type = p.item_type and p.item_type != 'proizvod' %}
+                    {% set show_tracking = p.tracking_regime in ('qty', 'serialized') %}
+                    {% if show_item_type or show_tracking %}
+                    <div class="product-badges">
+                        {% if show_item_type %}
+                        <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
+                        {% endif %}
+                        {% if p.tracking_regime == 'qty' %}
+                        <span style="font-size: 11px; background: #16a085; color: white; padding: 2px 8px; border-radius: 10px;">{{ _('Količinski') }}</span>
+                        {% elif p.tracking_regime == 'serialized' %}
+                        <span style="font-size: 11px; background: #2980b9; color: white; padding: 2px 8px; border-radius: 10px;">{{ _('Serijski') }}</span>
+                        {% endif %}
+                    </div>
                     {% endif %}
                     {% if p.product_code %}
-                    <br><span style="font-size: 12px; color: var(--text-muted);">ID: {{ p.product_code }}</span>
+                    <div class="product-meta">ID: {{ p.product_code }}</div>
                     {% endif %}
-                    {% if p.website_url %}
-                    <br><a href="{{ p.website_url }}" target="_blank" rel="noopener noreferrer"
-                        style="font-size: 12px;">{{ _('Website')|default('Sajt') }} ↗</a>
-                    {% endif %}
-                    {% if p.manufacturer_url %}
-                    {% if p.website_url %}<span style="font-size: 12px; color: var(--text-muted);">·</span>{% endif %}
-                    <a href="{{ p.manufacturer_url }}" target="_blank" rel="noopener noreferrer"
-                        style="font-size: 12px;">{{ _('Manufacturer')|default('Proizvođač') }} ↗</a>
+                    {% if p.website_url or p.manufacturer_url %}
+                    <div class="product-meta">
+                        {% if p.website_url %}
+                        <a href="{{ p.website_url }}" target="_blank" rel="noopener noreferrer">{{ _('Website')|default('Sajt') }} ↗</a>
+                        {% endif %}
+                        {% if p.website_url and p.manufacturer_url %}<span> · </span>{% endif %}
+                        {% if p.manufacturer_url %}
+                        <a href="{{ p.manufacturer_url }}" target="_blank" rel="noopener noreferrer">{{ _('Manufacturer')|default('Proizvođač') }} ↗</a>
+                        {% endif %}
+                    </div>
                     {% endif %}
                 </td>
                 <td>{{ p.category }}</td>

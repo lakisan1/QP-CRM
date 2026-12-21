@@ -24,28 +24,37 @@
                 <a href="{{ url_for('pricing.price_history', product_id=p.id) }}">
                     {{ p.name }}
                 </a>
-                {% if p.status and p.status != 'aktivan' %}
-                <span style="font-size: 11px; background: {{ '#e67e22' if p.status == 'privremen' else '#c0392b' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ product_status_labels.get(p.status, p.status) }}</span>
-                {% endif %}
-                {% if p.item_type and p.item_type != 'proizvod' %}
-                <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
-                {% endif %}
-                {% if p.tracking_regime == 'qty' %}
-                <span style="font-size: 11px; background: #16a085; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Količinski') }}</span>
-                {% elif p.tracking_regime == 'serialized' %}
-                <span style="font-size: 11px; background: #2980b9; color: white; padding: 2px 8px; border-radius: 10px; margin-left: 4px;">{{ _('Serijski') }}</span>
+                {% set show_status = p.status and p.status != 'aktivan' %}
+                {% set show_item_type = p.item_type and p.item_type != 'proizvod' %}
+                {% set show_tracking = p.tracking_regime in ('qty', 'serialized') %}
+                {% if show_status or show_item_type or show_tracking %}
+                <div class="product-badges">
+                    {% if show_status %}
+                    <span style="font-size: 11px; background: {{ '#e67e22' if p.status == 'privremen' else '#c0392b' }}; color: white; padding: 2px 8px; border-radius: 10px;">{{ product_status_labels.get(p.status, p.status) }}</span>
+                    {% endif %}
+                    {% if show_item_type %}
+                    <span style="font-size: 11px; background: {{ '#8e44ad' if p.item_type == 'usluga' else '#5d6d7e' }}; color: white; padding: 2px 8px; border-radius: 10px;">{{ _(item_type_labels.get(p.item_type, p.item_type)) }}</span>
+                    {% endif %}
+                    {% if p.tracking_regime == 'qty' %}
+                    <span style="font-size: 11px; background: #16a085; color: white; padding: 2px 8px; border-radius: 10px;">{{ _('Količinski') }}</span>
+                    {% elif p.tracking_regime == 'serialized' %}
+                    <span style="font-size: 11px; background: #2980b9; color: white; padding: 2px 8px; border-radius: 10px;">{{ _('Serijski') }}</span>
+                    {% endif %}
+                </div>
                 {% endif %}
                 {% if p.product_code %}
-                <br><span style="font-size: 12px; color: var(--text-muted);">ID: {{ p.product_code }}</span>
+                <div class="product-meta">ID: {{ p.product_code }}</div>
                 {% endif %}
-                {% if p.website_url %}
-                <br><a href="{{ p.website_url }}" target="_blank" rel="noopener noreferrer"
-                    style="font-size: 12px;">{{ _('Website') }} ↗</a>
-                {% endif %}
-                {% if p.manufacturer_url %}
-                {% if p.website_url %}<span style="font-size: 12px; color: var(--text-muted);">·</span>{% endif %}
-                <a href="{{ p.manufacturer_url }}" target="_blank" rel="noopener noreferrer"
-                    style="font-size: 12px;">{{ _('Manufacturer') }} ↗</a>
+                {% if p.website_url or p.manufacturer_url %}
+                <div class="product-meta">
+                    {% if p.website_url %}
+                    <a href="{{ p.website_url }}" target="_blank" rel="noopener noreferrer">{{ _('Website') }} ↗</a>
+                    {% endif %}
+                    {% if p.website_url and p.manufacturer_url %}<span> · </span>{% endif %}
+                    {% if p.manufacturer_url %}
+                    <a href="{{ p.manufacturer_url }}" target="_blank" rel="noopener noreferrer">{{ _('Manufacturer') }} ↗</a>
+                    {% endif %}
+                </div>
                 {% endif %}
             </td>
             <td>{{ p.category }}</td>
