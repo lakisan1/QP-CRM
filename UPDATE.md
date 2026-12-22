@@ -107,6 +107,24 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.6.1)
+
+No manual database migration is required.
+
+### Installed web-app icon (PWA)
+
+- The installed app icons (192 and 512 px) are now rendered live from the
+  current **app logo** (or a customized **App Favicon**) instead of being a
+  static snapshot. Admin → Branding changes therefore also change the
+  installed app icon.
+- This fixes the case where the manifest icons answered 404 on a server whose
+  `static/img` bind mount did not contain the icon files, which left the
+  installed web app without its logo.
+- The service-worker cache version was bumped (`v2`); the icons themselves are
+  served network-only so they never stay stale after a logo change.
+
+---
+
 ## First run after this update (v1.6.0)
 
 No manual database migration is required.
