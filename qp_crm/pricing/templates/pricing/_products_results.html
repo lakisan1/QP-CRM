@@ -5,10 +5,10 @@
         <tr>
             <th scope="col">{{ _('Image') }}</th>
             <th scope="col">{{ _('Product') }}</th>
-            <th scope="col">{{ _('Category') }}</th>
-            <th scope="col">{{ _('Brand') }}</th>
             <th scope="col">{{ _('Current Price') }}</th>
             <th scope="col">Akcija</th>
+            <th scope="col">{{ _('Category') }}</th>
+            <th scope="col">{{ _('Brand') }}</th>
             <th scope="col">{{ _('Actions') }}</th>
         </tr>
         {% for p in products %}
@@ -16,8 +16,12 @@
         <tr>
             <td style="text-align: center; width: 85px;">
                 {% if p.photo_path %}
-                <img src="{{ url_for('pricing.product_image', filename=p.photo_path) }}"
-                    style="max-width: 80px; max-height: 80px;">
+                <a href="{{ url_for('pricing.price_history', product_id=p.id) }}"
+                    class="product-image-link" title="Pogledaj cene: {{ p.name }}"
+                    aria-label="Pogledaj cene za {{ p.name }}">
+                    <img src="{{ url_for('pricing.product_image', filename=p.photo_path) }}"
+                        alt="{{ p.name }}" style="max-width: 80px; max-height: 80px;">
+                </a>
                 {% endif %}
             </td>
             <td>
@@ -57,10 +61,11 @@
                 </div>
                 {% endif %}
             </td>
-            <td>{{ p.category }}</td>
-            <td>{{ p.brand }}</td>
             <td>
                 {% if p.current_price is not none %}
+                <a href="{{ url_for('pricing.price_history', product_id=p.id) }}"
+                    class="product-price-link" title="Pogledaj cene: {{ p.name }}"
+                    aria-label="Pogledaj cene za {{ p.name }}">
                 {% if p.current_price_date %}
                 <div style="font-size: 11px; color: var(--text-muted);">
                     {% if price_is_stale %}
@@ -75,6 +80,7 @@
                 {% else %}
                 <span style="color: #2ecc71; font-weight: bold;">{{ format_amount(p.current_price) }}</span>
                 {% endif %}
+                </a>
                 {% endif %}
             </td>
             <td>
@@ -87,6 +93,8 @@
                 {% if p.scheduled_promotion_starts %}<br><span style="font-size:11px;color:var(--text-muted);">{{ p.scheduled_promotion_starts }} – {{ p.scheduled_promotion_ends }}</span>{% endif %}
                 {% endif %}
             </td>
+            <td>{{ p.category }}</td>
+            <td>{{ p.brand }}</td>
             <td style="text-align: center; width: 330px;">
                 <a href="{{ url_for('pricing.edit_product', product_id=p.id) }}" class="btn btn-secondary btn-sm"
                     style="text-decoration: none; margin-right: 10px;">{{ _('Edit Product') }}</a>

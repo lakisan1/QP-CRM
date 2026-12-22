@@ -715,6 +715,28 @@ td img {
     margin: 0 auto;
 }
 
+.product-image-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+}
+
+.product-image-link:hover {
+    text-decoration: none;
+}
+
+.product-price-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.product-price-link:hover {
+    text-decoration: none;
+}
+
 /* Stale-price marker (global Price settings -> stale price days) */
 .stale-pill {
     display: inline-block;
