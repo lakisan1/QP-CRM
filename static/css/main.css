@@ -737,6 +737,39 @@ td img {
     text-decoration: none;
 }
 
+/* Whole product-name and action cells are clickable links. The pseudo-
+   element stretches the real link across its cell, while only the link's
+   text is underlined on hover. Nested Website/Manufacturer links stay above
+   the overlay. */
+.product-name-cell,
+.product-action-cell {
+    position: relative;
+}
+
+.product-name-link::after,
+.product-action-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.product-name-cell .product-meta a {
+    position: relative;
+    z-index: 1;
+}
+
+.product-action-link {
+    display: block;
+    color: inherit;
+}
+
+/* Product-list links are whole-cell click targets; keep the hover feedback
+   to color/cursor only, never an underline. */
+.product-table a,
+.product-table a:hover {
+    text-decoration: none;
+}
+
 /* Stale-price marker (global Price settings -> stale price days) */
 .stale-pill {
     display: inline-block;

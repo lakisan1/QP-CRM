@@ -24,8 +24,9 @@
                 </a>
                 {% endif %}
             </td>
-            <td>
-                <a href="{{ url_for('pricing.price_history', product_id=p.id) }}">
+            <td class="product-name-cell">
+                <a href="{{ url_for('pricing.price_history', product_id=p.id) }}"
+                    class="product-name-link" title="Pogledaj cene: {{ p.name }}">
                     {{ p.name }}
                 </a>
                 {% set show_status = p.status and p.status != 'aktivan' %}
@@ -83,7 +84,11 @@
                 </a>
                 {% endif %}
             </td>
-            <td>
+            <td class="product-action-cell">
+                {% if p.current_discount_price is not none or p.scheduled_promotion_price is not none %}
+                <a href="{{ url_for('pricing.price_history', product_id=p.id) }}"
+                    class="product-action-link"
+                    title="Pogledaj cene i akcije: {{ p.name }}">
                 {% if p.current_discount_price is not none %}
                 <span style="color: #3498db; font-weight: bold;">{{ format_amount(p.current_discount_price) }}</span>
                 {% if p.promotion_ends_on %}<br><span style="font-size:11px;color:var(--text-muted);">do {{ p.promotion_ends_on }}</span>{% endif %}
@@ -91,6 +96,8 @@
                 <span style="font-size:11px;background:#e67e22;color:white;padding:2px 8px;border-radius:10px;">Zakazana</span>
                 <br><span style="color:#3498db;font-weight:bold;">{{ format_amount(p.scheduled_promotion_price) }}</span>
                 {% if p.scheduled_promotion_starts %}<br><span style="font-size:11px;color:var(--text-muted);">{{ p.scheduled_promotion_starts }} – {{ p.scheduled_promotion_ends }}</span>{% endif %}
+                {% endif %}
+                </a>
                 {% endif %}
             </td>
             <td>{{ p.category }}</td>

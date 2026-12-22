@@ -1,11 +1,13 @@
 """Product list: image/name/current price open the price history, and the
 current price + promo sit right after the product name."""
 import re
+from pathlib import Path
 
 import pytest
 
 from conftest import login_client
 from qp_crm.main import app
+from qp_crm.shared.config import STATIC_DIR
 from qp_crm.shared.db import get_db
 from qp_crm.shared.utils import get_current_language, translate
 
@@ -21,6 +23,11 @@ def _cleanup():
     conn = get_db()
     try:
         cur = conn.cursor()
+        cur.execute(
+            "DELETE FROM product_promotions WHERE product_id IN "
+            "(SELECT id FROM products WHERE name LIKE ?);",
+            (PREFIX + "%",),
+        )
         cur.execute(
             "DELETE FROM prices WHERE product_id IN "
             "(SELECT id FROM products WHERE name LIKE ?);",
@@ -60,6 +67,20 @@ def _make_product_with_price():
         conn.close()
 
 
+def _add_active_promotion(product_id):
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT INTO product_promotions (product_id, sale_price, "
+            "discount_percent, regular_price, starts_on, ends_on) "
+            "VALUES (?, 90.0, 0.25, 120.0, '2000-01-01', '2099-12-31');",
+            (product_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def test_product_row_links_and_column_order():
     product_id = _make_product_with_price()
     client = login_client(app.test_client(), "pricing")
@@ -91,6 +112,37 @@ def test_product_row_links_and_column_order():
     assert 'class="product-price-link"' in table
     # Name link still points at the price history as well.
     assert re.search(
-        rf'<a href="{re.escape(price_url)}">\s*{re.escape(PREFIX)} Product',
-        table,
+        rf'<a href="{re.escape(price_url)}"[^>]*class="product-name-link"[^>]*>'
+        rf'\s*{re.escape(PREFIX)} Product',
+        table, re.S,
     )
+
+
+def test_whole_name_and_action_cells_are_links():
+    product_id = _make_product_with_price()
+    _add_active_promotion(product_id)
+    client = login_client(app.test_client(), "pricing")
+    html = client.get(
+        "/pricing/products", query_string={"search": PREFIX}
+    ).data.decode()
+
+    table = html.split('<table class="larg-table product-table">', 1)[1]
+    table = table.split("</table>", 1)[0]
+    price_url = f'/pricing/products/{product_id}/prices'
+
+    assert 'class="product-name-cell"' in table
+    assert 'class="product-name-link"' in table
+    assert 'class="product-action-cell"' in table
+    assert 'class="product-action-link"' in table
+    # image + name + current price + active action all point to the prices page
+    assert table.count(f'href="{price_url}"') == 4
+
+    css = Path(STATIC_DIR, "css", "main.css").read_text()
+    assert ".product-name-link::after," in css
+    assert ".product-action-link::after {" in css
+    assert "inset: 0;" in css
+    # nested Website/Manufacturer links must stay clickable above the cell link
+    assert ".product-name-cell .product-meta a {" in css
+    # no underline anywhere in the product list; color/cursor is the feedback
+    assert ".product-table a,\n.product-table a:hover {" in css
+    assert "text-decoration: none;" in css
