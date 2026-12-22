@@ -6,12 +6,13 @@ These tests pin the business rules:
     base_total       = base_price + extras + base_price * import%
     cost_total       = base_total * (1 + warranty% + service%)
                        + domestic_transport + instalation + traning + other
-    calculated_price = base_total * (1 + margin%)
+    calculated_price = base_total * (1 + margin%) + domestic_transport
     final_price      = rounded calculated_price (unless manually overridden)
     profit_final     = final_price - cost_total
 
-Import is on the purchase price only; margin is on the base total; all
-remaining cost percentages/amounts are paid out of the margin.
+Import is on the purchase price only; margin is on the base total; domestic
+transport is charged on top of the margin; the remaining cost
+percentages/amounts are paid out of the margin.
 """
 
 from datetime import date
@@ -153,9 +154,9 @@ def test_formula_uses_import_only_on_base_and_margin_on_base_total():
 
     assert result["base_total"] == pytest.approx(1200.0)
     assert result["cost_total"] == pytest.approx(1381.0)
-    assert result["calculated_price"] == pytest.approx(1560.0)
-    assert result["final_price"] == pytest.approx(1560.0)
-    assert result["profit_final"] == pytest.approx(179.0)
+    assert result["calculated_price"] == pytest.approx(1610.0)
+    assert result["final_price"] == pytest.approx(1610.0)
+    assert result["profit_final"] == pytest.approx(229.0)
     assert result["has_loss"] is False
 
 
@@ -190,7 +191,7 @@ def test_rounding_function_receives_the_calculated_price():
     result = pricing_service.calculate_price(
         1000.0, 100.0, _coefficients(), rounding_fn=fake_rounding)
 
-    assert seen == [1560.0]
+    assert seen == [1610.0]
     assert result["final_price"] == pytest.approx(1600.0)
     assert result["profit_final"] == pytest.approx(219.0)
 
@@ -207,10 +208,32 @@ def test_below_cost_is_flagged_with_the_loss_amount():
     )
 
     assert result["cost_total"] == pytest.approx(1300.0)
-    assert result["final_price"] == pytest.approx(1150.0)
-    assert result["profit_final"] == pytest.approx(-150.0)
+    assert result["final_price"] == pytest.approx(1250.0)
+    assert result["profit_final"] == pytest.approx(-50.0)
     assert result["has_loss"] is True
-    assert result["loss_amount"] == pytest.approx(150.0)
+    assert result["loss_amount"] == pytest.approx(50.0)
+
+
+def test_domestic_transport_is_charged_without_reducing_profit():
+    result = pricing_service.calculate_price(
+        1000.0, 0.0, {
+            "import_percent": 0.0,
+            "warranty_percent": 0.0,
+            "service_percent": 0.0,
+            "margin_percent": 0.0,
+            "domestic_transport": 100.0,
+            "instalation": 0.0,
+            "traning": 0.0,
+            "other": 0.0,
+        },
+        rounding_fn=lambda value: value,
+    )
+
+    assert result["cost_total"] == pytest.approx(1100.0)
+    assert result["calculated_price"] == pytest.approx(1100.0)
+    assert result["final_price"] == pytest.approx(1100.0)
+    assert result["profit_final"] == pytest.approx(0.0)
+    assert result["has_loss"] is False
 
 
 def test_zero_or_negative_manual_final_falls_back_to_calculated():
@@ -235,9 +258,9 @@ def test_new_price_route_stores_the_new_formula(client):
         assert row is not None
         assert row["base_total"] == pytest.approx(1200.0)
         assert row["cost_total"] == pytest.approx(1381.0)
-        assert row["calculated_price"] == pytest.approx(1560.0)
-        assert row["final_price"] == pytest.approx(1600.0)
-        assert row["profit_final"] == pytest.approx(219.0)
+        assert row["calculated_price"] == pytest.approx(1610.0)
+        assert row["final_price"] == pytest.approx(1700.0)
+        assert row["profit_final"] == pytest.approx(319.0)
     finally:
         _drop_product(product_id)
 
@@ -300,10 +323,10 @@ def test_preview_endpoint_returns_the_same_formula(client):
     preview = resp.get_json()
     assert preview["base_total"] == pytest.approx(1200.0)
     assert preview["cost_total"] == pytest.approx(1381.0)
-    assert preview["calculated_price"] == pytest.approx(1560.0)
-    assert preview["auto_final_price"] == pytest.approx(1600.0)
-    assert preview["final_price"] == pytest.approx(1600.0)
-    assert preview["profit_final"] == pytest.approx(219.0)
+    assert preview["calculated_price"] == pytest.approx(1610.0)
+    assert preview["auto_final_price"] == pytest.approx(1700.0)
+    assert preview["final_price"] == pytest.approx(1700.0)
+    assert preview["profit_final"] == pytest.approx(319.0)
     assert preview["has_loss"] is False
 
     data["auto_final"] = "0"

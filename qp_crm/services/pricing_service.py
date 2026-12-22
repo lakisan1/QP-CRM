@@ -32,8 +32,10 @@ def calculate_price(base_price, extras, coefficients, final_price=None,
     """The single price-calculation formula used by the whole application.
 
     Import is charged on the purchase price only and becomes part of the
-    base total. The margin is calculated on that base total; warranty,
-    service and all absolute costs are cost-side deductions from profit.
+    base total. The margin is calculated on that base total; domestic
+    transport is added to the selling price on top of that margin (it is
+    also a cost, so it cancels out of profit), while warranty, service and
+    the other absolute costs are cost-side deductions from profit.
     ``final_price`` is the optional manual override (<= 0 / None means
     "use the rounded calculated price").  Change the formula HERE, then
     update PRICING_FORMULA.md and tests/pricing/test_price_formula.py.
@@ -54,7 +56,7 @@ def calculate_price(base_price, extras, coefficients, final_price=None,
         base_total * (1 + warranty_percent + service_percent)
         + domestic_transport + instalation + traning + other
     )
-    calculated_price = base_total * (1 + margin_percent)
+    calculated_price = base_total * (1 + margin_percent) + domestic_transport
 
     if rounding_fn is None:
         rounding_fn = apply_rounding

@@ -19,7 +19,7 @@ Inputs are the price form fields. Percent fields are stored as fractions
 base_total       = base_price + extras + (base_price × import%)
 cost_total       = base_total × (1 + warranty% + service%)
                    + domestic_transport + instalation + traning + other
-calculated_price = base_total × (1 + margin%)
+calculated_price = base_total × (1 + margin%) + domestic_transport
 final_price      = apply_rounding(calculated_price)
 profit_final     = final_price − cost_total
 ```
@@ -28,8 +28,12 @@ Important consequences:
 
 - **Import% applies only to `base_price`**, not to `extras`.
 - **Margin% is calculated on `base_total`** (purchase + import + extras).
-- Warranty%, service% and all absolute costs are cost-side deductions from
-  profit. They are not included in the margin base.
+- **Domestic transport is charged on top of the margin** (added to the
+  calculated price). It remains in `cost_total`, so it cancels out of profit
+  instead of reducing the margin.
+- Warranty%, service% and the other absolute costs (installation, training,
+  other) are cost-side deductions from profit. They are not included in the
+  margin base.
 - A manual `final_price` entered in the form replaces the rounded calculated
   price; it is still compared against `cost_total`.
 
@@ -42,9 +46,9 @@ Important consequences:
 ```
 base_total       = 1000 + 100 + 100                   = 1,200
 cost_total       = 1200 × 1.08 + 50 + 20 + 10 + 5     = 1,381
-calculated_price = 1200 × 1.30                        = 1,560
-final_price      = rounded 1,560                      = 1,600 (default UP bracket)
-profit_final     = 1600 − 1381                        = 219
+calculated_price = 1200 × 1.30 + 50                   = 1,610
+final_price      = rounded 1,610                      = 1,700 (default UP bracket)
+profit_final     = 1700 − 1381                        = 319
 ```
 
 ## Where it is used
