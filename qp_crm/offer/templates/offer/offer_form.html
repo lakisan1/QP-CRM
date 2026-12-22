@@ -293,6 +293,8 @@
 
 {% if offer and offer.id %}
 <div id="section-items" style="margin-top: 30px;">
+    <div class="offer-items-layout">
+    <div class="offer-items-sidebar">
     <div class="card offer-add-bar" id="offer-add-bar">
         <div class="offer-add-head">
             <h2>Artikli</h2>
@@ -405,12 +407,17 @@
         </details>
     </div>
 
+    <div id="offer-totals-wrap" data-totals-url="{{ url_for('offer.offer_totals_card', offer_id=offer.id) }}">
+        {% include "offer/_totals_card.html" %}
+    </div>
+    </div>
+
+    <div class="offer-items-main">
     <div class="offer-items-table-section card">
         <table class="offer-items-table">
             <thead>
                 <tr>
-                    <th style="width: 80px;">Move</th> <!-- Drag handle widened and labeled -->
-                    <th style="width: 40px;">Actions</th> <!-- Actions narrowed -->
+                    <th class="item-actions-head">Akcije</th>
                     <th style="width: 30px;">br.</th>
                     <th>Fotografija</th>
                     <th>Ime proizvoda / Opis</th>
@@ -425,24 +432,25 @@
             <tbody id="items-body">
                 {% for it in items %}
                 <tr data-id="{{ it.id }}">
-                    <td style="text-align: center;">
-                        <span class="move-controls">
-                            <button type="button" class="move-btn move-up"
-                                title="Pomeri gore" aria-label="Pomeri gore"
-                                {% if loop.first %}disabled{% endif %}>▲</button>
-                            <span class="drag-handle" title="Prevuci za promenu reda">☰</span>
-                            <button type="button" class="move-btn move-down"
-                                title="Pomeri dole" aria-label="Pomeri dole"
-                                {% if loop.last %}disabled{% endif %}>▼</button>
-                        </span>
-                    </td>
-                    <td style="text-align: center;">
-                        <form method="post" onsubmit="return confirm('Delete this item?');">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                            <input type="hidden" name="action" value="delete_item">
-                            <input type="hidden" name="item_id" value="{{ it.id }}">
-                            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                        </form>
+                    <td class="item-row-actions-cell">
+                        <div class="item-row-actions">
+                            <span class="move-controls">
+                                <button type="button" class="move-btn move-up"
+                                    title="Pomeri gore" aria-label="Pomeri gore"
+                                    {% if loop.first %}disabled{% endif %}>▲</button>
+                                <span class="drag-handle" title="Prevuci za promenu reda">☰</span>
+                                <button type="button" class="move-btn move-down"
+                                    title="Pomeri dole" aria-label="Pomeri dole"
+                                    {% if loop.last %}disabled{% endif %}>▼</button>
+                            </span>
+                            <form method="post" class="item-delete-form"
+                                onsubmit="return confirm('Delete this item?');">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="action" value="delete_item">
+                                <input type="hidden" name="item_id" value="{{ it.id }}">
+                                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                            </form>
+                        </div>
                     </td>
                     <td style="text-align: center;" class="row-index">{{ loop.index }}</td>
                     <td style="text-align: center;">
@@ -451,10 +459,20 @@
                             style="max-width: 100px;">
                         {% endif %}
                     </td>
-                    <td>
-                        <strong>{{ it.item_name }}</strong><br>
-                        <div style="font-size: small; color: var(--text-muted);">{{ it.item_description | md | safe }}
+                    <td class="offer-item-desc">
+                        <div class="offer-item-head">
+                            <strong>{{ it.item_name }}</strong>
+                            {% if it.item_description %}
+                            <button type="button" class="item-description-toggle"
+                                aria-expanded="false" aria-label="Prikaži ceo opis"
+                                title="Prikaži ceo opis"></button>
+                            {% endif %}
                         </div>
+                        {% if it.item_description %}
+                        <div class="item-description is-clamped" role="button" tabindex="0"
+                            aria-expanded="false"
+                            title="Kliknite da prikažete ceo opis">{{ it.item_description | md | safe }}</div>
+                        {% endif %}
                     </td>
                     <td style="text-align: center;">{{ it.quantity }}</td>
                     <td style="text-align: right; color: #2ecc71;">{{ format_amount(it.unit_price)}}</td>
@@ -471,8 +489,7 @@
         </table>
     </div>
 
-    <div id="offer-totals-wrap" data-totals-url="{{ url_for('offer.offer_totals_card', offer_id=offer.id) }}">
-        {% include "offer/_totals_card.html" %}
+    </div>
     </div>
 </div>
 {% endif %}
@@ -708,8 +725,6 @@
                 const res = await fetch(wrap.dataset.totalsUrl, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
                 if (!res.ok) return;
                 wrap.innerHTML = await res.text();
-                const card = wrap.querySelector('.offer-totals');
-                syncFloatingTotals();
             } catch (err) {
                 console.error(err);
             }
@@ -1365,22 +1380,52 @@
             });
         }
 
-        // Totals appear as a floating card only once the items table has
-        // scrolled under the sticky Artikli bar -- never beneath it.
-        const itemsTableCard = document.querySelector('.offer-items-table-section');
-        const addBar = document.getElementById('offer-add-bar');
-        function syncFloatingTotals() {
-            const wrap = document.getElementById('offer-totals-wrap');
-            if (!wrap || !itemsTableCard) return;
-            const limit = addBar ? addBar.getBoundingClientRect().bottom : 0;
-            // Appear a bit earlier (user request 2026-12-13): once the table
-            // is ~280px away from sliding under the Artikli bar.
-            const show = itemsTableCard.getBoundingClientRect().top < (limit + 280);
-            wrap.classList.toggle('is-floating', show);
-        }
-        window.addEventListener('scroll', syncFloatingTotals, { passive: true });
-        window.addEventListener('resize', syncFloatingTotals);
-        syncFloatingTotals();
+        // Item descriptions are clamped to three lines in the items table.
+        // Clicking one (or pressing Enter/Space while it is focused) expands
+        // the full text, so rows stay compact while products are being added.
+        document.querySelectorAll('.item-description.is-clamped').forEach(function (desc) {
+            const toggle = desc.parentElement.querySelector(
+                '.item-description-toggle');
+            // A short description is not really clamped -- no toggle needed.
+            if (desc.scrollHeight <= desc.clientHeight + 1) {
+                desc.classList.remove('is-clamped');
+                desc.removeAttribute('role');
+                desc.removeAttribute('tabindex');
+                desc.removeAttribute('aria-expanded');
+                desc.removeAttribute('title');
+                if (toggle) toggle.remove();
+                return;
+            }
+            function setExpanded(expanded) {
+                desc.classList.toggle('is-expanded', expanded);
+                desc.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                desc.title = expanded
+                    ? 'Kliknite da skupite opis'
+                    : 'Kliknite da prikažete ceo opis';
+                if (toggle) {
+                    toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                    toggle.setAttribute('aria-label', expanded
+                        ? 'Skupi opis' : 'Prikaži ceo opis');
+                    toggle.title = expanded ? 'Skupi opis' : 'Prikaži ceo opis';
+                }
+            }
+            function toggleDescription() {
+                setExpanded(!desc.classList.contains('is-expanded'));
+            }
+            desc.addEventListener('click', function (event) {
+                if (event.target.closest('a')) return;
+                toggleDescription();
+            });
+            desc.addEventListener('keydown', function (event) {
+                if (event.target !== desc) return;
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                toggleDescription();
+            });
+            if (toggle) {
+                toggle.addEventListener('click', toggleDescription);
+            }
+        });
 
         // After a normal save the route redirects with ?saved=1: flash the
         // green tick in the sticky bar for a few seconds.

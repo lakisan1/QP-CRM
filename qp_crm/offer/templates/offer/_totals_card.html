@@ -1,4 +1,4 @@
-    <div class="card offer-totals" id="offer-totals" data-total-gross="{{ format_amount(offer.total_gross or 0) }}" style="width: 100%; max-width: 600px; padding: 15px;">
+    <div class="card offer-totals" id="offer-totals" data-total-gross="{{ format_amount(offer.total_gross or 0) }}">
             <!-- Flat nested card -->
             <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
                 <span>SUMA:</span>
@@ -46,3 +46,4 @@
                 <span>UKUPNO ZA UPLATU:</span>
                 <span>{{ format_amount(offer.total_gross or 0) }}</span>
             </div>
+    </div>

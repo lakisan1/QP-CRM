@@ -1809,33 +1809,20 @@ body:has(.offer-save-bar) {
     margin: 0;
 }
 
-/* Totals appear only once the items table has scrolled under the sticky
-   Artikli bar. The WRAPPER is sticky (not the card, and never fixed): it
-   always keeps its space in the flow, so the page height never changes and
-   the browser cannot clamp the scroll position ("jumps back up"). Visibility
-   is toggled; the card inside is replaced by auto-save refresh. */
+/* Totals live directly under the Artikli panel in the left column. The
+   wrapper stays in normal flow; the sticky sidebar moves it together with
+   the add panel while the items table scrolls. Auto-save refreshes the card
+   inside this wrapper. */
 #offer-totals-wrap {
-    position: sticky;
-    bottom: 92px;
-    z-index: 45;
-    display: flex;
-    justify-content: flex-end;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition: opacity 0.15s ease;
+    display: block;
 }
 
-#offer-totals-wrap.is-floating {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-}
-
-#offer-totals-wrap.is-floating .offer-totals {
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-    max-height: calc(100vh - 250px);
-    overflow-y: auto;
+#offer-totals-wrap .offer-totals {
+    width: 100%;
+    max-width: none;
+    padding: 15px;
+    margin-bottom: 0;
+    box-sizing: border-box;
 }
 
 .field-invalid {
@@ -1912,8 +1899,169 @@ body:has(.offer-save-bar) {
 
 
 /* ─────────────────────────────────────────────────────────────────────────
-   Offer form: horizontal "Artikli" bar above the items table (2026-12-13).
+   Offer form: "Artikli" panel beside the items table (2026-12-22).
+   The add panel keeps its sticky behaviour, but lives in a narrow left
+   column again so it never covers the item rows while products are added.
    ───────────────────────────────────────────────────────────────────────── */
+.offer-items-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+}
+
+.offer-items-layout > * {
+    min-width: 0;
+}
+
+.offer-items-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+
+.offer-items-main {
+    min-width: 0;
+}
+
+.offer-items-layout .offer-add-bar {
+    margin-bottom: 0;
+}
+
+.offer-items-layout .offer-items-table-section {
+    overflow-x: auto;
+}
+
+.item-actions-head {
+    width: 92px;
+}
+
+.item-actions-head,
+.item-row-actions-cell {
+    padding-left: 8px;
+    padding-right: 8px;
+}
+
+.item-row-actions-cell {
+    text-align: center;
+}
+
+.item-row-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.item-delete-form {
+    margin: 0;
+}
+
+.offer-item-desc {
+    overflow-wrap: anywhere;
+}
+
+.offer-item-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.offer-item-head strong {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Blue down chevron: makes it obvious that a long item description can be
+   opened. It rotates up while the description is expanded. */
+.item-description-toggle {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid var(--accent-primary);
+    border-radius: 50%;
+    background: rgba(0, 122, 204, 0.14);
+    color: var(--accent-primary);
+    box-shadow: none;
+    font-size: 0;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.item-description-toggle::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform 0.15s ease;
+}
+
+.item-description-toggle:hover {
+    background: var(--accent-primary);
+    color: #fff;
+    filter: none;
+}
+
+.item-description-toggle:active {
+    transform: none;
+}
+
+.item-description-toggle[aria-expanded="true"]::after {
+    transform: translateY(2px) rotate(225deg);
+}
+
+.item-description {
+    margin-top: 4px;
+    font-size: small;
+    color: var(--text-muted);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.item-description > :first-child {
+    margin-top: 0;
+}
+
+.item-description > :last-child {
+    margin-bottom: 0;
+}
+
+.item-description.is-clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+    cursor: pointer;
+}
+
+.item-description.is-clamped p {
+    margin: 0 0 4px;
+}
+
+.item-description.is-clamped:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 3px;
+    border-radius: 4px;
+}
+
+.item-description.is-expanded {
+    display: block;
+    overflow: visible;
+    cursor: zoom-out;
+}
+
 .offer-add-bar {
     position: relative;
 }
@@ -2092,10 +2240,49 @@ body:has(.offer-save-bar) {
 }
 
 @media (min-width: 1200px) {
-    .offer-add-bar {
+    .offer-items-layout {
+        grid-template-columns: 450px minmax(0, 1fr);
+        gap: 30px;
+    }
+
+    /* Panel + totals move together while the items table scrolls. The add
+       panel can scroll inside itself when "Više" is open; totals stay
+       anchored below it. */
+    .offer-items-sidebar {
         position: sticky;
         top: calc(var(--app-header-offset, 60px) + 8px);
         z-index: 20;
+        max-height: calc(100vh - var(--app-header-offset, 60px) - 16px);
+    }
+
+    .offer-items-layout .offer-add-bar {
+        flex: 0 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    .offer-items-sidebar > #offer-totals-wrap {
+        flex-shrink: 0;
+    }
+
+    /* The compact add form was designed for the full page width; inside the
+       left column the picker takes a row, qty/price share the next one and
+       the add button spans the panel. */
+    .offer-items-layout .offer-add-main {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        width: 100%;
+    }
+
+    .offer-items-layout .offer-add-main > button {
+        grid-column: 1 / -1;
+        grid-row: auto;
+        width: 100%;
+    }
+
+    .offer-items-layout #stale-price-hint {
+        grid-column: 1 / -1;
+        grid-row: auto;
+        justify-self: start;
     }
 }
 
