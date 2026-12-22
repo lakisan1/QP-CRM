@@ -107,6 +107,50 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.7.0)
+
+No manual database migration is required.
+
+### Pricing calculation and price form
+
+- Every price-writing path now uses the same calculation: import % applies to
+  purchase price + extras, margin is calculated on the base total, domestic
+  transport is charged on top of the margin, and selling below total cost is
+  blocked in the price form, Quick Update and bulk updates.
+- The price form is reorganized into numbered sections with a live server
+  preview, clearer totals, required-field pills and a loss warning. The full
+  formula and change checklist live in `PRICING_FORMULA.md`.
+
+### Product list
+
+- Columns are reordered to **Image → Product → Current price → Action →
+  Category → Brand → Actions**, so the current price and active/scheduled
+  action sit next to the product.
+- Clicking the product image, product name, current price or Akcija opens the
+  product's price and action history. The name and Akcija cells are fully
+  clickable, while Website/Manufacturer links remain clickable inside them.
+- Hover underlines are removed from product-list links.
+
+### Akcija (promotion) form
+
+- The form is split into **Trenutna cena**, **Uslovi akcije** and
+  **Akcijska cena** sections.
+- It now shows the current regular price, total cost and **current profit**
+  before the action, then calculates the live action discount, profit and
+  margin with localized amounts and a short explanation of both formulas.
+
+### Offers
+
+- The Artikli add panel is back in a sticky left column beside the items
+  table; the totals sit below it in the same sticky column.
+- Move and Delete are merged into one compact **Akcije** column, freeing
+  horizontal space for the product description.
+- Long offer-item descriptions are clamped to three lines with an ellipsis.
+  A blue down chevron marks expandable descriptions; clicking the row's
+  description or chevron opens the full text.
+
+---
+
 ## First run after this update (v1.6.1)
 
 No manual database migration is required.
