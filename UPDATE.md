@@ -118,7 +118,7 @@ cache. The public instance must run behind the HTTPS reverse proxy with:
 
 ```env
 QP_HTTPS_ONLY=1
-QP_PUBLIC_DOMAIN=qp.hofmann-srbija.rs
+QP_PUBLIC_DOMAIN=crm.example.com
 QP_APP_BIND=127.0.0.1   # when nginx is on the same host
 ```
 
