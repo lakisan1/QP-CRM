@@ -366,6 +366,9 @@ def test_price_form_uses_server_preview_and_shows_loss_warning(client):
         assert "price-save-bar" in html
         assert "final_price_state" in html
         assert "summary_final_price" not in html
+        # Required stars come from the shared field-titles script only.
+        assert "price-required" not in html
+        assert "syncPriceRequiredStates" in html
         # The old JS copy of the formula / rounding must be gone.
         assert "baseTotal * (1 + importPercent" not in html
         assert "applyRounding" not in html

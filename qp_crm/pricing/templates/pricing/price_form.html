@@ -102,8 +102,9 @@
         margin: 6px 0 0;
     }
 
-    .price-required {
-        color: var(--accent-danger);
+    #price-form .field-title.is-filled {
+        background-color: var(--bg-input);
+        color: var(--text-muted);
     }
 
     .price-converter {
@@ -356,6 +357,9 @@
                 if (base && typeof calculatePrice === 'function') {
                     calculatePrice(base);
                 }
+                if (typeof syncPriceRequiredStates === 'function') {
+                    syncPriceRequiredStates();
+                }
             });
         })();
     </script>
@@ -371,21 +375,21 @@
                 <h2 class="product-form-section-title">1. Nabavna cena</h2>
                 <div class="price-field-grid three">
                     <div class="price-field">
-                        <label>Nabavna cena <span class="price-required">*</span>
+                        <label>Nabavna cena
                             <input type="number" step="any" name="base_price" id="base_price" required
                                 oninput="calculatePrice(this);"
                                 value="{% if price %}{% if price.base_price is not none %}{{ price.base_price }}{% endif %}{% elif defaults.base_price is not none %}{{ defaults.base_price }}{% endif %}">
                         </label>
                     </div>
                     <div class="price-field">
-                        <label>Dodatni troškovi <span class="price-required">*</span>
+                        <label>Dodatni troškovi
                             <input type="number" step="any" name="extras" id="extras" required
                                 oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.extras is not none %}{{ price.extras }}{% endif %}{% elif defaults.extras is not none %}{{ defaults.extras }}{% endif %}">
                         </label>
                     </div>
                     <div class="price-field">
-                        <label>Uvoz % <span class="price-required">*</span>
+                        <label>Uvoz %
                             <input type="number" step="any" min="0" max="100" name="import_percent"
                                 id="import_percent" required oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.import_percent is not none %}{{ (price.import_percent * 100) | round(2) }}{% endif %}{% elif defaults.import_percent is not none %}{{ defaults.import_percent | round(2) }}{% endif %}">
@@ -455,21 +459,21 @@
                 <h2 class="product-form-section-title">2. Troškovi</h2>
                 <div class="price-field-grid three">
                     <div class="price-field">
-                        <label>Garancija % <span class="price-required">*</span>
+                        <label>Garancija %
                             <input type="number" step="any" min="0" max="100" name="warranty_percent"
                                 id="warranty_percent" required oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.warranty_percent is not none %}{{ (price.warranty_percent * 100) | round(2) }}{% endif %}{% elif defaults.warranty_percent is not none %}{{ defaults.warranty_percent | round(2) }}{% endif %}">
                         </label>
                     </div>
                     <div class="price-field">
-                        <label>Servis % <span class="price-required">*</span>
+                        <label>Servis %
                             <input type="number" step="any" min="0" max="100" name="service_percent"
                                 id="service_percent" required oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.service_percent is not none %}{{ (price.service_percent * 100) | round(2) }}{% endif %}{% elif defaults.service_percent is not none %}{{ defaults.service_percent | round(2) }}{% endif %}">
                         </label>
                     </div>
                     <div class="price-field">
-                        <label>Domaći transport <span class="price-required">*</span>
+                        <label>Domaći transport
                             <input type="number" step="any" name="domestic_transport"
                                 id="domestic_transport" required oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.domestic_transport is not none %}{{ price.domestic_transport }}{% endif %}{% elif defaults.domestic_transport is not none %}{{ defaults.domestic_transport }}{% endif %}">
@@ -478,21 +482,21 @@
                 </div>
                 <div class="price-field-grid three" style="margin-top: 14px;">
                     <div class="price-field">
-                        <label>Montaža <span class="price-required">*</span>
+                        <label>Montaža
                             <input type="number" step="any" name="instalation" id="instalation" required
                                 oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.instalation is not none %}{{ price.instalation }}{% endif %}{% elif defaults.instalation is not none %}{{ defaults.instalation }}{% endif %}">
                         </label>
                     </div>
                     <div class="price-field">
-                        <label>Obuka <span class="price-required">*</span>
+                        <label>Obuka
                             <input type="number" step="any" name="traning" id="traning" required
                                 oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.traning is not none %}{{ price.traning }}{% endif %}{% elif defaults.traning is not none %}{{ defaults.traning }}{% endif %}">
                         </label>
                     </div>
                     <div class="price-field">
-                        <label>Ostalo <span class="price-required">*</span>
+                        <label>Ostalo
                             <input type="number" step="any" name="other" id="other" required
                                 oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.other is not none %}{{ price.other }}{% endif %}{% elif defaults.other is not none %}{{ defaults.other }}{% endif %}">
@@ -512,7 +516,7 @@
                 <h2 class="product-form-section-title">3. Prodajna cena</h2>
 
                 <div class="price-field">
-                    <label>Zarada % <span class="price-required">*</span>
+                    <label>Zarada %
                         <input type="number" step="any" min="0" max="10000" name="margin_percent"
                             id="margin_percent" required oninput="calculatePrice(this)"
                             value="{% if price %}{% if price.margin_percent is not none %}{{ (price.margin_percent * 100) | round(2) }}{% endif %}{% elif defaults.margin_percent is not none %}{{ defaults.margin_percent | round(2) }}{% endif %}">
@@ -578,6 +582,30 @@
         }
         var num = parseFloat(value);
         return isNaN(num) ? 0 : num;
+    }
+
+    function syncPriceRequiredStates() {
+        const form = document.getElementById("price-form");
+        if (!form) return;
+        form.querySelectorAll("label").forEach(function (label) {
+            const pill = label.querySelector(".field-title");
+            if (!pill) return;
+            const control = label.querySelector(
+                'input:not([type="checkbox"]):not([type="radio"]), select, textarea');
+            if (!control) return;
+            pill.classList.toggle("is-filled", control.value.trim() !== "");
+        });
+    }
+
+    const priceFormEl = document.getElementById("price-form");
+    if (priceFormEl) {
+        priceFormEl.addEventListener("input", syncPriceRequiredStates);
+        priceFormEl.addEventListener("change", syncPriceRequiredStates);
+        new MutationObserver(syncPriceRequiredStates).observe(priceFormEl, {
+            childList: true,
+            subtree: true
+        });
+        syncPriceRequiredStates();
     }
 
     function priceFieldValue(id) {
@@ -753,6 +781,7 @@
             const basePriceInput = document.getElementById("base_price");
             basePriceInput.value = result.toFixed(2);
             calculatePrice(basePriceInput);
+            syncPriceRequiredStates();
         }
     }
 
