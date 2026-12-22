@@ -211,7 +211,7 @@ def test_new_product_price_form_uses_brand_defaults_and_requires_the_rest(client
                       "instalation", "traning", "other"):
             assert _input_value(html, field) == ""
         assert 'name="extras" id="extras" required' in html
-        assert "preuzeti iz brenda" in html
+        assert "Iz brenda" in html
 
         token = csrf_token_for(client)
         resp = client.post(
@@ -290,11 +290,11 @@ def test_existing_product_new_price_prefills_its_own_last_price(client):
         assert _input_value(html, "margin_percent") == "40.0"
         assert _input_value(html, "domestic_transport") == "100.0"
         assert _input_value(html, "final_price") == "1700.0"
-        assert "preuzete iz poslednje cene" in html
+        assert "Iz poslednje cene" in html
         # The changed brand default is surfaced as a hint, not auto-applied.
-        assert "Brend „ZZPD_BRAND“ sada podrazumeva" in html
+        assert "Brend „ZZPD_BRAND“:" in html
         assert "25.0%" in html  # current brand default
-        assert "prošla cena 10.0%" in html
+        assert "(bilo 10.0%)" in html
     finally:
         _cleanup(products=(product_name,), brands=(BRAND,))
 

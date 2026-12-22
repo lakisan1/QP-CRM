@@ -360,6 +360,12 @@ def test_price_form_uses_server_preview_and_shows_loss_warning(client):
         assert "price-loss-warning" in html
         assert "PRICE_PREVIEW_URL" in html
         assert 'max="10000"' in html
+        assert "1. Nabavna cena" in html
+        assert "2. Troškovi" in html
+        assert "3. Prodajna cena" in html
+        assert "price-save-bar" in html
+        assert "final_price_state" in html
+        assert "summary_final_price" not in html
         # The old JS copy of the formula / rounding must be gone.
         assert "baseTotal * (1 + importPercent" not in html
         assert "applyRounding" not in html

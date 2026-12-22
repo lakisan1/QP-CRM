@@ -1,39 +1,342 @@
 {% extends "pricing/base.html" %}
 {% block title %}
-{% if price %}Edit Price - {{ product.name }}{% else %}New Price - {{ product.name }}{% endif %}
+{% if price %}Izmena cene – {{ product.name }}{% else %}Nova cena – {{ product.name }}{% endif %}
 {% endblock %}
 
 {% block content %}
-<h1>
-    {% if price %}Edit price – {{ product.name }}{% else %}New price – {{ product.name }}{% endif %}
-</h1>
+<style>
+    .price-page-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 20px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+    }
+
+    .price-page-head h1 {
+        margin: 0;
+    }
+
+    .price-date-field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+    .price-date-field input {
+        margin: 0;
+        min-width: 170px;
+    }
+
+    .price-context {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin: 0 0 14px;
+        padding: 8px 12px;
+        background: var(--bg-card);
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        color: var(--text-muted);
+        font-size: 13px;
+    }
+
+    .price-context .btn {
+        margin: 0;
+    }
+
+    .price-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 360px;
+        gap: 24px;
+        align-items: start;
+    }
+
+    .price-left,
+    .price-right {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        min-width: 0;
+    }
+
+    .price-right {
+        position: sticky;
+        top: 20px;
+    }
+
+    .price-layout .product-form-section {
+        margin-bottom: 0;
+    }
+
+    .price-field-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px 18px;
+    }
+
+    .price-field-grid.three {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .price-field {
+        min-width: 0;
+    }
+
+    .price-field label {
+        display: block;
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .price-field input,
+    .price-field select {
+        margin: 6px 0 0;
+    }
+
+    .price-required {
+        color: var(--accent-danger);
+    }
+
+    .price-converter {
+        margin-top: 18px;
+        padding-top: 10px;
+        border-top: 1px dashed var(--border-color);
+    }
+
+    .price-converter > summary {
+        cursor: pointer;
+        color: var(--text-muted);
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .price-converter-body {
+        margin-top: 14px;
+    }
+
+    .price-converter-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 2px 18px;
+    }
+
+    .price-converter-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+    }
+
+    .price-converter-row input {
+        margin: 0;
+    }
+
+    .price-converter-result {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+        padding: 10px 12px;
+        background: rgba(46, 204, 113, 0.1);
+        border-radius: 8px;
+    }
+
+    .price-muted {
+        color: var(--text-muted);
+        font-size: 12px;
+    }
+
+    .price-readonly {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 16px;
+        padding: 12px 0;
+    }
+
+    .price-readonly-label {
+        color: var(--text-muted);
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    .price-readonly-value {
+        font-size: 18px;
+        font-weight: 700;
+    }
+
+    .price-total {
+        margin-top: 16px;
+        padding-top: 10px;
+        border-top: 1px solid var(--border-color);
+    }
+
+    .price-final-state {
+        margin-top: 6px;
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+    }
+
+    .price-final-state.manual {
+        color: var(--accent-warning);
+    }
+
+    .price-profit {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin-top: 14px;
+        padding: 14px;
+        background: var(--bg-input);
+        border-radius: 10px;
+    }
+
+    .price-profit-label {
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+    }
+
+    .price-profit-value {
+        color: var(--accent-success);
+        font-size: 28px;
+        font-weight: 800;
+        line-height: 1.2;
+    }
+
+    .price-formula {
+        margin-top: 16px;
+        padding-top: 10px;
+        border-top: 1px dashed var(--border-color);
+    }
+
+    .price-formula > summary {
+        cursor: pointer;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 600;
+    }
+
+    .price-formula-body {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 10px;
+        color: var(--text-muted);
+        font-size: 12px;
+        line-height: 1.5;
+    }
+
+    .price-formula-body div {
+        display: flex;
+        gap: 8px;
+    }
+
+    .price-formula-body span {
+        flex: 0 0 68px;
+        color: var(--text-main);
+        font-weight: 600;
+    }
+
+    .price-save-bar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 50;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 12px;
+        padding: 10px 24px;
+        background: var(--bg-card);
+        border-top: 1px solid var(--border-color);
+        box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18);
+    }
+
+    body:has(.price-save-bar) {
+        padding-bottom: 84px;
+    }
+
+    .price-save-bar .btn {
+        min-height: 44px;
+        padding: 10px 22px;
+        border-radius: 10px;
+        font-size: 15px;
+        font-weight: 700;
+    }
+
+    @media (max-width: 1050px) {
+        .price-layout {
+            grid-template-columns: 1fr;
+        }
+
+        .price-right {
+            position: static;
+        }
+    }
+
+    @media (max-width: 700px) {
+        .price-field-grid,
+        .price-field-grid.three,
+        .price-converter-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .price-save-bar {
+            padding: 8px 12px;
+        }
+
+        .price-save-bar .btn {
+            flex: 1;
+            padding: 10px 12px;
+        }
+    }
+</style>
+
+<div class="price-page-head">
+    <h1>
+        {% if price %}Izmena cene – {{ product.name }}{% else %}Nova cena – {{ product.name }}{% endif %}
+    </h1>
+    <label class="price-date-field">Datum
+        <input type="date" name="date" form="price-form"
+            value="{% if price %}{{ price.date }}{% else %}{{ today }}{% endif %}">
+    </label>
+</div>
 
 {% if not price %}
+<div class="price-context">
     {% if source == 'last_price' %}
-    <div class="card" style="border-left: 5px solid #3498db;">
-        Vrednosti su preuzete iz poslednje cene ovog proizvoda{% if source_date %} ({{ source_date }}){% endif %}.
-        Pregledaj ih i izmeni ono što se promenilo.
-    </div>
+    Iz poslednje cene{% if source_date %} ({{ source_date }}){% endif %}.
     {% elif source == 'brand' %}
-    <div class="card" style="border-left: 5px solid #f39c12;">
-        Uvoz %, Gar. %, Ser. % i Zarada % su preuzeti iz brenda „{{ product.brand or '' }}“.
-        Ostala polja su prazna i obavezna — unesi vrednost (i 0 ako troška nema).
-    </div>
+    Iz brenda „{{ product.brand or '' }}“: uvoz, garancija, servis i zarada su popunjeni.
     {% else %}
-    <div class="card" style="border-left: 5px solid #f39c12;">
-        Brend nema podešene podrazumevane vrednosti. Sva polja su obavezna — unesi vrednost (i 0 ako troška nema).
-    </div>
+    Brend nema podrazumevane vrednosti.
     {% endif %}
+</div>
 {% endif %}
 
 {% if brand_default_hint %}
-<div class="card" style="border-left: 5px solid #f39c12;">
-    <strong>Brend „{{ product.brand }}“ sada podrazumeva:</strong>
+<div class="price-context">
+    <strong style="color: var(--text-main);">Brend „{{ product.brand }}“:</strong>
     {% for item in brand_default_hint %}
-        {{ item.label }} {{ item.brand_pct }}%{% if item.old_pct is not none %} (prošla cena {{ item.old_pct }}%){% endif %}{% if not loop.last %}, {% endif %}
+        {{ item.label }} {{ item.brand_pct }}%{% if item.old_pct is not none %} (bilo {{ item.old_pct }}%){% endif %}{% if not loop.last %} · {% endif %}
     {% endfor %}
-    <button type="button" id="applyBrandDefaultsBtn" class="btn btn-secondary btn-sm"
-        style="margin-left: 10px;">Primeni brend default</button>
+    <button type="button" id="applyBrandDefaultsBtn" class="btn btn-secondary btn-sm">Primeni</button>
     <script type="application/json" id="brand-defaults-data">{{ brand_default_values | tojson | safe }}</script>
     <script>
         (function () {
@@ -59,241 +362,205 @@
 </div>
 {% endif %}
 
-<style>
-    .forms-row {
-        display: flex;
-        gap: 2rem;
-        /* space between the two columns */
-        align-items: flex-start;
-    }
+<form method="post" id="price-form">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 
-    .forms-row .form-column {
-        flex: 1;
-        /* make both columns share the space */
-    }
-</style>
+    <div class="price-layout">
+        <div class="price-left">
+            <section class="product-form-section" id="price-base-section">
+                <h2 class="product-form-section-title">1. Nabavna cena</h2>
+                <div class="price-field-grid three">
+                    <div class="price-field">
+                        <label>Nabavna cena <span class="price-required">*</span>
+                            <input type="number" step="any" name="base_price" id="base_price" required
+                                oninput="calculatePrice(this);"
+                                value="{% if price %}{% if price.base_price is not none %}{{ price.base_price }}{% endif %}{% elif defaults.base_price is not none %}{{ defaults.base_price }}{% endif %}">
+                        </label>
+                    </div>
+                    <div class="price-field">
+                        <label>Dodatni troškovi <span class="price-required">*</span>
+                            <input type="number" step="any" name="extras" id="extras" required
+                                oninput="calculatePrice(this)"
+                                value="{% if price %}{% if price.extras is not none %}{{ price.extras }}{% endif %}{% elif defaults.extras is not none %}{{ defaults.extras }}{% endif %}">
+                        </label>
+                    </div>
+                    <div class="price-field">
+                        <label>Uvoz % <span class="price-required">*</span>
+                            <input type="number" step="any" min="0" max="100" name="import_percent"
+                                id="import_percent" required oninput="calculatePrice(this)"
+                                value="{% if price %}{% if price.import_percent is not none %}{{ (price.import_percent * 100) | round(2) }}{% endif %}{% elif defaults.import_percent is not none %}{{ defaults.import_percent | round(2) }}{% endif %}">
+                        </label>
+                    </div>
+                </div>
 
-<div class="card">
-    <form method="post" id="price-form">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-        <p>
-            <label>Datum:<br>
-                <input type="date" name="date" style="width: 100%;"
-                    value="{% if price %}{{ price.date }}{% else %}{{ today }}{% endif %}">
-            </label>
-        </p>
-
-        <div class="forms-row">
-            <!-- LEFT COLUMN: Troskovi -->
-            <div class="form-column">
-
-                <div class="card" style="border-left: 5px solid #e74c3c;">
-                    <h2 style="color: #e74c3c;">{{ _('Costs') }}</h2>
-
-                    <!-- Collapsible Currency Converter -->
-                    <details
-                        style="margin-bottom: 20px; border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; background: rgba(255,255,255,0.03);">
-                        <summary style="cursor: pointer; font-weight: bold; color: var(--text-muted); font-size: 14px;">
-                            {{ _('RSD/USD price (EUR converter)') }}
-                        </summary>
-                        <div style="margin-top: 15px;">
-                            <p>
-                                <label>{{ _('Currency:') }}<br>
+                <details class="price-converter">
+                    <summary>Konvertor valute</summary>
+                    <div class="price-converter-body">
+                        <div class="price-converter-grid">
+                            <div class="price-field">
+                                <label>Valuta
                                     <select id="conv_currency" onchange="updateConversion()">
                                         <option value="RSD">RSD</option>
                                         <option value="USD">USD</option>
                                     </select>
                                 </label>
-                            </p>
-                            <p>
-                                <label>Iznos:<br>
-                                    <input type="number" step="any" id="conv_amount" oninput="updateConversion()"
-                                        placeholder="npr. 120000">
+                            </div>
+                            <div class="price-field">
+                                <label>Iznos
+                                    <input type="number" step="any" id="conv_amount"
+                                        oninput="updateConversion()" placeholder="npr. 120000">
                                 </label>
-                            </p>
-                            <div id="rsd_rate_box">
-                                <p>
-                                    <label>Kurs (EUR/RSD):<br>
-                                        <div style="display: flex; gap: 8px; align-items: center;">
-                                            <input type="number" step="any" id="conv_rate_eur"
-                                                oninput="updateConversion()" placeholder="117.3..."
-                                                style="margin-bottom: 0;">
-                                            <button type="button" class="btn btn-sm btn-primary"
-                                                onclick="fetchRate('eur', 'conv_rate_eur')">Preuzmi kurs</button>
-                                        </div>
-                                    </label>
-                                </p>
                             </div>
-                            <div id="usd_rate_box" style="display: none;">
-                                <p>
-                                    <label>Kurs (EUR/USD):<br>
-                                        <div style="display: flex; gap: 8px; align-items: center;">
-                                            <input type="number" step="any" id="conv_rate_usd_eur"
-                                                oninput="updateConversion()" placeholder="1.08..."
-                                                style="margin-bottom: 0;">
-                                            <button type="button" class="btn btn-sm btn-primary"
-                                                onclick="fetchUsdEurRate()">Preuzmi kurs</button>
-                                        </div>
-                                    </label>
-                                </p>
-                            </div>
-                            <!-- Status Notification -->
-                            <p style="margin-top: -10px; margin-bottom: 10px;">
-                                <small id="rate_status" style="color: var(--text-muted); font-style: italic;"></small>
-                            </p>
-                            <p style="font-size: 11px; margin-top: -5px;">
-                                <a href="https://www.nbs.rs/sr_RS/finansijsko-trziste/devizno-trziste/kursna-lista/za-donosioca/index.html"
-                                    target="_blank" style="color: var(--text-muted); text-decoration: none;">Izvor:
-                                    NBS</a>
-                            </p>
-                            <p
-                                style="background: rgba(46, 204, 113, 0.1); padding: 10px; border-radius: 4px; margin-top: 10px;">
-                                <strong>Rezultat u EUR: </strong>
-                                <span id="conv_result_display" style="color: #2ecc71; font-weight: bold;">0.00</span>
-                                <button type="button" class="btn btn-sm btn-success" style="margin-left: 10px;"
-                                    onclick="applyConversion()">Primeni</button>
-                            </p>
                         </div>
-                    </details>
+                        <div id="rsd_rate_box">
+                            <div class="price-field">
+                                <label>Kurs (EUR/RSD)
+                                    <div class="price-converter-row">
+                                        <input type="number" step="any" id="conv_rate_eur"
+                                            oninput="updateConversion()" placeholder="117,3...">
+                                        <button type="button" class="btn btn-sm btn-primary"
+                                            onclick="fetchRate('eur', 'conv_rate_eur')">Preuzmi kurs</button>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                        <div id="usd_rate_box" style="display: none;">
+                            <div class="price-field">
+                                <label>Kurs (EUR/USD)
+                                    <div class="price-converter-row">
+                                        <input type="number" step="any" id="conv_rate_usd_eur"
+                                            oninput="updateConversion()" placeholder="1,08...">
+                                        <button type="button" class="btn btn-sm btn-primary"
+                                            onclick="fetchUsdEurRate()">Preuzmi kurs</button>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                        <small id="rate_status" class="price-muted"></small>
+                        <div class="price-converter-result">
+                            <strong>Rezultat u EUR:</strong>
+                            <span id="conv_result_display" class="price-readonly-value">0.00</span>
+                            <button type="button" class="btn btn-sm btn-success"
+                                onclick="applyConversion()">Primeni</button>
+                        </div>
+                        <small class="price-muted">Izvor:
+                            <a href="https://www.nbs.rs/sr_RS/finansijsko-trziste/devizno-trziste/kursna-lista/za-donosioca/index.html"
+                                target="_blank">NBS</a>
+                        </small>
+                    </div>
+                </details>
+            </section>
 
-                    <p>
-                        <label>{{ _('Purchase Price') }}:<br>
-                            <input type="number" step="any" name="base_price" id="base_price" required
-                                oninput="calculatePrice(this);" value="{% if price %}{% if price.base_price is not none %}{{ price.base_price }}{% endif %}{% elif defaults.base_price is not none %}{{ defaults.base_price }}{% endif %}">
-                        </label>
-                    </p>
-
-                    <p>
-                        <label>{{ _('Additional Costs') }}:<br>
-                            <input type="number" step="any" name="extras" id="extras" required oninput="calculatePrice(this)"
-                                value="{% if price %}{% if price.extras is not none %}{{ price.extras }}{% endif %}{% elif defaults.extras is not none %}{{ defaults.extras }}{% endif %}">
-                        </label>
-                    </p>
-
-                    <p>
-                        <label>Uvoz %:<br>
-                            <input type="number" step="any" min="0" max="100" name="import_percent" id="import_percent" required
-                                oninput="calculatePrice(this)"
-                                value="{% if price %}{% if price.import_percent is not none %}{{ (price.import_percent * 100) | round(2) }}{% endif %}{% elif defaults.import_percent is not none %}{{ defaults.import_percent | round(2) }}{% endif %}">
-                            <small>{{ _('Import % applies to the purchase price plus additional costs.') }}</small>
-                        </label>
-                    </p>
-
-                    <p>
-                        <label>Domaci transport:<br>
-                            <input type="number" step="any" name="domestic_transport" id="domestic_transport" required
-                                oninput="calculatePrice(this)"
-                                value="{% if price %}{% if price.domestic_transport is not none %}{{ price.domestic_transport }}{% endif %}{% elif defaults.domestic_transport is not none %}{{ defaults.domestic_transport }}{% endif %}">
-                        </label>
-                    </p>
-
-                    <p>
-                        <label>Garancija %:<br>
-                            <input type="number" step="any" min="0" max="100" name="warranty_percent" id="warranty_percent" required
-                                oninput="calculatePrice(this)"
+            <section class="product-form-section" id="price-cost-section">
+                <h2 class="product-form-section-title">2. Troškovi</h2>
+                <div class="price-field-grid three">
+                    <div class="price-field">
+                        <label>Garancija % <span class="price-required">*</span>
+                            <input type="number" step="any" min="0" max="100" name="warranty_percent"
+                                id="warranty_percent" required oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.warranty_percent is not none %}{{ (price.warranty_percent * 100) | round(2) }}{% endif %}{% elif defaults.warranty_percent is not none %}{{ defaults.warranty_percent | round(2) }}{% endif %}">
                         </label>
-                    </p>
-                    <p>
-                        <label>Servis %:<br>
-                            <input type="number" step="any" min="0" max="100" name="service_percent" id="service_percent" required
-                                oninput="calculatePrice(this)"
+                    </div>
+                    <div class="price-field">
+                        <label>Servis % <span class="price-required">*</span>
+                            <input type="number" step="any" min="0" max="100" name="service_percent"
+                                id="service_percent" required oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.service_percent is not none %}{{ (price.service_percent * 100) | round(2) }}{% endif %}{% elif defaults.service_percent is not none %}{{ defaults.service_percent | round(2) }}{% endif %}">
                         </label>
-                    </p>
-                    <p>
-                        <label>Instalacija:<br>
+                    </div>
+                    <div class="price-field">
+                        <label>Domaći transport <span class="price-required">*</span>
+                            <input type="number" step="any" name="domestic_transport"
+                                id="domestic_transport" required oninput="calculatePrice(this)"
+                                value="{% if price %}{% if price.domestic_transport is not none %}{{ price.domestic_transport }}{% endif %}{% elif defaults.domestic_transport is not none %}{{ defaults.domestic_transport }}{% endif %}">
+                        </label>
+                    </div>
+                </div>
+                <div class="price-field-grid three" style="margin-top: 14px;">
+                    <div class="price-field">
+                        <label>Montaža <span class="price-required">*</span>
                             <input type="number" step="any" name="instalation" id="instalation" required
                                 oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.instalation is not none %}{{ price.instalation }}{% endif %}{% elif defaults.instalation is not none %}{{ defaults.instalation }}{% endif %}">
                         </label>
-                    </p>
-                    <p>
-                        <label>Obuka:<br>
-                            <input type="number" step="any" name="traning" id="traning" required oninput="calculatePrice(this)"
+                    </div>
+                    <div class="price-field">
+                        <label>Obuka <span class="price-required">*</span>
+                            <input type="number" step="any" name="traning" id="traning" required
+                                oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.traning is not none %}{{ price.traning }}{% endif %}{% elif defaults.traning is not none %}{{ defaults.traning }}{% endif %}">
                         </label>
-                    </p>
-                    <p>
-                        <label>Ostalo:<br>
-                            <input type="number" step="any" name="other" id="other" required oninput="calculatePrice(this)"
+                    </div>
+                    <div class="price-field">
+                        <label>Ostalo <span class="price-required">*</span>
+                            <input type="number" step="any" name="other" id="other" required
+                                oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.other is not none %}{{ price.other }}{% endif %}{% elif defaults.other is not none %}{{ defaults.other }}{% endif %}">
                         </label>
-                    </p>
-
-                    <div
-                        style="margin-top: 15px; padding: 10px; background: rgba(231, 76, 60, 0.1); border-radius: 6px;">
-                        <span
-                            style="color: var(--text-muted); text-transform: uppercase; font-size: 11px; font-weight: bold;">{{ _('Total Cost') }}</span><br>
-                        <span id="cost_total_display"
-                            style="font-size: 22px; font-weight: bold; color: #e74c3c;">–</span>
                     </div>
                 </div>
-            </div>
 
-            <!-- RIGHT COLUMN -->
-            <div class="form-column">
-                <!-- Card: Final Price -->
-                <div class="card" style="border-left: 5px solid #2ecc71;">
-                    <h2 style="color: #2ecc71;">{{ _('Final Price and Profit') }}</h2>
-                    <p>
-                        <label>{{ _('Margin %') }}:<br>
-                            <input type="number" step="any" min="0" max="10000" name="margin_percent" id="margin_percent" required
-                                oninput="calculatePrice(this)"
-                                value="{% if price %}{% if price.margin_percent is not none %}{{ (price.margin_percent * 100) | round(2) }}{% endif %}{% elif defaults.margin_percent is not none %}{{ defaults.margin_percent | round(2) }}{% endif %}">
-                            <small>{{ _('Margin is calculated on the base total (purchase + import + extras); domestic transport is charged on top, and the remaining costs are deducted from profit.') }}</small>
-                        </label>
-                    </p>
-
-                    <p>
-                        <strong>{{ _('Calculated Price:') }}</strong>
-                        <span id="calculated_price_display">–</span><br>
-                    </p>
-
-                    <p>
-                        <label>{{ _('Final Price (rounded)') }}:<br>
-                            <input type="number" step="any" name="final_price" id="final_price"
-                                oninput="calculatePrice(this)" value="{% if price %}{% if price.final_price is not none %}{{ price.final_price }}{% endif %}{% elif defaults.final_price is not none %}{{ defaults.final_price }}{% endif %}">
-                            <small>{{ _('optional — leave empty to use the calculated price') }}</small>
-                        </label>
-                    </p>
-
-                    <div
-                        style="margin-top: 15px; padding: 10px; background: rgba(46, 204, 113, 0.1); border-radius: 6px;">
-                        <span
-                            style="color: var(--text-muted); text-transform: uppercase; font-size: 11px; font-weight: bold;">{{ _('Profit (Final Price)') }}</span><br>
-                        <span id="profit_final_display"
-                            style="font-size: 22px; font-weight: bold; color: #2ecc71;">–</span>
-                    </div>
-                    <div id="price-loss-warning" class="alert alert-error"
-                        style="display: none; margin-top: 12px;"></div>
+                <div class="price-readonly price-total">
+                    <span class="price-readonly-label">Ukupno koštanje</span>
+                    <span class="price-readonly-value" id="cost_total_display">–</span>
                 </div>
-
-            </div>
+            </section>
         </div>
 
-        <!-- SUMMARY FOOTER -->
-        <div class="card"
-            style="margin-top: 2rem; border-top: 5px solid #2ecc71; display: flex; justify-content: space-between; align-items: center; padding: 20px 30px; background: var(--bg-card);">
-            <div style="display: flex; gap: 40px;">
-                <div>
-                    <label
-                        style="margin-bottom: 4px; color: var(--text-muted); text-transform: uppercase; font-size: 11px; letter-spacing: 1px; font-weight: bold;">{{ _('Final Price') }}</label>
-                    <div id="summary_final_price" style="font-size: 28px; font-weight: bold; color: #2ecc71;">–
-                    </div>
+        <aside class="price-right">
+            <section class="product-form-section" id="price-sales-section">
+                <h2 class="product-form-section-title">3. Prodajna cena</h2>
+
+                <div class="price-field">
+                    <label>Zarada % <span class="price-required">*</span>
+                        <input type="number" step="any" min="0" max="10000" name="margin_percent"
+                            id="margin_percent" required oninput="calculatePrice(this)"
+                            value="{% if price %}{% if price.margin_percent is not none %}{{ (price.margin_percent * 100) | round(2) }}{% endif %}{% elif defaults.margin_percent is not none %}{{ defaults.margin_percent | round(2) }}{% endif %}">
+                    </label>
                 </div>
-            </div>
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">
-                <button type="submit" class="btn btn-success" name="action" value="save"
-                    style="padding: 16px 35px; font-size: 18px; font-weight: bold; border-radius: 12px; box-shadow: 0 4px 15px rgba(46, 204, 113, 0.3);">{{ _('Save Price') }}</button>
-                {% if price and price.id %}
-                <button type="submit" class="btn btn-primary" name="action" value="save_as_new"
-                    style="padding: 16px 35px; font-size: 18px; font-weight: bold; border-radius: 12px;">Dodaj kao novu cenu</button>
-                {% endif %}
-            </div>
-        </div>
-    </form>
-</div>
+
+                <div class="price-readonly">
+                    <span class="price-readonly-label">Izračunata cena</span>
+                    <strong class="price-readonly-value" id="calculated_price_display">–</strong>
+                </div>
+
+                <div class="price-field">
+                    <label>Konačna cena
+                        <input type="number" step="any" name="final_price" id="final_price"
+                            oninput="calculatePrice(this)"
+                            value="{% if price %}{% if price.final_price is not none %}{{ price.final_price }}{% endif %}{% elif defaults.final_price is not none %}{{ defaults.final_price }}{% endif %}">
+                    </label>
+                    <div class="price-final-state" id="final_price_state">automatski</div>
+                </div>
+
+                <div class="price-profit">
+                    <span class="price-profit-label">Zarada</span>
+                    <strong class="price-profit-value" id="profit_final_display">–</strong>
+                </div>
+
+                <div id="price-loss-warning" class="alert alert-error"
+                    style="display: none; margin-top: 12px;" aria-live="polite"></div>
+
+                <details class="price-formula">
+                    <summary>Formula obračuna</summary>
+                    <div class="price-formula-body">
+                        <div><span>Osnovica</span>(nabavna + dodaci) × (1 + uvoz %)</div>
+                        <div><span>Trošak</span>osnovica × (1 + garancija % + servis %) + domaći transport + montaža + obuka + ostalo</div>
+                        <div><span>Prodajna</span>osnovica × (1 + zarada %) + domaći transport</div>
+                        <div><span>Zarada</span>konačna cena − ukupno koštanje</div>
+                    </div>
+                </details>
+            </section>
+        </aside>
+    </div>
+
+    <div class="price-save-bar">
+        <button type="submit" class="btn btn-success" name="action" value="save">Sačuvaj cenu</button>
+        {% if price and price.id %}
+        <button type="submit" class="btn btn-primary" name="action" value="save_as_new">Dodaj kao novu cenu</button>
+        {% endif %}
+    </div>
+</form>
 
 <script>
     const PRICE_PREVIEW_URL = {{ url_for('pricing.price_preview') | tojson }};
@@ -321,8 +588,15 @@
     function renderPricePreview(data, autoFinal) {
         const finalPriceField = document.getElementById("final_price");
         const currentFinal = parseNumber(finalPriceField.value);
-        if (autoFinal || currentFinal <= 0) {
+        const useAuto = autoFinal || currentFinal <= 0;
+        if (useAuto) {
             finalPriceField.value = Number(data.auto_final_price).toFixed(2);
+        }
+
+        const stateEl = document.getElementById("final_price_state");
+        if (stateEl) {
+            stateEl.textContent = useAuto ? "automatski" : "ručno";
+            stateEl.classList.toggle("manual", !useAuto);
         }
 
         document.getElementById("cost_total_display").textContent =
@@ -331,20 +605,18 @@
             Number(data.calculated_price).toFixed(2);
         document.getElementById("profit_final_display").textContent =
             Number(data.profit_final).toFixed(2);
-        document.getElementById("summary_final_price").textContent =
-            Number(data.final_price).toFixed(2);
 
         const profitEl = document.getElementById("profit_final_display");
         const warningEl = document.getElementById("price-loss-warning");
         if (data.has_loss) {
-            profitEl.style.color = "#e74c3c";
+            profitEl.style.color = "var(--accent-danger)";
             warningEl.style.display = "block";
             warningEl.textContent =
                 "Gubitak: cena je ispod troška za " +
                 Number(data.loss_amount).toFixed(2) +
                 ". Povećaj maržu ili finalnu cenu.";
         } else {
-            profitEl.style.color = "#2ecc71";
+            profitEl.style.color = "var(--accent-success)";
             warningEl.style.display = "none";
             warningEl.textContent = "";
         }
@@ -467,7 +739,7 @@
             const usdEurRate = parseNumber(document.getElementById("conv_rate_usd_eur").value);
             // Amount in USD / (EUR/USD rate) if rate is USD per 1 EUR
             // or Amount in USD * (EUR/USD rate) if rate is EUR per 1 USD
-            // Based on NBS cross-rate calculation (EUR_RSD / USD_RSD), 
+            // Based on NBS cross-rate calculation (EUR_RSD / USD_RSD),
             // the result is "How many USD for 1 EUR" (e.g. 1.08)
             // So: EUR = USD / Rate
             const result = usdEurRate > 0 ? (amount / usdEurRate) : 0;
