@@ -83,30 +83,26 @@ def test_landing_page_links_manifest_and_registers_sw_after_login():
     assert "navigator.serviceWorker.register('/static/sw.js', { scope: '/' })" in page
 
 
-def test_pwa_icons_are_rendered_from_the_uploaded_logo():
+def test_pwa_icons_are_rendered_from_the_uploaded_logo(tmp_path, monkeypatch):
     import io
-    import os
 
     from PIL import Image
 
     from qp_crm.shared import config
 
-    logo_path = os.path.join(config.APP_ASSETS_DIR, "logo_company.jpg")
-    created = not os.path.exists(logo_path)
-    if created:
-        Image.new("RGB", (100, 60), (220, 20, 20)).save(logo_path, "JPEG")
-    try:
-        for size in (192, 512):
-            response = fresh_client().get(f"/pwa/icon-{size}.png")
-            assert response.status_code == 200
-            assert response.headers["Content-Type"] == "image/png"
-            assert response.headers["Cache-Control"] == "no-cache"
-            image = Image.open(io.BytesIO(response.data))
-            assert image.size == (size, size)
-            pixel = image.convert("RGB").getpixel((size // 2, size // 2))
-            assert pixel[0] > 150 and pixel[1] < 100 and pixel[2] < 100
+    # Isolate from whatever branding files other tests may have written.
+    monkeypatch.setattr(config, "APP_ASSETS_DIR", str(tmp_path))
+    logo_path = tmp_path / "logo_company.jpg"
+    Image.new("RGB", (100, 60), (220, 20, 20)).save(str(logo_path), "JPEG")
 
-        assert fresh_client().get("/pwa/icon-999.png").status_code == 404
-    finally:
-        if created and os.path.exists(logo_path):
-            os.remove(logo_path)
+    for size in (192, 512):
+        response = fresh_client().get(f"/pwa/icon-{size}.png")
+        assert response.status_code == 200
+        assert response.headers["Content-Type"] == "image/png"
+        assert response.headers["Cache-Control"] == "no-cache"
+        image = Image.open(io.BytesIO(response.data))
+        assert image.size == (size, size)
+        pixel = image.convert("RGB").getpixel((size // 2, size // 2))
+        assert pixel[0] > 150 and pixel[1] < 100 and pixel[2] < 100
+
+    assert fresh_client().get("/pwa/icon-999.png").status_code == 404
