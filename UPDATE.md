@@ -107,6 +107,79 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.8.0)
+
+No manual database migration is required.
+
+### Read this before deploying on the public server
+
+This release activates the stronger login protection and expires the PWA
+cache. The public instance must run behind the HTTPS reverse proxy with:
+
+```env
+QP_HTTPS_ONLY=1
+QP_PUBLIC_DOMAIN=qp.hofmann-srbija.rs
+QP_APP_BIND=127.0.0.1   # when nginx is on the same host
+```
+
+and nginx must send `X-Forwarded-Proto` and `X-Forwarded-For`. Without the
+proxy headers the application sees the nginx address as every visitor's IP.
+The login throttle is 5 failed attempts per account (warning after the 3rd)
+and 20 failed attempts per source IP, each blocking for 15 minutes; a wrong
+proxy setup would therefore make all users share that counter.
+
+After the update verify:
+
+- login response `Set-Cookie` contains `Secure`;
+- login response contains `Strict-Transport-Security`;
+- `/robots.txt` returns 200;
+- `/offer/api/nbs_eur_rate` redirects to login instead of returning 200;
+- `/api/v1/products` without a key still returns 401.
+
+### Pricing and actions
+
+- The price date is now the **effective date**: current price is the newest
+  row dated today or earlier; future rows are shown as **Zakazana**. New
+  prices must start today or later and there is one price per product/date.
+- Price validation rejects negative amounts and invalid numeric input in
+  both the price form and Quick/bulk update.
+- A scheduled Akcija uses the regular price effective on its start date;
+  its discount, cost and profit are based on that date. It must remain below
+  every regular price in its window, and future regular prices that would
+  break an open action are rejected until the action is changed or stopped.
+- The promotion form preview follows the selected start date; price history
+  shows a small **Zakazana** badge on future rows.
+
+### Security and access
+
+- Login audit/lockout with warning on the 3rd failure and a 15-minute block
+  after 5 failures per account; IP-wide limit is 20 failures/15 min.
+- New security headers on all responses, `/robots.txt`, noindex on the login
+  surface, and the public NBS exchange-rate endpoint now requires login.
+- API Bearer keys now require the `pricing` module grant; admin still
+  bypasses module checks.
+- Raw HTML in Markdown fields is escaped before rendering.
+- Sensitive admin actions re-check the currently logged-in admin's password.
+
+### Backups, images, offers and contacts
+
+- Full backup/restore and factory reset use WAL-safe SQLite snapshots;
+  restore validates the archive and takes a pre-restore snapshot.
+- Deploy records an immutable SHA/digest rollback reference; rollback pulls
+  the exact recorded reference.
+- New product image filenames never overwrite an existing file; delete,
+  rename and cleanup keep images referenced by historical offers.
+- Offer payment presets are restored on edit, new contacts return to the
+  selected offer, free-text items are accepted, and auto-save no longer
+  drops edits made while a request is in flight.
+- Contact editing preserves the existing kind when the field is omitted.
+- PWA cache bumped to `v3`.
+
+If you are updating from v1.6.1 or earlier, the v1.7.0 notes below also
+apply.
+
+---
+
 ## First run after this update (v1.7.0)
 
 No manual database migration is required.
