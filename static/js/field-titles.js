@@ -5,6 +5,8 @@
  * so every form in the app gets the same treatment without editing hundreds
  * of labels: only titles of labels that wrap a `required` control (or carry
  * the manual .is-required class used by TomSelect pickers) are wrapped.
+ * Filled required fields also get .is-filled so their pill can go neutral;
+ * it turns red again only when the control is cleared.
  */
 (function () {
     function wrapRequiredTitles() {
@@ -44,9 +46,29 @@
         });
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', wrapRequiredTitles);
-    } else {
+    function syncFilledRequiredTitles() {
+        document.querySelectorAll('label').forEach(function (label) {
+            var pill = label.querySelector('.field-title');
+            if (!pill) return;
+            var control = label.querySelector(
+                'input:not([type="checkbox"]):not([type="radio"]), select, textarea');
+            if (!control) return;
+            var value = control.value == null ? '' : String(control.value);
+            pill.classList.toggle('is-filled', value.trim() !== '');
+        });
+    }
+
+    function initFieldTitles() {
         wrapRequiredTitles();
+        syncFilledRequiredTitles();
+    }
+
+    document.addEventListener('input', syncFilledRequiredTitles, true);
+    document.addEventListener('change', syncFilledRequiredTitles, true);
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initFieldTitles);
+    } else {
+        initFieldTitles();
     }
 })();

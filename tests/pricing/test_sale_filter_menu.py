@@ -5,6 +5,7 @@ import pytest
 from conftest import login_client
 from qp_crm.main import app
 from qp_crm.shared.db import get_db
+from qp_crm.shared.utils import get_current_language, translate
 
 
 PREFIX = "ZZSALEUI"
@@ -133,7 +134,8 @@ def test_sale_list_tags_are_own_row_above_id(client, make_product):
     table_html = html[table_pos:]
     name_pos = table_html.index("ZZSALE Badge Row")
     badges_pos = table_html.index('class="product-badges"', name_pos)
-    id_pos = table_html.index("ID: ZZ-SALE-BADGE", badges_pos)
+    code_label = translate("Code", get_current_language())
+    id_pos = table_html.index(f"{code_label}: ZZ-SALE-BADGE", badges_pos)
     assert name_pos < badges_pos < id_pos
     badges_html = table_html[badges_pos:table_html.index("</div>", badges_pos)]
     assert "Količinski" in badges_html

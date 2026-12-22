@@ -48,7 +48,7 @@
                 </div>
                 {% endif %}
                 {% if p.product_code %}
-                <div class="product-meta">ID: {{ p.product_code }}</div>
+                <div class="product-meta">{{ _('Code') }}: {{ p.product_code }}</div>
                 {% endif %}
                 {% if p.website_url or p.manufacturer_url %}
                 <div class="product-meta">

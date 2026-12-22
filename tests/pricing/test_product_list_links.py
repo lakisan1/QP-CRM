@@ -161,13 +161,26 @@ def test_price_history_shows_product_code_below_name():
         f"/pricing/products/{product_id}/prices").data.decode()
 
     lang = get_current_language()
-    label = translate("Product ID / code", lang)
+    label = translate("Product code", lang)
     assert 'class="price-history-subtitle"' in html
     assert f"{label}:" in html
     assert "<strong>ZZPLINK-274</strong>" in html
     assert f"<strong>{product_id}</strong>" not in html
     assert "ZZPLINK-274" in html
     assert html.index(PREFIX + " Product") < html.index("ZZPLINK-274")
+
+    # Product list calls the same value "Code", and the edit form labels it
+    # simply "Product code" (no ID).
+    list_html = client.get(
+        "/pricing/products", query_string={"search": PREFIX}
+    ).data.decode()
+    assert f"{translate('Code', lang)}: ZZPLINK-274" in list_html
+    assert "ID: ZZPLINK-274" not in list_html
+    edit_html = client.get(
+        f"/pricing/products/{product_id}/edit").data.decode()
+    assert f"{label}:" in edit_html
+    assert "ID / šifra" not in edit_html
+    assert "Product ID / code" not in edit_html
 
     # The displayed identifier is the UI-entered product code, not the DB id.
     plain_id = _make_product_with_price(name_suffix=" Plain")

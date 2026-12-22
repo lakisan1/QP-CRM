@@ -874,10 +874,10 @@
             searchField: ['name', 'product_code', 'id'],
             render: {
                 option: (data) => '<div>' + esc(data.name)
-                    + (data.product_code ? ' <small>· ID: '
+                    + (data.product_code ? ' <small>· šifra: '
                         + esc(data.product_code) + '</small>' : '') + '</div>',
                 item: (data) => '<div>' + esc(data.name)
-                    + (data.product_code ? ' <small>· ID: '
+                    + (data.product_code ? ' <small>· šifra: '
                         + esc(data.product_code) + '</small>' : '') + '</div>'
             }
         });

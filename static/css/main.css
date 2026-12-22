@@ -1611,6 +1611,13 @@ td img {
     vertical-align: middle;
 }
 
+/* A required label pill only warns while its field is empty. Once a value
+   is present it goes neutral, matching the price form's filled state. */
+.field-title.is-filled {
+    background-color: var(--bg-input);
+    color: var(--text-muted);
+}
+
 /* Keep the asterisk and the control text readable in both states. */
 label > small,
 label > .device-muted {

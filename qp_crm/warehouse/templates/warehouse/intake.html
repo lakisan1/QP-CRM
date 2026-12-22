@@ -107,7 +107,7 @@
             option: function (item, escape) {
                 const tag = item.effective_regime === 'serialized' ? 'serijski br.' : 'količina';
                 const status = item.status === 'privremen' ? ' · privremen' : '';
-                const code = item.product_code ? ' · ID: ' + escape(item.product_code) : '';
+                const code = item.product_code ? ' · šifra: ' + escape(item.product_code) : '';
                 return '<div><strong>' + escape(item.name) + '</strong>'
                     + '<div class="device-muted">' + escape(item.brand || '') + ' · '
                     + escape(item.category || '') + code + ' · ' + tag + status + '</div></div>';
