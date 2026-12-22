@@ -160,3 +160,27 @@ def test_picker_search_ignores_case_and_punctuation():
             assert name in html, query
     finally:
         _cleanup([product_id], offer_id)
+
+
+def test_product_search_is_diacritic_insensitive():
+    with_diacritic = _insert_product("Žabica ZZDIAC1", "ZZDIAC-1")
+    plain = _insert_product("Zabica ZZDIAC2", "ZZDIAC-2")
+    offer_id = _insert_offer(with_diacritic)
+    client = login_client(app.test_client(), "admin")
+    try:
+        for query, expected_id, expected_name in (
+            ("zabica zzdiac1", with_diacritic, "Žabica ZZDIAC1"),
+            ("žabica zzdiac1", with_diacritic, "Žabica ZZDIAC1"),
+            ("zabica zzdiac2", plain, "Zabica ZZDIAC2"),
+            ("žabica zzdiac2", plain, "Zabica ZZDIAC2"),
+        ):
+            payload = client.get(
+                "/offer/api/products", query_string={"q": query},
+            ).get_json()
+            assert expected_id in payload["ids"], query
+            html = client.get(
+                "/pricing/products", query_string={"search": query},
+            ).data.decode()
+            assert expected_name in html, query
+    finally:
+        _cleanup([with_diacritic, plain], offer_id)
