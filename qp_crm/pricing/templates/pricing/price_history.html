@@ -2,6 +2,10 @@
 {% block title %}Cene i akcije - {{ product.name }}{% endblock %}
 {% block content %}
 <h1>Cene i akcije – {{ product.name }}</h1>
+<div class="price-history-subtitle">
+    {{ _('Product ID / code') }}:
+    <strong>{{ product.product_code or '—' }}</strong>
+</div>
 
 {% if current_price_is_stale %}
 <div style="background: rgba(231, 76, 60, 0.14); border: 1px solid var(--accent-danger, #e74c3c);
@@ -25,6 +29,17 @@
 }
 .price-history-table .actions-cell .btn {
     margin: 0 3px;
+}
+.price-history-subtitle {
+    margin: -6px 0 20px;
+    color: var(--text-muted);
+    font-size: 16px;
+}
+.price-history-subtitle strong {
+    margin-left: 4px;
+    color: var(--text-main);
+    font-size: 20px;
+    font-weight: 800;
 }
 </style>
 

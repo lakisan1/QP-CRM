@@ -46,14 +46,20 @@ def _clean_state():
     _cleanup()
 
 
-def _make_product_with_price():
+def _make_product_with_price(product_code=None, name_suffix=""):
     conn = get_db()
     try:
         cur = conn.cursor()
         cur.execute(
-            "INSERT INTO products (name, brand, category, item_type, photo_path) "
-            "VALUES (?, ?, ?, 'proizvod', 'test.png');",
-            (PREFIX + " Product", PREFIX + " Brand", PREFIX + " Category"),
+            "INSERT INTO products (name, brand, category, item_type, "
+            "photo_path, product_code) "
+            "VALUES (?, ?, ?, 'proizvod', 'test.png', ?);",
+            (
+                PREFIX + " Product" + name_suffix,
+                PREFIX + " Brand",
+                PREFIX + " Category",
+                product_code,
+            ),
         )
         product_id = cur.lastrowid
         cur.execute(
@@ -146,3 +152,26 @@ def test_whole_name_and_action_cells_are_links():
     # no underline anywhere in the product list; color/cursor is the feedback
     assert ".product-table a,\n.product-table a:hover {" in css
     assert "text-decoration: none;" in css
+
+
+def test_price_history_shows_product_code_below_name():
+    product_id = _make_product_with_price("ZZPLINK-274")
+    client = login_client(app.test_client(), "pricing")
+    html = client.get(
+        f"/pricing/products/{product_id}/prices").data.decode()
+
+    lang = get_current_language()
+    label = translate("Product ID / code", lang)
+    assert 'class="price-history-subtitle"' in html
+    assert f"{label}:" in html
+    assert "<strong>ZZPLINK-274</strong>" in html
+    assert f"<strong>{product_id}</strong>" not in html
+    assert "ZZPLINK-274" in html
+    assert html.index(PREFIX + " Product") < html.index("ZZPLINK-274")
+
+    # The displayed identifier is the UI-entered product code, not the DB id.
+    plain_id = _make_product_with_price(name_suffix=" Plain")
+    plain_html = client.get(
+        f"/pricing/products/{plain_id}/prices").data.decode()
+    assert "<strong>—</strong>" in plain_html
+    assert f"<strong>{plain_id}</strong>" not in plain_html
