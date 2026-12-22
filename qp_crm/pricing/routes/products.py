@@ -12,16 +12,16 @@ from qp_crm.shared.schema import (
     ITEM_TYPE_VALUES, PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_TEMP,
     TRACKING_BY_ITEM_TYPE,
 )
-from qp_crm.shared.utils import _, get_current_language
+from qp_crm.shared.utils import _, format_amount, get_current_language
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services import category_service
 from qp_crm.services import product_description_service as description_service
 from qp_crm.services import pricing_defaults_service
+from qp_crm.services import pricing_service
 from qp_crm.services import price_settings_service
 from qp_crm.services import promotion_service
 
 from ..app import (
-    apply_rounding,
     bp,
     download_image_from_url,
     get_db,
@@ -246,32 +246,22 @@ def _compute_price_values(base_price, extras, coefficients):
     The private sale action is a separate dated overlay; price history no
     longer carries a second (discount) price.
     """
-    base_total = base_price + extras
-    cost_total = (
-        base_total * (
-            1
-            + coefficients["import_percent"]
-            + coefficients["warranty_percent"]
-            + coefficients["service_percent"]
-        )
-        + coefficients["domestic_transport"]
-        + coefficients["instalation"]
-        + coefficients["traning"]
-        + coefficients["other"]
+    computed = pricing_service.calculate_price(
+        base_price,
+        extras,
+        coefficients,
     )
-    calculated_price = cost_total * (1 + coefficients["margin_percent"])
-    final_price = apply_rounding(calculated_price)
-    profit_final = final_price - cost_total
-
     values = dict(coefficients)
     values.update({
         "base_price": base_price,
         "extras": extras,
-        "base_total": base_total,
-        "cost_total": cost_total,
-        "calculated_price": calculated_price,
-        "final_price": final_price,
-        "profit_final": profit_final,
+        "base_total": computed["base_total"],
+        "cost_total": computed["cost_total"],
+        "calculated_price": computed["calculated_price"],
+        "final_price": computed["final_price"],
+        "profit_final": computed["profit_final"],
+        "has_loss": computed["has_loss"],
+        "loss_amount": computed["loss_amount"],
     })
     return values
 
@@ -369,7 +359,10 @@ def _bulk_candidates(conn, brand, category, search, percent,
             conn, brand, category, search, stale_price=stale_price):
         old_base = row["old_base_price"]
         if old_base is None or float(old_base) <= 0:
-            skipped.append(row)
+            skipped.append({
+                "name": row["name"],
+                "reason": "no_price",
+            })
             continue
         old_base = float(old_base)
         if percent is None:
@@ -385,6 +378,13 @@ def _bulk_candidates(conn, brand, category, search, percent,
             float(row["old_extras"] or 0),
             coefficients,
         )
+        if values["has_loss"]:
+            skipped.append({
+                "name": row["name"],
+                "reason": "loss",
+                "loss_amount": values["loss_amount"],
+            })
+            continue
         candidates.append((row, new_base, values))
     return candidates, skipped
 
@@ -866,6 +866,23 @@ def quick_update_save(product_id):
         new_extras,
         coefficients,
     )
+    ref_brand = request.form.get("ref_brand", "")
+    ref_category = request.form.get("ref_category", "")
+    ref_search = request.form.get("ref_search", "")
+    ref_stale_price = request.form.get("ref_stale_price", "")
+    if values["has_loss"]:
+        conn.close()
+        flash(
+            "Cena nije sačuvana: prodaja bi bila ispod troška "
+            f"(gubitak {format_amount(values['loss_amount'])}). "
+            "Povećaj maržu ili ispravi troškove.",
+            "error",
+        )
+        return redirect(url_for(
+            "pricing.quick_update_products",
+            brand=ref_brand, category=ref_category, search=ref_search,
+            stale_price=ref_stale_price))
+
     date_str = date.today().isoformat()
     _insert_price_row(cur, product_id, date_str, values)
     ended_promotions = promotion_service.end_invalid_open_promotions(cur, product_id)
@@ -874,12 +891,6 @@ def quick_update_save(product_id):
     if ended_promotions:
         flash("Nova redovna cena je prekinula akciju; ostala je u istoriji.", "info")
     conn.close()
-    
-    # 5. Redirect back with filters
-    ref_brand = request.form.get("ref_brand", "")
-    ref_category = request.form.get("ref_category", "")
-    ref_search = request.form.get("ref_search", "")
-    ref_stale_price = request.form.get("ref_stale_price", "")
     
     return redirect(url_for(
         "pricing.quick_update_products",

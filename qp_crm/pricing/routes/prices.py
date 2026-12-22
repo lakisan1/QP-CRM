@@ -3,12 +3,14 @@
 import math
 from datetime import date
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import flash, jsonify, redirect, render_template, request, url_for
 
-from ..app import apply_rounding, bp, get_db
+from ..app import bp, get_db
 from qp_crm.services import price_settings_service
 from qp_crm.services import pricing_defaults_service
+from qp_crm.services import pricing_service
 from qp_crm.services import promotion_service
+from qp_crm.shared.utils import format_amount
 
 
 # Every cost input is mandatory.  A blank is NOT zero: the user must type an
@@ -34,6 +36,16 @@ PRICE_PERCENT_INPUTS = (
     "warranty_percent",
     "service_percent",
 )
+
+PRICE_PERCENT_LIMITS = {
+    "import_percent": (0, 100),
+    # The margin now prices the base total; guarantee/service and absolute
+    # costs are deducted from it. 100 % was the old mark-up-on-cost range and
+    # is not enough when those cost percentages are high.
+    "margin_percent": (0, 10000),
+    "warranty_percent": (0, 100),
+    "service_percent": (0, 100),
+}
 
 PRICE_FIELD_LABELS = {
     "base_price": "Cena",
@@ -67,8 +79,10 @@ def _parse_price_form(form):
             return None, f"Polje „{label}“ mora biti broj."
         if not math.isfinite(value):
             return None, f"Polje „{label}“ mora biti konačan broj."
-        if field in PRICE_PERCENT_INPUTS and not (0 <= value <= 100):
-            return None, f"Polje „{label}“ mora biti između 0 i 100."
+        if field in PRICE_PERCENT_INPUTS:
+            low, high = PRICE_PERCENT_LIMITS[field]
+            if not (low <= value <= high):
+                return None, f"Polje „{label}“ mora biti između {low} i {high}."
         values[field] = value
 
     final_raw = (form.get("final_price") or "").strip().replace(",", ".")
@@ -104,6 +118,99 @@ def _display_price_prefill(price):
         "other": price["other"],
         "final_price": price["final_price"],
     }
+
+
+def _coefficients_from_values(values):
+    """The eight stored price coefficients from parsed form values."""
+    return {
+        "import_percent": values["import_percent"] / 100.0,
+        "margin_percent": values["margin_percent"] / 100.0,
+        "warranty_percent": values["warranty_percent"] / 100.0,
+        "service_percent": values["service_percent"] / 100.0,
+        "domestic_transport": values["domestic_transport"],
+        "instalation": values["instalation"],
+        "traning": values["traning"],
+        "other": values["other"],
+    }
+
+
+def _price_values_from_form(values):
+    """Run the shared formula for one parsed price form."""
+    coefficients = _coefficients_from_values(values)
+    result = pricing_service.calculate_price(
+        values["base_price"],
+        values["extras"],
+        coefficients,
+        final_price=values["final_price"],
+    )
+    result.update(coefficients)
+    result.update({
+        "base_price": values["base_price"],
+        "extras": values["extras"],
+    })
+    return result
+
+
+def _loss_error(result):
+    """User-facing error for a price that would be sold below cost."""
+    if not result["has_loss"]:
+        return None
+    return (
+        "Cena je ispod troška: gubitak je "
+        f"{format_amount(result['loss_amount'])}. "
+        "Povećaj maržu ili finalnu cenu."
+    )
+
+
+def _preview_number(form, field):
+    """Tolerant number for the live preview while a field is being typed."""
+    raw = (form.get(field) or "").strip().replace(",", ".")
+    if raw == "":
+        return 0.0
+    try:
+        value = float(raw)
+    except ValueError:
+        return 0.0
+    return value if math.isfinite(value) else 0.0
+
+
+@bp.route("/price-preview", methods=["POST"])
+def price_preview():
+    """Live form preview computed by the SAME service as the saved price."""
+    values = {
+        field: _preview_number(request.form, field)
+        for field in PRICE_REQUIRED_INPUTS
+    }
+    coefficients = _coefficients_from_values(values)
+
+    final_override = None
+    if request.form.get("auto_final") != "1":
+        raw_final = (request.form.get("final_price") or "").strip().replace(
+            ",", ".")
+        if raw_final:
+            try:
+                parsed = float(raw_final)
+            except ValueError:
+                parsed = 0.0
+            if math.isfinite(parsed) and parsed > 0:
+                final_override = parsed
+
+    result = pricing_service.calculate_price(
+        values["base_price"],
+        values["extras"],
+        coefficients,
+        final_price=final_override,
+    )
+    return jsonify({
+        "base_total": result["base_total"],
+        "cost_total": result["cost_total"],
+        "calculated_price": result["calculated_price"],
+        "auto_final_price": result["auto_final_price"],
+        "final_price": result["final_price"],
+        "profit_final": result["profit_final"],
+        "has_loss": result["has_loss"],
+        "loss_amount": result["loss_amount"],
+    })
 
 # ---------- PRICES ----------
 
@@ -168,32 +275,13 @@ def new_price(product_id):
                 "pricing.new_price", product_id=product_id))
 
         date_str = request.form.get("date") or date.today().isoformat()
-        base_price = values["base_price"]
-        extras = values["extras"]
-        import_percent = values["import_percent"] / 100.0
-        margin_percent = values["margin_percent"] / 100.0
-        warranty_percent = values["warranty_percent"] / 100.0
-        service_percent = values["service_percent"] / 100.0
-        domestic_transport = values["domestic_transport"]
-        instalation = values["instalation"]
-        traning = values["traning"]
-        other = values["other"]
-        final_price = values["final_price"] or 0.0
-
-        base_total = base_price + extras
-
-        # Cost total uses import + domestic transport + warranty + service + absolute costs
-        # Formula: base_total * (1 + import + warranty + service) + domestic + install + training + other
-        cost_total = base_total * (1 + import_percent + warranty_percent + service_percent) + domestic_transport + instalation + traning + other
-
-        # Calculated price: cost_total * (1 + margin)
-        calculated_price = cost_total * (1 + margin_percent)
-
-        if final_price <= 0:
-
-            final_price = apply_rounding(calculated_price)  # fallback logic with rounding
-
-        profit_final = final_price - cost_total
+        price_values = _price_values_from_form(values)
+        loss_error = _loss_error(price_values)
+        if loss_error:
+            conn.close()
+            flash(loss_error, "error")
+            return redirect(url_for(
+                "pricing.new_price", product_id=product_id))
 
         cur.execute("""
             INSERT INTO prices (
@@ -209,13 +297,16 @@ def new_price(product_id):
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """, (
             product_id, date_str,
-            base_price, extras,
-            import_percent, margin_percent,
-            warranty_percent, service_percent,
-            domestic_transport, instalation, traning, other,
-            base_total, cost_total,
-            calculated_price, final_price,
-            profit_final
+            price_values["base_price"], price_values["extras"],
+            price_values["import_percent"], price_values["margin_percent"],
+            price_values["warranty_percent"],
+            price_values["service_percent"],
+            price_values["domestic_transport"],
+            price_values["instalation"], price_values["traning"],
+            price_values["other"],
+            price_values["base_total"], price_values["cost_total"],
+            price_values["calculated_price"], price_values["final_price"],
+            price_values["profit_final"]
         ))
 
         ended_promotions = promotion_service.end_invalid_open_promotions(cur, product_id)
@@ -332,31 +423,15 @@ def edit_price(product_id, price_id):
             ))
 
         date_str = request.form.get("date") or date.today().isoformat()
-        base_price = values["base_price"]
-        extras = values["extras"]
-        import_percent = values["import_percent"] / 100.0
-        margin_percent = values["margin_percent"] / 100.0
-        warranty_percent = values["warranty_percent"] / 100.0
-        service_percent = values["service_percent"] / 100.0
-        domestic_transport = values["domestic_transport"]
-        instalation = values["instalation"]
-        traning = values["traning"]
-        other = values["other"]
-        final_price = values["final_price"] or 0.0
-
-        # Discount inputs
-        base_total = base_price + extras
-
-        # Formula: base_total * (1 + import + warranty + service) + domestic + install + training + other
-        cost_total = base_total * (1 + import_percent + warranty_percent + service_percent) + domestic_transport + instalation + traning + other
-
-        # Calculated price: cost_total * (1 + margin)
-        calculated_price = cost_total * (1 + margin_percent)
-
-        if final_price <= 0:
-            final_price = apply_rounding(calculated_price)
-
-        profit_final = final_price - cost_total
+        price_values = _price_values_from_form(values)
+        loss_error = _loss_error(price_values)
+        if loss_error:
+            conn.close()
+            flash(loss_error, "error")
+            return redirect(url_for(
+                "pricing.edit_price",
+                product_id=product_id, price_id=price_id,
+            ))
 
         if action == "save_as_new":
             # Copy the submitted form values into a NEW price row; the row
@@ -375,14 +450,17 @@ def edit_price(product_id, price_id):
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
             """, (
                 product_id, date_str,
-                base_price, extras,
-                import_percent, margin_percent,
-                warranty_percent, service_percent,
-                domestic_transport,
-                instalation, traning, other,
-                base_total, cost_total,
-                calculated_price, final_price,
-                profit_final,
+                price_values["base_price"], price_values["extras"],
+                price_values["import_percent"],
+                price_values["margin_percent"],
+                price_values["warranty_percent"],
+                price_values["service_percent"],
+                price_values["domestic_transport"],
+                price_values["instalation"], price_values["traning"],
+                price_values["other"],
+                price_values["base_total"], price_values["cost_total"],
+                price_values["calculated_price"], price_values["final_price"],
+                price_values["profit_final"],
             ))
             ended_promotions = promotion_service.end_invalid_open_promotions(
                 cur, product_id)
@@ -412,14 +490,16 @@ def edit_price(product_id, price_id):
             WHERE id = ?;
         """, (
             date_str,
-            base_price, extras,
-            import_percent, margin_percent,
-            warranty_percent, service_percent,
-            domestic_transport,
-            instalation, traning, other,
-            base_total, cost_total,
-            calculated_price, final_price,
-            profit_final,
+            price_values["base_price"], price_values["extras"],
+            price_values["import_percent"], price_values["margin_percent"],
+            price_values["warranty_percent"],
+            price_values["service_percent"],
+            price_values["domestic_transport"],
+            price_values["instalation"], price_values["traning"],
+            price_values["other"],
+            price_values["base_total"], price_values["cost_total"],
+            price_values["calculated_price"], price_values["final_price"],
+            price_values["profit_final"],
             price_id
         ))
         ended_promotions = promotion_service.end_invalid_open_promotions(cur, product_id)

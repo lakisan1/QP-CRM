@@ -11,6 +11,71 @@ from qp_crm.shared.db import get_db
 from decimal import Decimal, ROUND_HALF_UP
 
 
+PRICE_COEFFICIENT_FIELDS = (
+    "import_percent",
+    "warranty_percent",
+    "service_percent",
+    "margin_percent",
+    "domestic_transport",
+    "instalation",
+    "traning",
+    "other",
+)
+
+# Small tolerance so float artefacts on an exactly break-even price do not
+# block a save.
+LOSS_EPSILON = 1e-9
+
+
+def calculate_price(base_price, extras, coefficients, final_price=None,
+                    rounding_fn=None):
+    """The single price-calculation formula used by the whole application.
+
+    Import is charged on the purchase price only and becomes part of the
+    base total. The margin is calculated on that base total; warranty,
+    service and all absolute costs are cost-side deductions from profit.
+    ``final_price`` is the optional manual override (<= 0 / None means
+    "use the rounded calculated price").  Change the formula HERE, then
+    update PRICING_FORMULA.md and tests/pricing/test_price_formula.py.
+    """
+    import_percent = float(coefficients.get("import_percent") or 0.0)
+    warranty_percent = float(coefficients.get("warranty_percent") or 0.0)
+    service_percent = float(coefficients.get("service_percent") or 0.0)
+    margin_percent = float(coefficients.get("margin_percent") or 0.0)
+    domestic_transport = float(coefficients.get("domestic_transport") or 0.0)
+    instalation = float(coefficients.get("instalation") or 0.0)
+    traning = float(coefficients.get("traning") or 0.0)
+    other = float(coefficients.get("other") or 0.0)
+    base_price = float(base_price or 0.0)
+    extras = float(extras or 0.0)
+
+    base_total = base_price + extras + (base_price * import_percent)
+    cost_total = (
+        base_total * (1 + warranty_percent + service_percent)
+        + domestic_transport + instalation + traning + other
+    )
+    calculated_price = base_total * (1 + margin_percent)
+
+    if rounding_fn is None:
+        rounding_fn = apply_rounding
+    auto_final_price = rounding_fn(calculated_price)
+
+    if final_price is None or final_price <= 0:
+        final_price = auto_final_price
+    profit_final = final_price - cost_total
+
+    return {
+        "base_total": base_total,
+        "cost_total": cost_total,
+        "calculated_price": calculated_price,
+        "auto_final_price": auto_final_price,
+        "final_price": final_price,
+        "profit_final": profit_final,
+        "has_loss": profit_final < -LOSS_EPSILON,
+        "loss_amount": max(0.0, cost_total - final_price),
+    }
+
+
 def apply_rounding(val, target='price'):
     """Apply the price_rounding_rules bracket for `target` to `val`.
 

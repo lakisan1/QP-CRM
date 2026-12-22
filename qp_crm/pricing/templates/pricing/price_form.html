@@ -175,6 +175,7 @@
                             <input type="number" step="any" min="0" max="100" name="import_percent" id="import_percent" required
                                 oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.import_percent is not none %}{{ (price.import_percent * 100) | round(2) }}{% endif %}{% elif defaults.import_percent is not none %}{{ defaults.import_percent | round(2) }}{% endif %}">
+                            <small>{{ _('Import % applies only to the purchase price.') }}</small>
                         </label>
                     </p>
 
@@ -237,9 +238,10 @@
                     <h2 style="color: #2ecc71;">{{ _('Final Price and Profit') }}</h2>
                     <p>
                         <label>{{ _('Margin %') }}:<br>
-                            <input type="number" step="any" min="0" max="100" name="margin_percent" id="margin_percent" required
+                            <input type="number" step="any" min="0" max="10000" name="margin_percent" id="margin_percent" required
                                 oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.margin_percent is not none %}{{ (price.margin_percent * 100) | round(2) }}{% endif %}{% elif defaults.margin_percent is not none %}{{ defaults.margin_percent | round(2) }}{% endif %}">
+                            <small>{{ _('Margin is calculated on the base total (purchase + import + extras); other costs are deducted from profit.') }}</small>
                         </label>
                     </p>
 
@@ -263,6 +265,8 @@
                         <span id="profit_final_display"
                             style="font-size: 22px; font-weight: bold; color: #2ecc71;">–</span>
                     </div>
+                    <div id="price-loss-warning" class="alert alert-error"
+                        style="display: none; margin-top: 12px;"></div>
                 </div>
 
             </div>
@@ -291,11 +295,16 @@
     </form>
 </div>
 
-<script type="application/json" id="rounding-rules-data">
-    {{ rounding_rules | tojson | safe }}
-</script>
-
 <script>
+    const PRICE_PREVIEW_URL = {{ url_for('pricing.price_preview') | tojson }};
+    const PRICE_COST_FIELDS = [
+        "base_price", "extras", "import_percent", "domestic_transport",
+        "warranty_percent", "service_percent", "instalation", "traning",
+        "other", "margin_percent"
+    ];
+    let pricePreviewTimer = null;
+    let pricePreviewRequestId = 0;
+
     function parseNumber(value) {
         if (typeof value === "string") {
             value = value.replace(",", ".");
@@ -304,81 +313,80 @@
         return isNaN(num) ? 0 : num;
     }
 
-    const rrData = document.getElementById('rounding-rules-data').textContent;
-    const roundingRules = rrData ? JSON.parse(rrData) : {};
+    function priceFieldValue(id) {
+        const field = document.getElementById(id);
+        return field ? field.value : "";
+    }
 
-    function applyRounding(val, target = 'price') {
-        if (val <= 0) return 0;
-
-        const rules = roundingRules[target] || [];
-        // Find the rule: smallest limit >= val
-        let rule = rules.find(r => r.limit >= val);
-
-        // If no rule found, use the last one (largest limit)
-        if (!rule && rules.length > 0) {
-            rule = rules[rules.length - 1];
+    function renderPricePreview(data, autoFinal) {
+        const finalPriceField = document.getElementById("final_price");
+        const currentFinal = parseNumber(finalPriceField.value);
+        if (autoFinal || currentFinal <= 0) {
+            finalPriceField.value = Number(data.auto_final_price).toFixed(2);
         }
 
-        if (!rule) return val;
+        document.getElementById("cost_total_display").textContent =
+            Number(data.cost_total).toFixed(2);
+        document.getElementById("calculated_price_display").textContent =
+            Number(data.calculated_price).toFixed(2);
+        document.getElementById("profit_final_display").textContent =
+            Number(data.profit_final).toFixed(2);
+        document.getElementById("summary_final_price").textContent =
+            Number(data.final_price).toFixed(2);
 
-        const step = rule.step;
-        const method = rule.method || 'UP';
-
-        if (method === 'UP') {
-            return Math.ceil(val / step) * step;
-        } else if (method === 'DOWN') {
-            return Math.floor(val / step) * step;
-        } else if (method === 'NEAREST') {
-            return Math.round(val / step) * step;
+        const profitEl = document.getElementById("profit_final_display");
+        const warningEl = document.getElementById("price-loss-warning");
+        if (data.has_loss) {
+            profitEl.style.color = "#e74c3c";
+            warningEl.style.display = "block";
+            warningEl.textContent =
+                "Gubitak: cena je ispod troška za " +
+                Number(data.loss_amount).toFixed(2) +
+                ". Povećaj maržu ili finalnu cenu.";
+        } else {
+            profitEl.style.color = "#2ecc71";
+            warningEl.style.display = "none";
+            warningEl.textContent = "";
         }
-        return Math.ceil(val / step) * step;
+    }
+
+    function requestPricePreview(autoFinal) {
+        const requestId = ++pricePreviewRequestId;
+        const body = new URLSearchParams();
+        PRICE_COST_FIELDS.forEach(function (fieldId) {
+            body.append(fieldId, priceFieldValue(fieldId));
+        });
+        body.append("final_price", priceFieldValue("final_price"));
+        body.append("auto_final", autoFinal ? "1" : "0");
+        body.append("_csrf_token", {{ csrf_token() | tojson }});
+
+        fetch(PRICE_PREVIEW_URL, {
+            method: "POST",
+            headers: {"Content-Type": "application/x-www-form-urlencoded"},
+            body: body.toString()
+        })
+            .then(function (resp) {
+                if (!resp.ok) throw new Error("preview failed");
+                return resp.json();
+            })
+            .then(function (data) {
+                if (requestId !== pricePreviewRequestId) return;
+                renderPricePreview(data, autoFinal);
+            })
+            .catch(function () {
+                // Keep the last valid preview; the server still validates save.
+            });
     }
 
     function calculatePrice(source) {
-        const basePrice = parseNumber(document.getElementById("base_price").value);
-        const extras = parseNumber(document.getElementById("extras").value);
-        const importPercentVal = parseNumber(document.getElementById("import_percent").value);
-        const marginPercentVal = parseNumber(document.getElementById("margin_percent").value);
-
-        // New fields
-        const warrantyPercentVal = parseNumber(document.getElementById("warranty_percent").value);
-        const servicePercentVal = parseNumber(document.getElementById("service_percent").value);
-        const instalation = parseNumber(document.getElementById("instalation").value);
-        const traning = parseNumber(document.getElementById("traning").value);
-        const other = parseNumber(document.getElementById("other").value);
-
-        const domTransport = parseNumber(document.getElementById("domestic_transport").value);
-
-        // Convert percents like 7, 40, 10 into 0.07, 0.40, 0.10
-        const importPercent = importPercentVal / 100.0;
-        const marginPercent = marginPercentVal / 100.0;
-        const warrantyPercent = warrantyPercentVal / 100.0;
-        const servicePercent = servicePercentVal / 100.0;
-
-        const baseTotal = basePrice + extras;
-
-        const costTotal = baseTotal * (1 + importPercent + warrantyPercent + servicePercent) + domTransport + instalation + traning + other;
-        const calculatedPrice = costTotal * (1 + marginPercent);
-
-        const finalPriceField = document.getElementById("final_price");
-        let finalPrice = parseNumber(finalPriceField.value);
-
-        const costFields = ["base_price", "extras", "import_percent", "margin_percent", "warranty_percent", "service_percent", "instalation", "traning", "other", "domestic_transport"];
-
-        if (source && (costFields.includes(source.id) || source.id === "price-form")) {
-            finalPrice = applyRounding(calculatedPrice, 'price');
-            finalPriceField.value = finalPrice.toFixed(2);
-        } else if (!finalPrice && calculatedPrice > 0) {
-            finalPrice = applyRounding(calculatedPrice, 'price');
-            finalPriceField.value = finalPrice.toFixed(2);
-        }
-
-        const profitFinal = finalPrice - costTotal;
-
-        document.getElementById("cost_total_display").textContent = costTotal.toFixed(2);
-        document.getElementById("calculated_price_display").textContent = calculatedPrice.toFixed(2);
-        document.getElementById("profit_final_display").textContent = profitFinal.toFixed(2);
-        document.getElementById("summary_final_price").textContent = finalPrice.toFixed(2);
+        const autoFinal = !!(source && (
+            PRICE_COST_FIELDS.includes(source.id) ||
+            source.id === "price-form"
+        ));
+        clearTimeout(pricePreviewTimer);
+        pricePreviewTimer = setTimeout(function () {
+            requestPricePreview(autoFinal);
+        }, 150);
     }
 
     // --- Currency Conversion Logic ---
@@ -475,5 +483,8 @@
             calculatePrice(basePriceInput);
         }
     }
+
+    // First paint: show the current cost/profit and any loss warning.
+    calculatePrice(null);
 </script>
 {% endblock %}

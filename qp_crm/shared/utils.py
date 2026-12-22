@@ -219,6 +219,14 @@ TRANSLATIONS = {
             'Nijedan od odgovarajućih proizvoda nema važeću nabavnu cenu za izmenu.',
         'These products have no valid purchase price and will be skipped.':
             'Ovi proizvodi nemaju važeću nabavnu cenu i biće preskočeni.',
+        'These products will be skipped:':
+            'Ovi proizvodi će biti preskočeni:',
+        'would be sold below cost': 'prodaja ispod troška',
+        'no valid purchase price': 'nema važeću nabavnu cenu',
+        'Import % applies only to the purchase price.':
+            'Uvoz % se računa samo na nabavnu cenu.',
+        'Margin is calculated on the base total (purchase + import + extras); other costs are deducted from profit.':
+            'Zarada se računa na osnovnu cenu (nabavna + uvoz + dodaci); ostali troškovi se odbijaju od zarade.',
         'Percent change of the purchase price': 'Procenat promene nabavne cene',
         'Percent change of the purchase price (e.g. -7 or +7)':
             'Procenat promene nabavne cene (npr. -7 ili +7)',

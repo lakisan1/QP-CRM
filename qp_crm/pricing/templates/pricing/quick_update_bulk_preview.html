@@ -105,11 +105,17 @@
 {% if skipped %}
 <div class="card">
     <p style="margin-top: 0;">
-        {{ _('These products have no valid purchase price and will be skipped.') }}
+        {{ _('These products will be skipped:') }}
     </p>
     <ul style="margin-bottom: 0;">
         {% for s in skipped %}
-        <li>{{ s.name }}</li>
+        <li>{{ s.name }}
+            {% if s.reason == 'loss' %}
+            — {{ _('would be sold below cost') }} ({{ format_amount(s.loss_amount) }})
+            {% else %}
+            — {{ _('no valid purchase price') }}
+            {% endif %}
+        </li>
         {% endfor %}
     </ul>
 </div>
