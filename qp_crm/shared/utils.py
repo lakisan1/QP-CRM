@@ -223,8 +223,8 @@ TRANSLATIONS = {
             'Ovi proizvodi će biti preskočeni:',
         'would be sold below cost': 'prodaja ispod troška',
         'no valid purchase price': 'nema važeću nabavnu cenu',
-        'Import % applies only to the purchase price.':
-            'Uvoz % se računa samo na nabavnu cenu.',
+        'Import % applies to the purchase price plus additional costs.':
+            'Uvoz % se računa na nabavnu cenu + dodaci.',
         'Margin is calculated on the base total (purchase + import + extras); domestic transport is charged on top, and the remaining costs are deducted from profit.':
             'Zarada se računa na osnovnu cenu (nabavna + uvoz + dodaci); domaći transport se dodaje na cenu, a ostali troškovi se odbijaju od zarade.',
         'Percent change of the purchase price': 'Procenat promene nabavne cene',

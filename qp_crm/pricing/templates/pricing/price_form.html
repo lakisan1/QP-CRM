@@ -175,7 +175,7 @@
                             <input type="number" step="any" min="0" max="100" name="import_percent" id="import_percent" required
                                 oninput="calculatePrice(this)"
                                 value="{% if price %}{% if price.import_percent is not none %}{{ (price.import_percent * 100) | round(2) }}{% endif %}{% elif defaults.import_percent is not none %}{{ defaults.import_percent | round(2) }}{% endif %}">
-                            <small>{{ _('Import % applies only to the purchase price.') }}</small>
+                            <small>{{ _('Import % applies to the purchase price plus additional costs.') }}</small>
                         </label>
                     </p>
 

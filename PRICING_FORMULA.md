@@ -16,7 +16,7 @@ Inputs are the price form fields. Percent fields are stored as fractions
 (`0.20` = 20 %); absolute fields are amounts in the price currency.
 
 ```
-base_total       = base_price + extras + (base_price × import%)
+base_total       = (base_price + extras) × (1 + import%)
 cost_total       = base_total × (1 + warranty% + service%)
                    + domestic_transport + instalation + traning + other
 calculated_price = base_total × (1 + margin%) + domestic_transport
@@ -26,7 +26,7 @@ profit_final     = final_price − cost_total
 
 Important consequences:
 
-- **Import% applies only to `base_price`**, not to `extras`.
+- **Import% applies to `base_price + extras`**.
 - **Margin% is calculated on `base_total`** (purchase + import + extras).
 - **Domestic transport is charged on top of the margin** (added to the
   calculated price). It remains in `cost_total`, so it cancels out of profit
@@ -44,11 +44,11 @@ Important consequences:
 `traning = 10`, `other = 5`, `margin = 30%`:
 
 ```
-base_total       = 1000 + 100 + 100                   = 1,200
-cost_total       = 1200 × 1.08 + 50 + 20 + 10 + 5     = 1,381
-calculated_price = 1200 × 1.30 + 50                   = 1,610
-final_price      = rounded 1,610                      = 1,700 (default UP bracket)
-profit_final     = 1700 − 1381                        = 319
+base_total       = (1000 + 100) × 1.10                = 1,210
+cost_total       = 1210 × 1.08 + 50 + 20 + 10 + 5     = 1,391.80
+calculated_price = 1210 × 1.30 + 50                   = 1,623
+final_price      = rounded 1,623                      = 1,700 (default UP bracket)
+profit_final     = 1700 − 1391.80                     = 308.20
 ```
 
 ## Where it is used

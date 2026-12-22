@@ -3,15 +3,15 @@
 The formula lives in qp_crm/services/pricing_service.py::calculate_price.
 These tests pin the business rules:
 
-    base_total       = base_price + extras + base_price * import%
+    base_total       = (base_price + extras) * (1 + import%)
     cost_total       = base_total * (1 + warranty% + service%)
                        + domestic_transport + instalation + traning + other
     calculated_price = base_total * (1 + margin%) + domestic_transport
     final_price      = rounded calculated_price (unless manually overridden)
     profit_final     = final_price - cost_total
 
-Import is on the purchase price only; margin is on the base total; domestic
-transport is charged on top of the margin; the remaining cost
+Import is on the purchase price plus extras; margin is on the base total;
+domestic transport is charged on top of the margin; the remaining cost
 percentages/amounts are paid out of the margin.
 """
 
@@ -148,26 +148,25 @@ def _new_price_form(**overrides):
     return data
 
 
-def test_formula_uses_import_only_on_base_and_margin_on_base_total():
+def test_formula_uses_import_on_base_plus_extras_and_margin_on_base_total():
     result = pricing_service.calculate_price(
         1000.0, 100.0, _coefficients(), rounding_fn=lambda value: value)
 
-    assert result["base_total"] == pytest.approx(1200.0)
-    assert result["cost_total"] == pytest.approx(1381.0)
-    assert result["calculated_price"] == pytest.approx(1610.0)
-    assert result["final_price"] == pytest.approx(1610.0)
-    assert result["profit_final"] == pytest.approx(229.0)
+    assert result["base_total"] == pytest.approx(1210.0)
+    assert result["cost_total"] == pytest.approx(1391.8)
+    assert result["calculated_price"] == pytest.approx(1623.0)
+    assert result["final_price"] == pytest.approx(1623.0)
+    assert result["profit_final"] == pytest.approx(231.2)
     assert result["has_loss"] is False
 
 
-def test_import_is_not_charged_on_extras():
+def test_import_is_charged_on_extras_too():
     with_extras = pricing_service.calculate_price(
         1000.0, 100.0, _coefficients(), rounding_fn=lambda value: value)
     without_extras = pricing_service.calculate_price(
         1000.0, 0.0, _coefficients(), rounding_fn=lambda value: value)
 
-    # old formula: (1000 + 100) * 1.10 = 1210; new: 1000 + 100 + 100 = 1200
-    assert with_extras["base_total"] == pytest.approx(1200.0)
+    assert with_extras["base_total"] == pytest.approx(1210.0)
     assert without_extras["base_total"] == pytest.approx(1100.0)
 
 
@@ -178,7 +177,7 @@ def test_manual_final_price_overrides_rounding_and_changes_profit():
 
     assert result["auto_final_price"] == pytest.approx(9999.0)
     assert result["final_price"] == pytest.approx(1500.0)
-    assert result["profit_final"] == pytest.approx(119.0)
+    assert result["profit_final"] == pytest.approx(108.2)
 
 
 def test_rounding_function_receives_the_calculated_price():
@@ -191,9 +190,9 @@ def test_rounding_function_receives_the_calculated_price():
     result = pricing_service.calculate_price(
         1000.0, 100.0, _coefficients(), rounding_fn=fake_rounding)
 
-    assert seen == [1610.0]
+    assert seen == [1623.0]
     assert result["final_price"] == pytest.approx(1600.0)
-    assert result["profit_final"] == pytest.approx(219.0)
+    assert result["profit_final"] == pytest.approx(208.2)
 
 
 def test_below_cost_is_flagged_with_the_loss_amount():
@@ -256,11 +255,11 @@ def test_new_price_route_stores_the_new_formula(client):
         assert resp.status_code == 302
         row = _latest_price(product_id)
         assert row is not None
-        assert row["base_total"] == pytest.approx(1200.0)
-        assert row["cost_total"] == pytest.approx(1381.0)
-        assert row["calculated_price"] == pytest.approx(1610.0)
+        assert row["base_total"] == pytest.approx(1210.0)
+        assert row["cost_total"] == pytest.approx(1391.8)
+        assert row["calculated_price"] == pytest.approx(1623.0)
         assert row["final_price"] == pytest.approx(1700.0)
-        assert row["profit_final"] == pytest.approx(319.0)
+        assert row["profit_final"] == pytest.approx(308.2)
     finally:
         _drop_product(product_id)
 
@@ -321,12 +320,12 @@ def test_preview_endpoint_returns_the_same_formula(client):
     resp = client.post("/pricing/price-preview", data=data)
     assert resp.status_code == 200
     preview = resp.get_json()
-    assert preview["base_total"] == pytest.approx(1200.0)
-    assert preview["cost_total"] == pytest.approx(1381.0)
-    assert preview["calculated_price"] == pytest.approx(1610.0)
+    assert preview["base_total"] == pytest.approx(1210.0)
+    assert preview["cost_total"] == pytest.approx(1391.8)
+    assert preview["calculated_price"] == pytest.approx(1623.0)
     assert preview["auto_final_price"] == pytest.approx(1700.0)
     assert preview["final_price"] == pytest.approx(1700.0)
-    assert preview["profit_final"] == pytest.approx(319.0)
+    assert preview["profit_final"] == pytest.approx(308.2)
     assert preview["has_loss"] is False
 
     data["auto_final"] = "0"
@@ -334,7 +333,7 @@ def test_preview_endpoint_returns_the_same_formula(client):
     resp = client.post("/pricing/price-preview", data=data)
     preview = resp.get_json()
     assert preview["final_price"] == pytest.approx(1500.0)
-    assert preview["profit_final"] == pytest.approx(119.0)
+    assert preview["profit_final"] == pytest.approx(108.2)
 
 
 def test_preview_endpoint_reports_a_loss(client):

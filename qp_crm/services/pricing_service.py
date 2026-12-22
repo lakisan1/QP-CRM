@@ -31,8 +31,8 @@ def calculate_price(base_price, extras, coefficients, final_price=None,
                     rounding_fn=None):
     """The single price-calculation formula used by the whole application.
 
-    Import is charged on the purchase price only and becomes part of the
-    base total. The margin is calculated on that base total; domestic
+    Import is charged on the purchase price plus extras and becomes part of
+    the base total. The margin is calculated on that base total; domestic
     transport is added to the selling price on top of that margin (it is
     also a cost, so it cancels out of profit), while warranty, service and
     the other absolute costs are cost-side deductions from profit.
@@ -51,7 +51,7 @@ def calculate_price(base_price, extras, coefficients, final_price=None,
     base_price = float(base_price or 0.0)
     extras = float(extras or 0.0)
 
-    base_total = base_price + extras + (base_price * import_percent)
+    base_total = (base_price + extras) * (1 + import_percent)
     cost_total = (
         base_total * (1 + warranty_percent + service_percent)
         + domestic_transport + instalation + traning + other
