@@ -196,6 +196,26 @@ def inject_ui_scale(response):
         response.set_data(html)
     return response
 
+
+@app.after_request
+def add_security_headers(response):
+    """Conservative public-exposure headers (do not break inline app JS)."""
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("X-Robots-Tag", "noindex, nofollow, noarchive")
+    return response
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    return "User-agent: *\nDisallow: /\n", 200, {
+        "Content-Type": "text/plain; charset=utf-8",
+    }
+
+
 @app.route("/")
 def index():
     """Landing menu. Anonymous visitors only ever see the login page

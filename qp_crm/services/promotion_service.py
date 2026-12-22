@@ -14,8 +14,11 @@ Rules from the user decision (2026-12-15):
     action is open, the action is stopped (kept in history) instead of showing
     an action above the regular price;
   * editing an action creates a new version; the old row remains history.
+  * a scheduled action uses the regular price effective on its start date as
+    its baseline and must stay below every regular price inside its window.
 """
 
+import math
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -127,8 +130,133 @@ def open_promotion(conn, product_id, exclude_id=None):
 def latest_price(conn, product_id):
     return conn.execute(
         "SELECT * FROM prices WHERE product_id = ? "
-        "ORDER BY id DESC LIMIT 1;", (product_id,)
+        "AND date <= local_today() "
+        "ORDER BY date DESC, id DESC LIMIT 1;", (product_id,)
     ).fetchone()
+
+
+def effective_price_on(conn, product_id, on_date):
+    """Regular price row that is in force on ``on_date`` (including future rows)."""
+    return conn.execute(
+        "SELECT * FROM prices WHERE product_id = ? "
+        "AND date <= ? "
+        "ORDER BY date DESC, id DESC LIMIT 1;", (product_id, on_date)
+    ).fetchone()
+
+
+def price_schedule(conn, product_id):
+    """All regular prices, oldest first, for an on-start-date preview."""
+    return conn.execute(
+        "SELECT date, final_price, cost_total FROM prices "
+        "WHERE product_id = ? ORDER BY date ASC, id ASC;", (product_id,)
+    ).fetchall()
+
+
+def _price_conflict_in_window(conn, product_id, starts, ends, sale):
+    return conn.execute(
+        "SELECT date, final_price FROM prices "
+        "WHERE product_id = ? AND date > ? AND date <= ? "
+        "AND (final_price IS NULL OR final_price <= ?) "
+        "ORDER BY date ASC, id ASC LIMIT 1;",
+        (product_id, starts, ends, sale),
+    ).fetchone()
+
+
+def promotion_conflict(conn, product_id, row):
+    """Return why an action would not be a discount, or None.
+
+    The action is compared with the regular price that is in force on its
+    start date and with every later regular price inside its window.
+    """
+    start_price = effective_price_on(conn, product_id, row["starts_on"])
+    if start_price is None or start_price["final_price"] is None:
+        return {"reason": "start_missing", "start_price": start_price}
+    sale = float(row["sale_price"])
+    if sale >= float(start_price["final_price"]):
+        return {"reason": "start", "start_price": start_price}
+    window = _price_conflict_in_window(
+        conn, product_id, row["starts_on"], row["ends_on"], sale)
+    if window is not None:
+        return {
+            "reason": "window",
+            "start_price": start_price,
+            "window_price": window,
+        }
+    return None
+
+
+def open_promotion_conflicts(conn, product_id):
+    """[(row, conflict), ...] for open actions invalid under the price schedule."""
+    rows = conn.execute(
+        "SELECT * FROM product_promotions WHERE product_id = ? "
+        "AND canceled_at IS NULL AND superseded_by IS NULL "
+        "AND ends_on >= local_today() ORDER BY id;", (product_id,)
+    ).fetchall()
+    result = []
+    for row in rows:
+        conflict = promotion_conflict(conn, product_id, row)
+        if conflict is not None:
+            result.append((dict(row), conflict))
+    return result
+
+
+def describe_conflict(row, conflict):
+    if conflict["reason"] == "start_missing":
+        return (
+            "Akcija nije sačuvana: nema redovne cene koja važi na dan "
+            f"početka akcije ({row['starts_on']})."
+        )
+    if conflict["reason"] == "start":
+        regular = float(conflict["start_price"]["final_price"])
+        return (
+            "Akcijska cena mora biti manja od redovne cene "
+            f"{regular:g} koja važi na dan početka ({row['starts_on']})."
+        )
+    if conflict["reason"] == "window":
+        window = conflict["window_price"]
+        return (
+            "Akcijska cena mora biti manja od redovne cene. "
+            f"Na dan {window['date']} redovna cena je "
+            f"{float(window['final_price']):g}."
+        )
+    return "Akcija nije u skladu sa rasporedom redovnih cena."
+
+
+def refresh_scheduled_promotion_snapshots(conn, product_id):
+    """Keep provisional "at start" figures current before an action begins.
+
+    Once an action is active its snapshot is history and must not be rewritten;
+    scheduled actions, however, still depend on future regular prices.
+    """
+    today = business_today()
+    rows = conn.execute(
+        "SELECT * FROM product_promotions WHERE product_id = ? "
+        "AND canceled_at IS NULL AND superseded_by IS NULL "
+        "AND ends_on >= local_today();", (product_id,)
+    ).fetchall()
+    changed = 0
+    for row in rows:
+        if promotion_status(row, today) != "scheduled":
+            continue
+        if promotion_conflict(conn, product_id, row) is not None:
+            continue
+        start_price = effective_price_on(conn, product_id, row["starts_on"])
+        sale = float(row["sale_price"])
+        regular = float(start_price["final_price"])
+        cost = start_price["cost_total"]
+        conn.execute(
+            "UPDATE product_promotions SET regular_price = ?, cost_total = ?, "
+            "discount_percent = ?, profit_discount = ? WHERE id = ?;",
+            (
+                regular,
+                cost,
+                1 - (sale / regular),
+                (sale - float(cost)) if cost is not None else None,
+                row["id"],
+            ),
+        )
+        changed += 1
+    return changed
 
 
 def promotion_status(row, today=None):
@@ -148,6 +276,10 @@ def promotions_for_product(product_id):
     """All action versions for the history table, newest first."""
     conn = get_db()
     try:
+        # An existing scheduled action may have been created before the
+        # effective-date rule; keep its provisional start-date snapshot fresh.
+        refresh_scheduled_promotion_snapshots(conn, product_id)
+        conn.commit()
         rows = conn.execute(
             "SELECT * FROM product_promotions WHERE product_id = ? "
             "ORDER BY id DESC;", (product_id,)
@@ -200,6 +332,8 @@ def save_promotion(product_id, sale_price, starts_on, ends_on, name=None,
         sale = float(str(sale_price).replace(",", "."))
     except (TypeError, ValueError):
         return False, "Akcijska cena nije broj."
+    if not math.isfinite(sale):
+        return False, "Akcijska cena mora biti konačan broj."
     if starts is None or ends is None:
         return False, "Datumi „od“ i „do“ su obavezni i moraju biti ispravni."
     if starts > ends:
@@ -223,12 +357,27 @@ def save_promotion(product_id, sale_price, starts_on, ends_on, name=None,
         if product["status"] != "aktivan":
             return False, "Akcija može da se pravi samo za aktivan artikal."
 
-        price = latest_price(conn, product_id)
+        price = effective_price_on(conn, product_id, starts)
         if price is None or price["final_price"] is None or price["final_price"] <= 0:
-            return False, "Prvo unesi redovnu cenu artikla."
+            return False, (
+                "Nema redovne cene koja važi na dan početka akcije "
+                f"({starts}). Prvo unesi redovnu cenu sa datumom na taj dan "
+                "ili pre."
+            )
         regular = float(price["final_price"])
         if sale >= regular:
-            return False, "Akcijska cena mora biti manja od redovne cene."
+            return False, (
+                "Akcijska cena mora biti manja od redovne cene "
+                f"{regular:g} koja važi na dan početka ({starts})."
+            )
+        window_conflict = _price_conflict_in_window(
+            conn, product_id, starts, ends, sale)
+        if window_conflict is not None:
+            return False, (
+                "Akcijska cena mora biti manja od redovne cene. "
+                f"Na dan {window_conflict['date']} redovna cena je "
+                f"{float(window_conflict['final_price']):g}."
+            )
 
         old = None
         if editing_id is not None:
@@ -304,34 +453,44 @@ def cancel_promotion(promotion_id, note=None):
 
 
 def end_invalid_open_promotions(cur, product_id):
-    """Stop open actions that are now >= the current regular price.
+    """Stop open actions that are no longer a valid discount.
 
     Called inside the price-write transaction after the new regular price row
-    is stored.  The row stays in history with canceled_at and a clear note.
-    Returns the list of ended action ids.
+    is stored.  Uses the full date schedule, including future rows: an action
+    is invalid when its sale price is not below the regular price on its
+    start date or anywhere inside its window.  The row stays in history with
+    canceled_at and a clear note.  Scheduled actions that remain valid get
+    their provisional start-date snapshot refreshed.  Returns ended action ids.
     """
-    price = cur.execute(
-        "SELECT final_price FROM prices WHERE product_id = ? "
-        "ORDER BY id DESC LIMIT 1;", (product_id,)
-    ).fetchone()
-    if price is None:
-        return []
-    regular = price["final_price"]
     rows = cur.execute(
-        "SELECT id, sale_price FROM product_promotions pp "
+        "SELECT * FROM product_promotions pp "
         "WHERE pp.product_id = ? AND pp.canceled_at IS NULL "
         "AND pp.superseded_by IS NULL AND pp.ends_on >= local_today();",
         (product_id,),
     ).fetchall()
     ended = []
     for row in rows:
-        if regular is not None and float(row["sale_price"]) >= float(regular):
-            cur.execute(
-                "UPDATE product_promotions SET canceled_at = ?, cancel_note = ? "
-                "WHERE id = ?;",
-                (_now_iso(),
-                 f"Prekinuto jer je nova redovna cena {float(regular):g}.",
-                 row["id"]),
+        conflict = promotion_conflict(cur, product_id, row)
+        if conflict is None:
+            continue
+        if conflict["reason"] == "start":
+            note = (
+                "Prekinuto jer je nova redovna cena "
+                f"{float(conflict['start_price']['final_price']):g}."
             )
-            ended.append(row["id"])
+        elif conflict["reason"] == "window":
+            window = conflict["window_price"]
+            note = (
+                "Prekinuto jer je redovna cena od "
+                f"{window['date']} {float(window['final_price']):g}."
+            )
+        else:
+            note = "Prekinuto jer nema redovne cene za datum početka akcije."
+        cur.execute(
+            "UPDATE product_promotions SET canceled_at = ?, cancel_note = ? "
+            "WHERE id = ?;",
+            (_now_iso(), note, row["id"]),
+        )
+        ended.append(row["id"])
+    refresh_scheduled_promotion_snapshots(cur, product_id)
     return ended

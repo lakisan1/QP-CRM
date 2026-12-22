@@ -12,7 +12,8 @@
 #                                         -- users, password hashes, offers,
 #                                           contracts: nothing can be lost,
 #                                           not even to a bad new image
-#   3) record the running image tag      -> backups/last-deployed-tag
+#   3) record the running image as an immutable
+#      digest/SHA reference               -> backups/last-deployed-tag
 #                                         (rollback.sh reads this)
 #   4) docker compose pull + up -d       (recreate from the new image;
 #                                         bind mounts keep all mutable data)
@@ -37,6 +38,7 @@ cd "$SCRIPT_DIR"
 COMPOSE="docker compose"
 BACKUP_DIR="backups"
 HEALTH_CONTAINER="qp-crm"
+IMAGE_BASE="ghcr.io/lakisan1/qp-crm"
 
 # --- 1) Optional code pull ---------------------------------------------------
 # --ff-only keeps deployments on a linear history; a failure (offline,
@@ -82,17 +84,29 @@ else
   echo "==> no running qp-crm container — skipping backup (first deploy?)"
 fi
 
-# --- 3) Record the running image tag (the rollback point) --------------------
-# Written BEFORE the pull so rollback.sh always has the exact tag that was
-# live until a moment ago. First deploy: latest is the only sensible target.
-current_tag="latest"
+# --- 3) Record the running image digest/SHA (the rollback point) -------------
+# Written BEFORE the pull so rollback.sh always has the exact image that was
+# live until a moment ago. The previous implementation stored only the
+# compose tag ("latest"), so after a pull that name pointed at the NEW image
+# and rollback silently became a no-op. Prefer the commit baked into the
+# image (CI pushes it as sha-<commit>), then the registry digest, and only
+# as a last resort the current compose reference.
+current_ref="latest"
 if docker inspect --format '{{index .Config.Image}}' "$HEALTH_CONTAINER" 2>/dev/null | grep -q .; then
   running_image="$(docker inspect --format '{{index .Config.Image}}' "$HEALTH_CONTAINER")"
-  current_tag="${running_image##*:}"
-  [[ -z "$current_tag" || "$running_image" == "$current_tag" ]] && current_tag="latest"
+  running_id="$(docker inspect --format '{{.Image}}' "$HEALTH_CONTAINER")"
+  build_commit="$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$running_id" 2>/dev/null | sed -n 's/^QP_BUILD_COMMIT=//p' | head -n1)"
+  digest_ref="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$running_id" 2>/dev/null | head -n1)"
+  if [[ -n "$build_commit" ]]; then
+    current_ref="${IMAGE_BASE}:sha-${build_commit}"
+  elif [[ -n "$digest_ref" ]]; then
+    current_ref="$digest_ref"
+  elif [[ -n "$running_image" ]]; then
+    current_ref="$running_image"
+  fi
 fi
-printf '%s\n' "$current_tag" > "$BACKUP_DIR/last-deployed-tag"
-echo "==> rollback point recorded: $current_tag (backups/last-deployed-tag)"
+printf '%s\n' "$current_ref" > "$BACKUP_DIR/last-deployed-tag"
+echo "==> rollback point recorded: $current_ref (backups/last-deployed-tag)"
 
 # --- 4) Pull + recreate -------------------------------------------------------
 # All mutable state lives in bind mounts (see docker-compose.yml), so a

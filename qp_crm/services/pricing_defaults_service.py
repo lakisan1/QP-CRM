@@ -28,6 +28,16 @@ BRAND_DEFAULT_LABELS = {
     "margin_percent": "Zarada",
 }
 
+# Upper limits in percent for the brand-level defaults. Margin follows the
+# price form's 10,000% limit (see PRICE_PERCENT_LIMITS); the other fields are
+# percentages of cost and stay in 0-100%.
+BRAND_DEFAULT_MAX_PERCENT = {
+    "import_percent": 100,
+    "warranty_percent": 100,
+    "service_percent": 100,
+    "margin_percent": 10000,
+}
+
 
 def get_brand_defaults(conn, brand):
     """The four stored brand defaults as fractions, or None per field."""
@@ -47,23 +57,24 @@ def get_brand_defaults(conn, brand):
 
 
 def get_latest_price(conn, product_id):
-    """Newest price row for a product (date, then id), or None."""
+    """Newest effective price row for a product (date <= today), or None."""
     return conn.execute(
         "SELECT * FROM prices WHERE product_id = ? "
+        "AND date <= local_today() "
         "ORDER BY date DESC, id DESC LIMIT 1;",
         (product_id,),
     ).fetchone()
 
 
-def _valid_fraction(value):
-    """A stored percentage must be a finite fraction in [0, 1]."""
+def _valid_fraction(value, max_fraction=1.0):
+    """A stored percentage must be a finite fraction in [0, max_fraction]."""
     if value is None:
         return None
     try:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    if not math.isfinite(number) or number < 0 or number > 1:
+    if not math.isfinite(number) or number < 0 or number > max_fraction:
         return None
     return round(number, 6)
 
@@ -85,6 +96,7 @@ def brand_default_suggestions(conn):
         JOIN prices pr ON pr.id = (
             SELECT id FROM prices
             WHERE product_id = p.id
+              AND date <= local_today()
             ORDER BY date DESC, id DESC
             LIMIT 1
         )
@@ -98,7 +110,8 @@ def brand_default_suggestions(conn):
         brand = row["brand"]
         for field in BRAND_DEFAULT_FIELDS:
             raw = row[field]
-            value = _valid_fraction(raw)
+            value = _valid_fraction(
+                raw, BRAND_DEFAULT_MAX_PERCENT[field] / 100.0)
             if value is None:
                 if raw is not None:
                     invalid[brand][field] += 1

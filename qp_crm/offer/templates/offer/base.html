@@ -35,6 +35,11 @@
             document.querySelectorAll('.searchable-select').forEach((el) => {
                 const config = {
                     create: false,
+                    // A catalog select can deliberately offer a blank
+                    // "free text item" choice (e.g. the offer item picker).
+                    // Tom Select otherwise treats the blank option only as
+                    // a placeholder and removes it from the dropdown.
+                    allowEmptyOption: el.dataset.allowEmptyOption === '1',
                     sortField: {
                         field: "text",
                         direction: "asc"

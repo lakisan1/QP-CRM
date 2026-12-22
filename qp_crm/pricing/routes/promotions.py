@@ -26,11 +26,34 @@ def _price(product_id):
         conn.close()
 
 
+def _price_schedule(product_id):
+    conn = get_db()
+    try:
+        return [dict(row) for row in promotion_service.price_schedule(
+            conn, product_id)]
+    finally:
+        conn.close()
+
+
+def _price_on_or_before(rows, on_date):
+    found = None
+    for row in rows:
+        if row["date"] <= on_date:
+            found = row
+        else:
+            break
+    return found
+
+
 def _render_form(product, price, promotion=None, error=None):
     # Easy default: start today, suggest a 30-day window.  Both dates stay
     # editable and the value is validated server-side.
     today = promotion_service.business_today()
     default_end = (date.fromisoformat(today) + timedelta(days=30)).isoformat()
+    starts_on = (
+        promotion["starts_on"] if promotion and promotion["starts_on"] else today
+    )
+    schedule = _price_schedule(product["id"])
     return render_template(
         "pricing/promotion_form.html",
         product=product,
@@ -39,6 +62,8 @@ def _render_form(product, price, promotion=None, error=None):
         error=error,
         today=today,
         default_end=default_end,
+        start_price=_price_on_or_before(schedule, starts_on),
+        price_schedule=schedule,
     )
 
 

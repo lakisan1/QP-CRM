@@ -43,12 +43,43 @@ def _product_with_price(suffix, final_price=100.0, cost=70.0):
         conn.execute(
             "INSERT INTO prices (product_id, date, base_price, cost_total, "
             "final_price) VALUES (?, ?, ?, ?, ?);",
-            (pid, _today(), final_price, cost, final_price),
+            (pid, _days(-1), final_price, cost, final_price),
         )
         conn.commit()
         return pid
     finally:
         conn.close()
+
+
+def _add_price(product_id, date_str, final_price, cost=None):
+    conn = _connect()
+    try:
+        conn.execute(
+            "INSERT INTO prices (product_id, date, base_price, cost_total, "
+            "final_price) VALUES (?, ?, ?, ?, ?);",
+            (product_id, date_str, final_price,
+             cost if cost is not None else final_price, final_price),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _price_form(date_str, final_price):
+    return {
+        "date": date_str,
+        "base_price": str(final_price),
+        "extras": "0",
+        "import_percent": "0",
+        "margin_percent": "0",
+        "warranty_percent": "0",
+        "service_percent": "0",
+        "domestic_transport": "0",
+        "instalation": "0",
+        "traning": "0",
+        "other": "0",
+        "final_price": str(final_price),
+    }
 
 
 def _open_action(pid):
@@ -175,6 +206,163 @@ def test_scheduled_action_is_not_current_yet(client):
     assert api["data"][0]["current_discount_price"] is None
 
 
+def test_scheduled_action_uses_regular_price_at_its_start(client):
+    pid = _product_with_price("start-price", final_price=100.0, cost=70.0)
+    _add_price(pid, _days(2), final_price=120.0, cost=80.0)
+
+    resp = _create(client, pid, sale=110.0, starts=_days(3), ends=_days(10))
+    assert resp.status_code == 302
+
+    row = _open_action(pid)
+    assert row["regular_price"] == pytest.approx(120.0)
+    assert row["cost_total"] == pytest.approx(80.0)
+    assert row["profit_discount"] == pytest.approx(30.0)
+    assert row["discount_percent"] == pytest.approx(1 - 110.0 / 120.0)
+
+    form = client.get(
+        f"/pricing/products/{pid}/promotions/{row['id']}/edit"
+    ).data.decode()
+    assert "120,00" in form
+
+
+def test_scheduled_action_rejects_future_price_below_sale(client):
+    pid = _product_with_price("future-low", final_price=150.0, cost=100.0)
+    _add_price(pid, _days(2), final_price=100.0, cost=70.0)
+
+    resp = _create(client, pid, sale=110.0, starts=_days(3), ends=_days(10))
+    assert resp.status_code == 200
+    assert "redovne cene" in resp.data.decode()
+    assert _open_action(pid) is None
+
+
+def test_scheduled_action_rejects_later_price_below_sale_inside_window(client):
+    pid = _product_with_price("window-low", final_price=150.0, cost=100.0)
+    _add_price(pid, _days(5), final_price=100.0, cost=70.0)
+
+    resp = _create(client, pid, sale=110.0, starts=_days(2), ends=_days(10))
+    assert resp.status_code == 200
+    assert "Na dan" in resp.data.decode()
+    assert _open_action(pid) is None
+
+
+def test_future_price_below_scheduled_action_is_blocked(client):
+    pid = _product_with_price("guard", final_price=100.0, cost=70.0)
+    assert _create(
+        client, pid, sale=80.0, starts=_days(3), ends=_days(10)
+    ).status_code == 302
+    old = _open_action(pid)
+
+    data = _price_form(_days(2), 70)
+    data["_csrf_token"] = csrf_token_for(client)
+    resp = client.post(
+        f"/pricing/products/{pid}/prices/new",
+        data=data,
+        follow_redirects=True,
+    )
+    assert "Cena nije sačuvana" in resp.data.decode()
+    row = _open_action(pid)
+    assert row["id"] == old["id"]
+    assert row["canceled_at"] is None
+
+    conn = _connect()
+    try:
+        assert conn.execute(
+            "SELECT 1 FROM prices WHERE product_id = ? AND date = ? "
+            "AND final_price = 70;", (pid, _days(2))
+        ).fetchone() is None
+    finally:
+        conn.close()
+
+
+def test_future_price_above_scheduled_action_refreshes_snapshot(client):
+    pid = _product_with_price("snapshot", final_price=100.0, cost=70.0)
+    assert _create(
+        client, pid, sale=80.0, starts=_days(3), ends=_days(10)
+    ).status_code == 302
+    assert _open_action(pid)["regular_price"] == pytest.approx(100.0)
+
+    data = _price_form(_days(2), 120)
+    data["_csrf_token"] = csrf_token_for(client)
+    resp = client.post(
+        f"/pricing/products/{pid}/prices/new",
+        data=data,
+    )
+    assert resp.status_code == 302
+
+    row = _open_action(pid)
+    assert row["regular_price"] == pytest.approx(120.0)
+    assert row["cost_total"] == pytest.approx(120.0)
+    assert row["profit_discount"] == pytest.approx(-40.0)
+
+
+def test_future_price_deletion_below_scheduled_action_is_blocked(client):
+    pid = _product_with_price("delete-guard", final_price=100.0, cost=70.0)
+    _add_price(pid, _days(2), final_price=120.0, cost=80.0)
+    assert _create(
+        client, pid, sale=110.0, starts=_days(3), ends=_days(10)
+    ).status_code == 302
+
+    conn = _connect()
+    try:
+        price_id = conn.execute(
+            "SELECT id FROM prices WHERE product_id = ? AND date = ?;",
+            (pid, _days(2)),
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+    resp = client.post(
+        f"/pricing/products/{pid}/prices/{price_id}/delete",
+        data={"_csrf_token": csrf_token_for(client)},
+        follow_redirects=True,
+    )
+    assert "Cena nije obrisana" in resp.data.decode()
+    assert _open_action(pid)["canceled_at"] is None
+
+    conn = _connect()
+    try:
+        assert conn.execute(
+            "SELECT 1 FROM prices WHERE id = ?;", (price_id,)
+        ).fetchone() is not None
+    finally:
+        conn.close()
+
+
+def test_current_price_drop_does_not_cancel_scheduled_action_when_start_price_is_higher(client):
+    pid = _product_with_price("current-drop", final_price=100.0, cost=70.0)
+    _add_price(pid, _days(2), final_price=90.0, cost=70.0)
+    assert _create(
+        client, pid, sale=80.0, starts=_days(3), ends=_days(10)
+    ).status_code == 302
+
+    data = _price_form(_today(), 70)
+    data["_csrf_token"] = csrf_token_for(client)
+    resp = client.post(
+        f"/pricing/products/{pid}/prices/new", data=data)
+    assert resp.status_code == 302
+
+    row = _open_action(pid)
+    assert row["canceled_at"] is None
+    assert row["regular_price"] == pytest.approx(90.0)
+
+
+def test_scheduled_snapshot_refreshes_from_current_price_schedule_on_view(client):
+    pid = _product_with_price("refresh-view", final_price=100.0, cost=70.0)
+    assert _create(
+        client, pid, sale=80.0, starts=_days(3), ends=_days(10)
+    ).status_code == 302
+    assert _open_action(pid)["regular_price"] == pytest.approx(100.0)
+
+    # Simulate a legacy row / direct schedule change before the action starts.
+    _add_price(pid, _days(2), final_price=120.0, cost=80.0)
+    client.get(f"/pricing/products/{pid}/prices")
+
+    row = _open_action(pid)
+    assert row["regular_price"] == pytest.approx(120.0)
+    assert row["cost_total"] == pytest.approx(80.0)
+    assert row["profit_discount"] == pytest.approx(0.0)
+
+
 def test_lower_new_regular_price_stops_action_but_keeps_history(client):
     pid = _product_with_price("autocancel", final_price=100.0, cost=70.0)
     _create(client, pid, sale=80.0)
@@ -247,16 +435,17 @@ def test_price_form_has_no_old_discount_inputs(client):
     assert "Discounted Price" not in html
 
 
-def test_promotion_form_explains_current_price_and_profit(client):
+def test_promotion_form_explains_start_price_and_profit(client):
     pid = _product_with_price("form-copy", final_price=100.0, cost=70.0)
     html = client.get(
         f"/pricing/products/{pid}/promotions/new").data.decode()
 
     assert 'class="promotion-figures"' in html
-    assert "1. Trenutna cena" in html
-    assert "Trenutna zarada" in html
+    assert "1. Cena na početku akcije" in html
+    assert "Redovna cena" in html
+    assert "Zarada" in html
     assert "30,00" in html
-    assert "trenutna cena − trošak" in html
+    assert "redovna cena − trošak" in html
     assert "2. Uslovi akcije" in html
     assert "3. Akcijska cena" in html
     assert "Zarada po akcijskoj ceni" in html
@@ -303,3 +492,12 @@ def test_with_action_filter_keeps_only_products_that_have_an_action(client):
         "/pricing/products?search=ZZPROMO+filter&with_action_filter=1").data.decode()
     assert f"{PREFIX} filter with" in all_html
     assert f"{PREFIX} filter without" in all_html
+
+
+def test_promotion_rejects_non_finite_sale_price():
+    """A float('nan') would bypass <=0 / >=regular and hit a NOT NULL 500."""
+    pid = _product_with_price("nan")
+    ok, message = promotion_service.save_promotion(
+        pid, "nan", _days(0), _days(5), name="NaN")
+    assert ok is False
+    assert "konačan broj" in message

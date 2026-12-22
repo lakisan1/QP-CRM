@@ -17,6 +17,10 @@ DEFAULT_PASSWORDS = {
     "rent": "Rent1"
 }
 
+# Used to burn the same password-hash cost for an unknown username as for a
+# real account, so response timing cannot be used to enumerate usernames.
+_DUMMY_PASSWORD_HASH = generate_password_hash("qp-crm-not-a-real-account")
+
 # ---------------------------------------------------------------------------
 # Users (Phase 3 step 1): single account table replacing the four legacy
 # per-app passwords. The legacy plaintext values -- global_settings
@@ -385,18 +389,24 @@ def get_user_by_id(user_id, include_inactive=False):
 # Login audit + in-process rate limiting / lockout (Phase 3 step 8).
 #
 # No Redis, no extra services: failure tracking is a module-level dict keyed
-# by (ip, username) guarded by a threading.Lock (the WSGI server serves
-# requests on threads). Sliding window: LOGIN_WINDOW_SECONDS counts failures;
-# at LOGIN_MAX_FAILURES the (ip, username) pair is locked out for
-# LOGIN_LOCKOUT_SECONDS. Success clears the pair; stale entries are pruned
-# lazily so the dict cannot grow unboundedly.
+# by (ip, username) and by ip, guarded by a threading.Lock (the WSGI server
+# serves requests on threads). Sliding window: LOGIN_WINDOW_SECONDS counts
+# failures; at LOGIN_MAX_FAILURES the pair is locked, and at
+# LOGIN_MAX_IP_FAILURES the whole IP is locked, for LOGIN_LOCKOUT_SECONDS.
+# Success clears the pair; source-IP failures expire on their own. The stores
+# keep insertion order and are trimmed to a fixed maximum, so an arbitrary
+# username spray cannot grow process memory without bound.
 # ----------
 
 LOGIN_MAX_FAILURES = 5
+LOGIN_MAX_IP_FAILURES = 20
+LOGIN_WARN_AFTER = 3
+LOGIN_MAX_TRACKED_KEYS = 5000
 LOGIN_WINDOW_SECONDS = 15 * 60
 LOGIN_LOCKOUT_SECONDS = 15 * 60
 
 _login_failures = {}  # (ip, username) -> [timestamps of recent failures]
+_login_ip_failures = {}  # ip -> [timestamps of recent failures]
 _login_lock = threading.Lock()
 
 
@@ -404,13 +414,39 @@ def _prune_failures(now, entries):
     return [t for t in entries if now - t < LOGIN_WINDOW_SECONDS]
 
 
+def _trim_store(store, max_entries, now):
+    """Bound a failure store: drop expired keys, then oldest keys."""
+    if len(store) <= max_entries:
+        return
+    for key in list(store):
+        entries = _prune_failures(now, store[key])
+        if entries:
+            store[key] = entries
+        else:
+            store.pop(key, None)
+    while len(store) > max_entries:
+        store.pop(next(iter(store)), None)
+
+
 def is_login_locked(username, ip):
-    """(locked, seconds_remaining) for this (ip, username) pair."""
+    """(locked, seconds_remaining) for the pair or the whole source IP."""
     now = time.time()
     with _login_lock:
-        entries = _prune_failures(now, _login_failures.get((ip, username), []))
-        _login_failures[(ip, username)] = entries
-        if len(entries) >= LOGIN_MAX_FAILURES:
+        key = (ip, username)
+        pair_entries = _prune_failures(now, _login_failures.get(key, []))
+        if pair_entries:
+            _login_failures[key] = pair_entries
+        else:
+            _login_failures.pop(key, None)
+        ip_entries = _prune_failures(now, _login_ip_failures.get(ip, []))
+        if ip_entries:
+            _login_ip_failures[ip] = ip_entries
+        else:
+            _login_ip_failures.pop(ip, None)
+    for entries, limit in (
+            (pair_entries, LOGIN_MAX_FAILURES),
+            (ip_entries, LOGIN_MAX_IP_FAILURES)):
+        if len(entries) >= limit:
             oldest = entries[0]
             remaining = int(LOGIN_LOCKOUT_SECONDS - (now - oldest))
             return True, max(remaining, 1)
@@ -424,6 +460,36 @@ def register_login_failure(username, ip):
         entries = _prune_failures(now, _login_failures.get(key, []))
         entries.append(now)
         _login_failures[key] = entries[-LOGIN_MAX_FAILURES:]
+        ip_entries = _prune_failures(now, _login_ip_failures.get(ip, []))
+        ip_entries.append(now)
+        _login_ip_failures[ip] = ip_entries[-LOGIN_MAX_IP_FAILURES:]
+        _trim_store(_login_failures, LOGIN_MAX_TRACKED_KEYS, now)
+        _trim_store(_login_ip_failures, LOGIN_MAX_TRACKED_KEYS, now)
+
+
+def login_failure_count(ip):
+    """Number of recent failures recorded from this source IP."""
+    now = time.time()
+    with _login_lock:
+        entries = _prune_failures(now, _login_ip_failures.get(ip, []))
+        if entries:
+            _login_ip_failures[ip] = entries
+        else:
+            _login_ip_failures.pop(ip, None)
+        return len(entries)
+
+
+def login_pair_failure_count(username, ip):
+    """Number of recent failures for this IP+username pair."""
+    now = time.time()
+    with _login_lock:
+        entries = _prune_failures(
+            now, _login_failures.get((ip, username), []))
+        if entries:
+            _login_failures[(ip, username)] = entries
+        else:
+            _login_failures.pop((ip, username), None)
+        return len(entries)
 
 
 def clear_login_failures(username, ip):
@@ -458,6 +524,9 @@ def attempt_login(username, password):
         return None
     user = get_user(username)
     if user is None:
+        # Equalize the expensive password-hash work for unknown/deactivated
+        # accounts; otherwise response timing reveals which usernames exist.
+        check_password_hash(_DUMMY_PASSWORD_HASH, password)
         return False
     if not check_password(username, password):
         return None

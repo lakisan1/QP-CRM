@@ -200,7 +200,9 @@ def edit_contact(contact_id):
         ok, result = contact_service.update_contact(
             contact_id,
             request.form.get("display_name"),
-            kind=request.form.get("kind", "company"),
+            # Missing/invalid kind must preserve the stored kind; a person
+            # must never be silently converted to a company by a partial POST.
+            kind=request.form.get("kind") or None,
             roles=_form_roles(),
             fields=_form_fields(),
         )

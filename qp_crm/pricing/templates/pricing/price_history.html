@@ -65,6 +65,9 @@
                 {% else %}
                 {{ r.date | format_date }}
                 {% endif %}
+                {% if r.date > today %}
+                <span class="scheduled-pill">Zakazana</span>
+                {% endif %}
             </td>
             <td>{{ r.base_price | round(2) }}</td>
             <td>{{ r.extras | round(2) }}</td>

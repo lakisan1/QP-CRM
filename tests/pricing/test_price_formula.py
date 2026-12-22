@@ -21,6 +21,7 @@ import pytest
 
 from conftest import csrf_token_for, login_client
 from qp_crm.main import app
+from qp_crm.services import price_settings_service
 from qp_crm.services import pricing_service
 from qp_crm.shared.db import get_db
 
@@ -131,7 +132,7 @@ def _latest_price(product_id):
 
 def _new_price_form(**overrides):
     data = {
-        "date": "2026-02-01",
+        "date": price_settings_service.business_today().isoformat(),
         "base_price": "1000",
         "extras": "100",
         "import_percent": "10",
@@ -283,6 +284,77 @@ def test_new_price_route_blocks_selling_below_cost(client):
         assert resp.status_code == 200
         assert "ispod troška" in resp.data.decode()
         assert _price_count(product_id) == 0
+    finally:
+        _drop_product(product_id)
+
+
+@pytest.mark.parametrize("field,label", [
+    ("base_price", "Cena"),
+    ("extras", "Dodaci"),
+    ("domestic_transport", "Domaći transport"),
+    ("other", "Ostalo"),
+])
+def test_new_price_rejects_negative_amounts(client, field, label):
+    product_id = _add_product(f"negative-{field}")
+    try:
+        resp = client.post(
+            f"/pricing/products/{product_id}/prices/new",
+            data={
+                "_csrf_token": csrf_token_for(client),
+                **_new_price_form(**{field: "-1"}),
+            },
+            follow_redirects=True,
+        )
+        assert resp.status_code == 200
+        assert f"Polje „{label}“ ne sme biti negativno." in resp.data.decode()
+        assert _price_count(product_id) == 0
+    finally:
+        _drop_product(product_id)
+
+
+def test_new_price_auto_mode_ignores_a_stale_prefilled_final_price(client):
+    """A cost change switches the form to automatic mode synchronously.
+
+    The old final_price may still be visible if the debounced preview has
+    not answered yet; the save must nevertheless recompute it.
+    """
+    product_id = _add_product("automode")
+    try:
+        resp = client.post(
+            f"/pricing/products/{product_id}/prices/new",
+            data={
+                "_csrf_token": csrf_token_for(client),
+                **_new_price_form(
+                    final_price="9999", final_price_mode="auto"),
+            },
+        )
+        assert resp.status_code == 302
+        row = _latest_price(product_id)
+        assert row["final_price"] == pytest.approx(1700.0)
+        assert row["profit_final"] == pytest.approx(308.2)
+    finally:
+        _drop_product(product_id)
+
+
+def test_quick_update_rejects_negative_and_non_finite_amounts(client):
+    product_id = _add_product(
+        "quickinvalid", price={"base_price": 1000.0, "margin_percent": 0.4})
+    try:
+        for payload in (
+            {"base_price": "-1", "extras": "0"},
+            {"base_price": "1000", "extras": "-5"},
+            {"base_price": "nan", "extras": "0"},
+            {"base_price": "1000", "extras": "inf"},
+        ):
+            resp = client.post(
+                f"/pricing/products/{product_id}/quick_update_save",
+                data={"_csrf_token": csrf_token_for(client), **payload},
+                follow_redirects=True,
+            )
+            assert resp.status_code == 200
+            assert "ne sme biti negativno" in resp.data.decode() or \
+                "konačan broj" in resp.data.decode()
+        assert _price_count(product_id) == 1
     finally:
         _drop_product(product_id)
 

@@ -1,5 +1,7 @@
 """Price edit: 'Dodaj kao novu cenu' leaves the edited row untouched."""
 
+from datetime import date, timedelta
+
 import pytest
 
 from conftest import csrf_token_for, login_client
@@ -67,7 +69,10 @@ def test_edit_form_has_save_as_new_and_it_inserts_without_updating_old():
         data={
             "_csrf_token": csrf_token_for(client),
             "action": "save_as_new",
-            "date": promotion_service.business_today(),
+            "date": (
+                date.fromisoformat(promotion_service.business_today())
+                + timedelta(days=1)
+            ).isoformat(),
             "base_price": "120",
             "extras": "0",
             "import_percent": "0",

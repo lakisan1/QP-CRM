@@ -4,12 +4,13 @@
 # deploy.sh (update system v2).
 #
 # How it works:
-#   * deploy.sh records the tag of the running image into
-#     backups/last-deployed-tag BEFORE it pulls the new one.
+#   * deploy.sh records the running image as an immutable sha-<commit> tag
+#     or registry digest into backups/last-deployed-tag BEFORE it pulls the
+#     new image.
 #   * CI pushes every build as an immutable sha-<commit> tag on GHCR, so the
-#     recorded tag always resolves to the exact tested build (never a moving
-#     "latest").
-#   * This script re-pins the compose file's tag to that recorded tag,
+#     recorded reference always resolves to the exact tested build (never a
+#     moving "latest").
+#   * This script re-pins the compose image to that recorded reference,
 #     recreates the container, and waits for the healthcheck. Data (bind
 #     mounts: app_data/, app_assets/, static/img/) is never touched — a
 #     rollback only swaps application code.
@@ -17,6 +18,7 @@
 # Usage:
 #   ./rollback.sh                 # back to the last-deployed tag
 #   ./rollback.sh sha-abc1234     # back to an explicit tag (e.g. older SHA)
+#   ./rollback.sh ghcr.io/lakisan1/qp-crm@sha256:...  # explicit digest
 #
 # NOTE on DB migrations: if the newer image migrated the SQLite schema
 # forward, running an older image against it is generally fine (the app's
@@ -34,35 +36,39 @@ TAG_FILE="$BACKUP_DIR/last-deployed-tag"
 HEALTH_CONTAINER="qp-crm"
 IMAGE_BASE="ghcr.io/lakisan1/qp-crm"
 
-# --- resolve target tag -------------------------------------------------------
+# --- resolve target image reference ------------------------------------------
 if [[ $# -ge 1 && -n "${1:-}" ]]; then
-  target_tag="$1"
+  target_input="$1"
 else
   if [[ ! -f "$TAG_FILE" ]]; then
     echo "ERROR: $TAG_FILE not found — no deploy.sh has ever run here." >&2
     echo "       Roll back to an explicit tag instead: ./rollback.sh sha-<commit>" >&2
     exit 1
   fi
-  target_tag="$(cat "$TAG_FILE")"
+  target_input="$(cat "$TAG_FILE")"
 fi
 
+case "$target_input" in
+  */*) target_ref="$target_input" ;;
+  *)   target_ref="${IMAGE_BASE}:${target_input}" ;;
+esac
+
 current_image="$(docker inspect --format '{{index .Config.Image}}' "$HEALTH_CONTAINER" 2>/dev/null || echo '')"
-current_tag="${current_image##*:}"
-if [[ -n "$current_tag" && "$current_tag" == "$target_tag" ]]; then
-  echo "==> container already runs tag '$target_tag' — nothing to roll back."
+if [[ -n "$current_image" && "$current_image" == "$target_ref" ]]; then
+  echo "==> container already runs '$target_ref' — nothing to roll back."
   exit 0
 fi
 
-echo "==> rollback: $IMAGE_BASE:$target_tag"
+echo "==> rollback: $target_ref"
 echo "    (current: ${current_image:-<none>})"
 
 # --- sanity: the target image must exist (locally or on GHCR) ----------------
-if ! docker image inspect "$IMAGE_BASE:$target_tag" >/dev/null 2>&1; then
-  echo "==> target image not local — pulling $IMAGE_BASE:$target_tag"
-  $COMPOSE pull app || true
-  if ! docker image inspect "$IMAGE_BASE:$target_tag" >/dev/null 2>&1; then
-    echo "ERROR: image $IMAGE_BASE:$target_tag not available (compose pull pulls 'latest', not this tag)." >&2
-    echo "       Fetch it explicitly:  docker pull $IMAGE_BASE:$target_tag" >&2
+if ! docker image inspect "$target_ref" >/dev/null 2>&1; then
+  echo "==> target image not local — pulling $target_ref"
+  docker pull "$target_ref" || true
+  if ! docker image inspect "$target_ref" >/dev/null 2>&1; then
+    echo "ERROR: image $target_ref is not available." >&2
+    echo "       Fetch it explicitly:  docker pull $target_ref" >&2
     exit 1
   fi
 fi
@@ -97,10 +103,10 @@ override="$BACKUP_DIR/compose-rollback-override.yml"
 cat > "$override" <<EOF
 services:
   app:
-    image: $IMAGE_BASE:$target_tag
+    image: $target_ref
 EOF
 
-echo "==> recreating container on tag '$target_tag'"
+echo "==> recreating container on '$target_ref'"
 $COMPOSE -f docker-compose.yml -f "$override" up -d
 
 # --- health wait (same budget as deploy.sh) -----------------------------------
@@ -126,11 +132,11 @@ done
 if [[ "$ok" -eq 1 ]]; then
   # Persist the rollback as the new "last deployed" point: a second rollback
   # goes back further only via an explicit tag argument.
-  printf '%s\n' "$target_tag" > "$TAG_FILE"
-  echo "==> qp-crm is healthy on tag '$target_tag'."
+  printf '%s\n' "$target_ref" > "$TAG_FILE"
+  echo "==> qp-crm is healthy on '$target_ref'."
   $COMPOSE ps
   echo
-  echo "    NOTE: this container is pinned to '$target_tag' via $override."
+  echo "    NOTE: this container is pinned to '$target_ref' via $override."
   echo "    The next ./deploy.sh pulls 'latest' again — run it when the fix ships."
 else
   echo "ERROR: qp-crm did not become healthy in time (last status: ${status:-unknown})." >&2

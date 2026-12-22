@@ -135,6 +135,35 @@ def test_create_company_supplier_and_person_collaborator():
     assert client.get(person_url).status_code == 200
 
 
+def test_edit_contact_without_kind_preserves_the_person_type():
+    client = login_client(app.test_client(), "offer")
+    resp = _post(client, "/contacts/contacts/new", {
+        "display_name": "Ana Osoba",
+        "kind": "person",
+        "roles": ["client"],
+        "first_name": "Ana",
+        "last_name": "Osoba",
+    })
+    assert resp.status_code == 302
+    contact_id = int(resp.headers["Location"].rstrip("/").split("/")[-1])
+
+    resp = _post(client, f"/contacts/contacts/{contact_id}/edit", {
+        "display_name": "Ana Osoba",
+        "roles": ["client"],
+        "first_name": "Ana",
+        "last_name": "Osoba",
+    })
+    assert resp.status_code == 302
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT kind FROM contacts WHERE id = ?;", (contact_id,)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row["kind"] == "person"
+
+
 def test_archive_hides_from_default_listing():
     client = login_client(app.test_client(), "offer")
     resp = _post(client, "/contacts/contacts/new", {

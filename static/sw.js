@@ -13,7 +13,7 @@
  * the registration guard in templates/landing.html handles that case.
  */
 
-var CACHE_VERSION = 'v2';
+var CACHE_VERSION = 'v3';
 var CACHE_NAME = 'qp-crm-static-' + CACHE_VERSION;
 
 /* Core static set fetched on install. The manifest is static; the app

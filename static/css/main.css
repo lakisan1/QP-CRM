@@ -782,6 +782,20 @@ td img {
     line-height: 1.35;
 }
 
+/* Future-dated regular price: visible, but not the current price yet. */
+.scheduled-pill {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 2px 7px;
+    border-radius: 10px;
+    background: #e67e22;
+    color: #fff;
+    font-weight: 700;
+    font-size: 10px;
+    line-height: 1.35;
+    vertical-align: middle;
+}
+
 /* File Input Styling */
 .file-upload-wrapper {
     position: relative;

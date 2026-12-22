@@ -183,12 +183,19 @@ def name_or_alias_condition(alias, term, params):
     term = (term or "").strip()
     if not term:
         return None
-    pattern = f"%{_sql_norm(term)}%"
+    normalized = _sql_norm(term)
+    if not normalized:
+        # A punctuation-only query has no meaningful key; without this it
+        # normalizes to "" and LIKE '%%' matches the whole catalogue.
+        return "(0 = 1)"
+    escaped = normalized.replace("\\", "\\\\").replace("%", "\\%").replace(
+        "_", "\\_")
+    pattern = f"%{escaped}%"
     conditions = [
-        f"norm({alias}.name) LIKE ?",
+        f"norm({alias}.name) LIKE ? ESCAPE '\\'",
         f"EXISTS (SELECT 1 FROM product_aliases pa "
-        f"WHERE pa.product_id = {alias}.id AND norm(pa.alias) LIKE ?)",
-        f"norm(COALESCE({alias}.product_code, '')) LIKE ?",
+        f"WHERE pa.product_id = {alias}.id AND norm(pa.alias) LIKE ? ESCAPE '\\')",
+        f"norm(COALESCE({alias}.product_code, '')) LIKE ? ESCAPE '\\'",
     ]
     params.extend([pattern, pattern, pattern])
     if term.isdigit():

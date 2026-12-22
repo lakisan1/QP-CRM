@@ -1,12 +1,36 @@
 """PDF template management and product image cleanup routes."""
 
-from flask import render_template, request, redirect, url_for, flash
+from flask import render_template, request, redirect, url_for, flash, session
 import os
 import re
+import sqlite3
 
 from qp_crm.shared.config import IMAGE_DIR
+from qp_crm.shared.auth import confirm_current_password
 
-from ..app import bp, get_db, check_password
+from ..app import bp, get_db
+
+
+def _image_referenced_in_db(cur, filename):
+    """True when products or offer snapshots still reference this image."""
+    if not filename:
+        return False
+    if cur.execute(
+            "SELECT 1 FROM products WHERE photo_path = ? LIMIT 1;",
+            (filename,)).fetchone():
+        return True
+    if cur.execute(
+            "SELECT 1 FROM offer_items WHERE item_photo_path = ? LIMIT 1;",
+            (filename,)).fetchone():
+        return True
+    try:
+        if cur.execute(
+                "SELECT 1 FROM rent_equipment WHERE photo_path = ? LIMIT 1;",
+                (filename,)).fetchone():
+            return True
+    except sqlite3.Error:
+        pass
+    return False
 
 @bp.route("/pdf_templates")
 def list_pdf_templates():
@@ -89,7 +113,7 @@ def edit_pdf_template(template_id):
 @bp.route("/cleanup_images", methods=["POST"])
 def cleanup_images():
     current_admin_pass = request.form.get("current_admin_password")
-    if not check_password("admin", current_admin_pass):
+    if not confirm_current_password(session.get("user_id"), current_admin_pass):
         flash("Invalid Admin Password", "error")
         return redirect(url_for('admin.index'))
 
@@ -133,6 +157,19 @@ def cleanup_images():
 
         if new_filename != pphoto:
             new_full_path = os.path.join(IMAGE_DIR, new_filename)
+            in_use_outside_this_product = (
+                cur.execute(
+                    "SELECT 1 FROM products WHERE photo_path = ? AND id <> ? "
+                    "LIMIT 1;", (pphoto, pid)).fetchone()
+                or cur.execute(
+                    "SELECT 1 FROM offer_items WHERE item_photo_path = ? "
+                    "LIMIT 1;", (pphoto,)).fetchone()
+            )
+            # Never rename a file that an offer snapshot (or another
+            # product) points to, and never overwrite another image.
+            if in_use_outside_this_product or os.path.exists(new_full_path):
+                valid_paths_in_db.add(pphoto)
+                continue
             try:
                 # Rename file
                 os.rename(old_full_path, new_full_path)
@@ -158,16 +195,7 @@ def cleanup_images():
         for filename in os.listdir(IMAGE_DIR):
             if filename not in valid_paths_in_db:
                 # Check every table that may reference image paths before deleting
-                cur2.execute("SELECT COUNT(*) AS c FROM products WHERE photo_path = ?", (filename,))
-                used = cur2.fetchone()["c"] > 0
-                if not used:
-                    # Also check rent equipment photos if that table exists
-                    try:
-                        cur2.execute("SELECT COUNT(*) AS c FROM rent_equipment WHERE photo_path = ?", (filename,))
-                        used = cur2.fetchone()["c"] > 0
-                    except Exception:
-                        pass
-                if not used:
+                if not _image_referenced_in_db(cur2, filename):
                     file_path = os.path.join(IMAGE_DIR, filename)
                     if os.path.isfile(file_path):
                         try:

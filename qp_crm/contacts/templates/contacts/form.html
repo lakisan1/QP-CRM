@@ -170,12 +170,22 @@
         const companyFields = document.getElementById('company-fields');
         const displayLabel = document.getElementById('display-name-label');
         const displayInput = document.getElementById('display-name');
+        const setDisabled = (container, disabled) => {
+            container.querySelectorAll('input, select, textarea').forEach(function (el) {
+                el.disabled = disabled;
+            });
+        };
         const apply = () => {
             const kind = kindSelect.value;
             const chosen = kind === 'person' || kind === 'company';
             fields.style.display = chosen ? '' : 'none';
             personFields.style.display = kind === 'person' ? '' : 'none';
             companyFields.style.display = kind === 'company' ? '' : 'none';
+            // Hidden halves must not submit stale data: switching
+            // company -> person must clear PIB/MB/account instead of
+            // creating false uniqueness conflicts later.
+            setDisabled(personFields, kind !== 'person');
+            setDisabled(companyFields, kind !== 'company');
             if (displayLabel) {
                 const title = kind === 'person' ? 'Ime i prezime *'
                     : (kind === 'company' ? 'Naziv firme *' : 'Naziv / Ime i prezime *');

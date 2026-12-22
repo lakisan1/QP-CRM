@@ -27,6 +27,22 @@ PRICE_COEFFICIENT_FIELDS = (
 LOSS_EPSILON = 1e-9
 
 
+def current_price_id_subquery(product_id_expr="p.id"):
+    """SQL subquery for the price effective on the current business day.
+
+    A price row's date is its *effective* date. Future-dated rows are
+    scheduled prices: they must not become "current" early, and a backdated
+    row must not override a newer effective price. The business day is
+    Europe/Belgrade via the SQLite ``local_today()`` helper.
+    """
+    return (
+        "(SELECT id FROM prices "
+        f"WHERE product_id = {product_id_expr} "
+        "AND date <= local_today() "
+        "ORDER BY date DESC, id DESC LIMIT 1)"
+    )
+
+
 def calculate_price(base_price, extras, coefficients, final_price=None,
                     rounding_fn=None):
     """The single price-calculation formula used by the whole application.

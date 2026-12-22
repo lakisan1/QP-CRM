@@ -54,8 +54,10 @@ def _last_audit():
 def _isolate_lockout_state():
     """Fresh failure counters per test (shared module dict!)."""
     shared_auth._login_failures.clear()
+    shared_auth._login_ip_failures.clear()
     yield
     shared_auth._login_failures.clear()
+    shared_auth._login_ip_failures.clear()
 
 
 def test_successful_login_audited(client):
@@ -98,6 +100,33 @@ def test_lockout_after_max_failures(client):
         assert not session.get("user_id")
 
 
+def test_third_failure_warns_and_fifth_blocks_the_account(client):
+    for _ in range(2):
+        resp = _post_login(client, "offer", "wrong-password-1")
+        assert "attempts remaining" not in resp.data.decode()
+
+    third = _post_login(client, "offer", "wrong-password-1")
+    assert "2 attempts remaining before temporary login block" in third.data.decode()
+
+    fourth = _post_login(client, "offer", "wrong-password-1")
+    assert "1 attempt remaining before temporary login block" in fourth.data.decode()
+
+    fifth = _post_login(client, "offer", "wrong-password-1")
+    assert "Too many failed login attempts. Try again in 15 min." in fifth.data.decode()
+
+    # The pair is locked, even with the correct password.
+    blocked = _post_login(
+        client, "offer", shared_auth.DEFAULT_PASSWORDS["offer"])
+    assert "Too many failed login attempts" in blocked.data.decode()
+    with client.session_transaction() as session:
+        assert not session.get("user_id")
+
+    # A different employee behind the same office IP is not locked out.
+    other = _post_login(
+        client, "pricing", shared_auth.DEFAULT_PASSWORDS["pricing"])
+    assert other.status_code == 302
+
+
 def test_lockout_resets_on_success_and_is_pair_scoped(client):
     for _ in range(shared_auth.LOGIN_MAX_FAILURES - 1):
         _post_login(client, "rent", "wrong-password-1")
@@ -130,6 +159,25 @@ def test_lockout_service_layer_window_expiry():
     locked, _ = shared_auth.is_login_locked("locktest", "10.0.0.9")
     assert locked is False
     shared_auth._login_failures.clear()
+
+
+def test_ip_wide_lockout_stops_username_spray(client, monkeypatch):
+    """Repeated failures across different usernames lock the source IP."""
+    monkeypatch.setattr(shared_auth, "LOGIN_MAX_IP_FAILURES", 3)
+    for username in ("nobody-1", "nobody-2", "nobody-3"):
+        _post_login(client, username, "wrong-password-1")
+    locked, remaining = shared_auth.is_login_locked(
+        "pricing", "127.0.0.1")
+    assert locked is True and remaining > 0
+
+
+def test_login_failure_stores_are_bounded(monkeypatch):
+    monkeypatch.setattr(shared_auth, "LOGIN_MAX_TRACKED_KEYS", 2)
+    for index in range(6):
+        shared_auth.register_login_failure(
+            f"spray-{index}", f"10.0.0.{index}")
+    assert len(shared_auth._login_failures) <= 2
+    assert len(shared_auth._login_ip_failures) <= 2
 
 
 def test_session_timeout_configuration():

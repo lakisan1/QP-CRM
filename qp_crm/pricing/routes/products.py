@@ -3,7 +3,6 @@
 import math
 import os
 import re
-from datetime import date
 
 from flask import flash, redirect, render_template, request, session, url_for
 
@@ -50,6 +49,19 @@ def _optional_float(form_value):
 def _optional_text(form_value):
     """Form value -> stripped text, or None when empty."""
     return (form_value or "").strip() or None
+
+
+def _image_used_outside_product(cur, filename, product_id):
+    """True when another row (product or offer snapshot) uses this image."""
+    if not filename:
+        return False
+    if cur.execute(
+            "SELECT 1 FROM products WHERE photo_path = ? AND id <> ? LIMIT 1;",
+            (filename, product_id)).fetchone():
+        return True
+    return cur.execute(
+        "SELECT 1 FROM offer_items WHERE item_photo_path = ? LIMIT 1;",
+        (filename,)).fetchone() is not None
 
 def _tracking_for_item_type(item_type):
     """The stock tracking implied by what the catalog row IS.
@@ -319,6 +331,7 @@ def _bulk_price_rows(conn, brand, category, search, stale_price=False):
           ON pr.id = (
               SELECT id FROM prices
               WHERE product_id = p.id
+                AND date <= local_today()
               ORDER BY date DESC, id DESC
               LIMIT 1
           )
@@ -550,13 +563,12 @@ def list_products():
 
     # Base query: count total. The latest-price join is also used by the
     # "without purchase price" filter below, so both queries share it.
-    count_query = """
+    current_price_sql = pricing_service.current_price_id_subquery("p.id")
+    count_query = f"""
         SELECT COUNT(*) AS total_count
         FROM products p
         LEFT JOIN prices pr
-          ON pr.id = (
-              SELECT MAX(id) FROM prices WHERE product_id = p.id
-          )
+          ON pr.id = {current_price_sql}
     """
 
     # Base query: products + latest price
@@ -568,12 +580,16 @@ def list_products():
                {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on,
                {promotion_service.scheduled_sale_price_sql("p.id")} AS scheduled_promotion_price,
                {promotion_service.scheduled_starts_sql("p.id")} AS scheduled_promotion_starts,
-               {promotion_service.scheduled_ends_sql("p.id")} AS scheduled_promotion_ends
+               {promotion_service.scheduled_ends_sql("p.id")} AS scheduled_promotion_ends,
+               (SELECT pr.final_price FROM prices pr
+                 WHERE pr.product_id = p.id AND pr.date > local_today()
+                 ORDER BY pr.date ASC, pr.id DESC LIMIT 1) AS scheduled_price,
+               (SELECT pr.date FROM prices pr
+                 WHERE pr.product_id = p.id AND pr.date > local_today()
+                 ORDER BY pr.date ASC, pr.id DESC LIMIT 1) AS scheduled_price_date
         FROM products p
         LEFT JOIN prices pr
-          ON pr.id = (
-              SELECT MAX(id) FROM prices WHERE product_id = p.id
-          )
+          ON pr.id = {current_price_sql}
     """
     params = []
 
@@ -714,13 +730,12 @@ def quick_update_products():
     items_per_page = int(row["value"]) if row else 25
     offset = (page - 1) * items_per_page
 
-    count_query = """
+    current_price_sql = pricing_service.current_price_id_subquery("p.id")
+    count_query = f"""
         SELECT COUNT(*) AS total_count
         FROM products p
         LEFT JOIN prices pr
-          ON pr.id = (
-              SELECT MAX(id) FROM prices WHERE product_id = p.id
-          )
+          ON pr.id = {current_price_sql}
     """
 
     # Base query: products + latest base_price + latest extras + current prices
@@ -734,9 +749,7 @@ def quick_update_products():
                {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
         FROM products p
         LEFT JOIN prices pr
-          ON pr.id = (
-              SELECT MAX(id) FROM prices WHERE product_id = p.id
-          )
+          ON pr.id = {current_price_sql}
     """
     params = []
 
@@ -819,10 +832,36 @@ def quick_update_save(product_id):
         
     conn = get_db()
     cur = conn.cursor()
-    
+
+    ref_brand = request.form.get("ref_brand", "")
+    ref_category = request.form.get("ref_category", "")
+    ref_search = request.form.get("ref_search", "")
+    ref_stale_price = request.form.get("ref_stale_price", "")
+
+    def _money_input(field, label):
+        raw = (request.form.get(field) or "").strip().replace(",", ".")
+        if not raw:
+            return 0.0, None
+        try:
+            value = float(raw)
+        except ValueError:
+            return None, f"Polje „{label}“ mora biti broj."
+        if not math.isfinite(value):
+            return None, f"Polje „{label}“ mora biti konačan broj."
+        if value < 0:
+            return None, f"Polje „{label}“ ne sme biti negativno."
+        return value, None
+
     # 1. Get new inputs
-    new_base_price = float(request.form.get("base_price") or 0)
-    new_extras = float(request.form.get("extras") or 0)
+    new_base_price, error = _money_input("base_price", "Cena")
+    new_extras, extras_error = _money_input("extras", "Dodaci")
+    if error or extras_error:
+        conn.close()
+        flash(error or extras_error, "error")
+        return redirect(url_for(
+            "pricing.quick_update_products",
+            brand=ref_brand, category=ref_category, search=ref_search,
+            stale_price=ref_stale_price))
 
     # Optional PERCENT adjustment of the purchase price (user request
     # 2026-11-06): "+7" / "-7" means the CURRENT stored base price +/- 7%.
@@ -831,16 +870,25 @@ def quick_update_save(product_id):
     # base_price field is ignored and the new base is computed from the
     # latest stored price. An unparsable value falls back to the absolute
     # field instead of rejecting the row.
-    raw_percent = (request.form.get("base_price_percent") or "").strip()
+    raw_percent = (request.form.get("base_price_percent") or "").strip().replace(",", ".")
     percent_delta = None
     if raw_percent:
         try:
             percent_delta = float(raw_percent)
         except ValueError:
             percent_delta = None
+        if percent_delta is not None and not math.isfinite(percent_delta):
+            conn.close()
+            flash("Procenat promene cene mora biti konačan broj.", "error")
+            return redirect(url_for(
+                "pricing.quick_update_products",
+                brand=ref_brand, category=ref_category, search=ref_search,
+                stale_price=ref_stale_price))
 
     # 2. Get existing latest price for coefficients
-    cur.execute("SELECT * FROM prices WHERE product_id = ? ORDER BY date DESC, id DESC LIMIT 1;", (product_id,))
+    cur.execute(
+        "SELECT * FROM prices WHERE product_id = ? AND date <= local_today() "
+        "ORDER BY date DESC, id DESC LIMIT 1;", (product_id,))
     latest_price = cur.fetchone()
 
     if latest_price is None:
@@ -866,10 +914,6 @@ def quick_update_save(product_id):
         new_extras,
         coefficients,
     )
-    ref_brand = request.form.get("ref_brand", "")
-    ref_category = request.form.get("ref_category", "")
-    ref_search = request.form.get("ref_search", "")
-    ref_stale_price = request.form.get("ref_stale_price", "")
     if values["has_loss"]:
         conn.close()
         flash(
@@ -883,7 +927,7 @@ def quick_update_save(product_id):
             brand=ref_brand, category=ref_category, search=ref_search,
             stale_price=ref_stale_price))
 
-    date_str = date.today().isoformat()
+    date_str = price_settings_service.business_today().isoformat()
     _insert_price_row(cur, product_id, date_str, values)
     ended_promotions = promotion_service.end_invalid_open_promotions(cur, product_id)
     
@@ -1063,7 +1107,7 @@ def quick_update_bulk_apply():
                     raw_percent, selected_fields),
             ))
         cur = conn.cursor()
-        date_str = date.today().isoformat()
+        date_str = price_settings_service.business_today().isoformat()
         ended = 0
         for row, _new_base, values in candidates:
             _insert_price_row(cur, row["product_id"], date_str, values)
@@ -1573,8 +1617,15 @@ def edit_product(product_id):
                     if new_filename != photo_path:
                         old_full_path = os.path.join(IMAGE_DIR, photo_path)
                         new_full_path = os.path.join(IMAGE_DIR, new_filename)
-                        
-                        if os.path.exists(old_full_path):
+
+                        # An offer snapshot (or another product) may still
+                        # reference this exact filename. Renaming it would
+                        # silently remove the photo from historical offers.
+                        # Also never overwrite a different existing image.
+                        if (_image_used_outside_product(cur, photo_path, product_id)
+                                or os.path.exists(new_full_path)):
+                            pass
+                        elif os.path.exists(old_full_path):
                             try:
                                 os.rename(old_full_path, new_full_path)
                                 photo_path = new_filename
@@ -1614,7 +1665,9 @@ def edit_product(product_id):
         # Delete old photo if it was replaced and has a different name
         if product["photo_path"] and photo_path != product["photo_path"]:
             old_full_path = os.path.join(IMAGE_DIR, product["photo_path"])
-            if os.path.exists(old_full_path):
+            if (os.path.exists(old_full_path)
+                    and not _image_used_outside_product(
+                        cur, product["photo_path"], product_id)):
                 try:
                     os.remove(old_full_path)
                 except Exception as e:

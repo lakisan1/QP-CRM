@@ -14,6 +14,7 @@ import pytest
 
 from conftest import csrf_token_for, login_client
 from qp_crm.main import app
+from qp_crm.services import price_settings_service
 from qp_crm.shared.db import get_db
 from qp_crm.shared.schema import migrate_categories
 
@@ -194,6 +195,35 @@ def test_out_of_range_brand_default_is_rejected(client):
         _cleanup(brands=(name,))
 
 
+def test_margin_brand_default_can_exceed_100_percent(client):
+    """The price form allows margin up to 10,000%, so the brand default
+    must use the same limit (other cost percentages stay 0-100%)."""
+    name = "ZZPD_HIGH_MARGIN"
+    _cleanup(brands=(name,))
+    try:
+        token = csrf_token_for(client)
+        resp = client.post(
+            "/pricing/brands",
+            data={
+                "_csrf_token": token, "name": name, "old_name": "",
+                "about": "", "import_percent": "20",
+                "warranty_percent": "5", "service_percent": "3",
+                "margin_percent": "250",
+            },
+        )
+        assert resp.status_code in (200, 302)
+        conn = get_db()
+        try:
+            row = conn.execute(
+                "SELECT * FROM brands WHERE name = ?;", (name,)
+            ).fetchone()
+        finally:
+            conn.close()
+        assert row["margin_percent"] == pytest.approx(2.50)
+    finally:
+        _cleanup(brands=(name,))
+
+
 def test_new_product_price_form_uses_brand_defaults_and_requires_the_rest(client):
     product_name = "ZZPD NEW PRODUCT"
     _cleanup(products=(product_name,), brands=(BRAND,))
@@ -218,7 +248,7 @@ def test_new_product_price_form_uses_brand_defaults_and_requires_the_rest(client
             f"/pricing/products/{product_id}/prices/new",
             data={
                 "_csrf_token": token,
-                "date": "2026-02-01",
+                "date": price_settings_service.business_today().isoformat(),
                 "base_price": "1000",
                 "extras": "",            # blank must be rejected
                 "import_percent": "20",
@@ -241,7 +271,7 @@ def test_new_product_price_form_uses_brand_defaults_and_requires_the_rest(client
             f"/pricing/products/{product_id}/prices/new",
             data={
                 "_csrf_token": token,
-                "date": "2026-02-01",
+                "date": price_settings_service.business_today().isoformat(),
                 "base_price": "1000",
                 "extras": "0",           # explicit 0 is accepted
                 "import_percent": "20",

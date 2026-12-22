@@ -220,6 +220,38 @@ def test_api_v1_session_fallback_admin_bypasses_app_grant():
     assert admin.get("/api/v1/sync/table").status_code == 200
 
 
+def test_bearer_key_requires_pricing_grant_but_admin_remains_superset():
+    """A key inherits the holder's module grants, not just 'active user'.
+
+    Previously the Bearer branch returned before the module gate, so a staff
+    member with only the offer grant could mutate the catalogue through
+    /api/v1. Admins keep the web UI superset behavior.
+    """
+    from qp_crm.shared.auth import (
+        MODULE_CHOICES, set_user_modules, user_has_module,
+    )
+
+    conn = get_db()
+    staff_id = conn.execute(
+        "SELECT id FROM users WHERE username='offer'").fetchone()["id"]
+    admin_id = conn.execute(
+        "SELECT id FROM users WHERE username='admin'").fetchone()["id"]
+    conn.close()
+
+    raw, key_id = issue_user_api_key(staff_id, "grant-probe")
+    raw_admin, admin_key_id = issue_user_api_key(admin_id, "grant-admin-probe")
+    client = app.test_client()
+    try:
+        set_user_modules(staff_id, ["offer"])
+        assert not user_has_module(staff_id, "pricing")
+        assert _bearer(client, "/api/v1/products", raw).status_code == 403
+        assert _bearer(client, "/api/v1/products", raw_admin).status_code == 200
+    finally:
+        set_user_modules(staff_id, list(MODULE_CHOICES))
+        set_user_api_key_active(key_id, 0)
+        set_user_api_key_active(admin_key_id, 0)
+
+
 # ----------------------------------------------------------------- admin UI
 
 def _post(client, path, data):

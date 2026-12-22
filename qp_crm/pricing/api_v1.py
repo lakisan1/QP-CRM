@@ -13,7 +13,9 @@ from concurrent.futures import ThreadPoolExecutor
 from flask import Blueprint, g, request, jsonify, url_for
 
 from qp_crm.shared.db import get_db
-from qp_crm.shared.auth import get_user_by_id, log_api_call, resolve_api_identity
+from qp_crm.shared.auth import (
+    get_user_by_id, log_api_call, resolve_api_identity, user_has_module,
+)
 from qp_crm.shared.config import IMAGE_DIR
 from qp_crm.shared.web import save_product_image, download_image_from_url
 from qp_crm.shared.http_pacing import pace, sleep_backoff
@@ -24,6 +26,7 @@ from qp_crm.shared.schema import (
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services import category_service
 from qp_crm.services import product_description_service as description_service
+from qp_crm.services import pricing_service
 from qp_crm.services import promotion_service
 from qp_crm.services import site_product_match_service as site_match
 
@@ -147,12 +150,29 @@ def require_api_key(f):
                 # The key hashes to a revoked key / deactivated holder: refuse,
                 # but still audit it with the holder's username (security signal).
                 return jsonify({"success": False, "error": "Invalid API key."}), 403
+            # A valid key inherits the holder's UI permissions. All current
+            # business API routes operate on the pricing catalogue, so the
+            # holder needs the pricing grant unless they are an admin
+            # (admins bypass module grants exactly like the web UI). Without
+            # this check, a staff member with only offer/contacts/warehouse
+            # access could mutate the catalogue through their API key.
+            user = get_user_by_id(identity[2])
+            if user is None:
+                return jsonify({
+                    "success": False,
+                    "error": "API key holder is inactive. Issue a new key.",
+                }), 403
+            if user["role"] != "admin" and not user_has_module(
+                    identity[2], "pricing"):
+                return jsonify({
+                    "success": False,
+                    "error": "The API key holder has no pricing app access.",
+                }), 403
             return f(*args, **kwargs)
         # No Bearer header: fall back to the logged-in session (same-origin
         # first-party JS, e.g. product_sync). Identity must carry a username
         # so the audit log stays attributed.
         from flask import session as _session
-        from qp_crm.shared.auth import get_user_by_id, user_has_module
         user_id = _session.get("user_id")
         if not user_id:
             return jsonify({"success": False, "error": "Missing Authorization header and no session. Use: Bearer <api_key>"}), 401
@@ -261,9 +281,7 @@ def list_products():
                {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
         FROM products p
         LEFT JOIN prices pr
-          ON pr.id = (
-              SELECT MAX(id) FROM prices WHERE product_id = p.id
-          )
+          ON pr.id = {pricing_service.current_price_id_subquery("p.id")}
     """
     params = []
     where_clauses, status_params = catalog.scope_clauses("p", statuses)
@@ -354,9 +372,7 @@ def get_product(product_id):
                {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
         FROM products p
         LEFT JOIN prices pr
-          ON pr.id = (
-              SELECT MAX(id) FROM prices WHERE product_id = p.id
-          )
+          ON pr.id = {pricing_service.current_price_id_subquery("p.id")}
         WHERE p.id = ?;
     """, (product_id,))
     row = cur.fetchone()

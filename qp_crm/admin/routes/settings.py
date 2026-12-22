@@ -7,20 +7,22 @@ backed by admin_reset_user_password) and predated the unified users
 table.
 """
 
-from flask import request, redirect, url_for, flash
+from flask import request, redirect, url_for, flash, session
 import os
+import math
 
 from qp_crm.shared.config import STATIC_DIR, APP_ASSETS_DIR
+from qp_crm.shared.auth import confirm_current_password
 from qp_crm.shared.web import MANDATORY_FIELD_KEYS, RENT_DEFAULT_KEYS
 
-from ..app import bp, get_db, check_password
+from ..app import bp, get_db
 
 
 @bp.route("/upload_logo", methods=["POST"])
 def upload_logo():
     current_admin_pass = request.form.get("current_admin_password")
     
-    if not check_password("admin", current_admin_pass):
+    if not confirm_current_password(session.get("user_id"), current_admin_pass):
         flash("Invalid current Admin password.", "error")
         return redirect(url_for("admin.index"))
         
@@ -64,7 +66,7 @@ def upload_logo():
 def upload_footer():
     current_admin_pass = request.form.get("current_admin_password")
     
-    if not check_password("admin", current_admin_pass):
+    if not confirm_current_password(session.get("user_id"), current_admin_pass):
         flash("Invalid current Admin password.", "error")
         return redirect(url_for("admin.index"))
         
@@ -91,7 +93,7 @@ def upload_footer():
 def upload_favicon():
     current_admin_pass = request.form.get("current_admin_password")
     
-    if not check_password("admin", current_admin_pass):
+    if not confirm_current_password(session.get("user_id"), current_admin_pass):
         flash("Invalid current Admin password.", "error")
         return redirect(url_for("admin.index"))
         
@@ -118,7 +120,7 @@ def upload_favicon():
 def update_settings():
     current_admin_pass = request.form.get("current_admin_password")
     
-    if not check_password("admin", current_admin_pass):
+    if not confirm_current_password(session.get("user_id"), current_admin_pass):
         flash("Invalid current Admin password.", "error")
         return redirect(url_for("admin.index"))
         
@@ -167,11 +169,25 @@ def update_settings():
 
     vat = request.form.get("default_vat_percent")
     if vat:
-        cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('default_vat_percent', ?);", (vat,))
+        try:
+            vat_number = float(vat)
+        except ValueError:
+            vat_number = None
+        if vat_number is None or not math.isfinite(vat_number) or not 0 <= vat_number <= 100:
+            flash("Default VAT must be between 0 and 100.", "error")
+        else:
+            cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('default_vat_percent', ?);", (vat,))
 
     validity = request.form.get("default_validity_days")
     if validity:
-        cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('default_validity_days', ?);", (validity,))
+        try:
+            validity_number = int(validity)
+        except ValueError:
+            validity_number = None
+        if validity_number is None or not 1 <= validity_number <= 999:
+            flash("Default offer validity must be an integer between 1 and 999.", "error")
+        else:
+            cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('default_validity_days', ?);", (validity,))
         
     country = request.form.get("default_country")
     if country:
@@ -188,7 +204,14 @@ def update_settings():
 
     items_per_page = request.form.get("default_items_per_page")
     if items_per_page:
-        cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('default_items_per_page', ?);", (items_per_page,))
+        try:
+            page_size = int(items_per_page)
+        except ValueError:
+            page_size = None
+        if page_size is None or not 1 <= page_size <= 500:
+            flash("Default items per page must be an integer between 1 and 500.", "error")
+        else:
+            cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('default_items_per_page', ?);", (str(page_size),))
 
     # Rent module defaults
     rent_num_keys = list(RENT_DEFAULT_KEYS)

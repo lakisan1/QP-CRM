@@ -26,6 +26,21 @@ def _directory_party_choices():
     return contact_service.directory_choices()
 
 
+def _contact_prefill(contact):
+    """Client snapshot fields for a directory contact (offers)."""
+    full_name = " ".join(
+        part for part in (contact["first_name"], contact["last_name"]) if part
+    ) or contact["display_name"]
+    return {
+        "client_name": full_name,
+        "client_address": contact["billing_address"] or "",
+        "client_email": contact["email"] or "",
+        "client_phone": contact["phone"] or "",
+        "client_pib": contact["pib"] or "",
+        "client_mb": contact["mb"] or "",
+    }
+
+
 def _is_ajax_header_save():
     """True for the offer form's background header save.
 
@@ -338,22 +353,12 @@ def new_offer():
     # the saved row keeps the issuance-time snapshot.
     prefill = {}
     prefill_contact_id = request.values.get("contact_id", type=int)
+    selected_contact_id = None
     if prefill_contact_id:
         contact = contact_service.get_contact(prefill_contact_id)
         if contact is not None:
-            # fizičko lice: display first/last as the name; entity fields
-            # are empty by construction.
-            full_name = " ".join(
-                part for part in (contact["first_name"], contact["last_name"]) if part
-            ) or contact["display_name"]
-            prefill = {
-                "client_name": full_name,
-                "client_address": contact["billing_address"] or "",
-                "client_email": contact["email"] or "",
-                "client_phone": contact["phone"] or "",
-                "client_pib": contact["pib"] or "",
-                "client_mb": contact["mb"] or "",
-            }
+            prefill = _contact_prefill(contact)
+            selected_contact_id = prefill_contact_id
 
     if request.method == "POST":
         date_str = request.form.get("date") or date.today().isoformat()
@@ -369,6 +374,10 @@ def new_offer():
         # P5-unification: link to the directory party (NULL = free-typed
         # musterija; the saved row keeps the snapshot the user confirmed).
         contact_id = request.form.get("contact_id", type=int) or None
+        if contact_id and contact_service.get_contact(contact_id) is None:
+            # A stale/deleted ?contact_id= must not burn an automatic offer
+            # number via a foreign-key 500. Fall back to an unlinked offer.
+            contact_id = None
 
         currency = (request.form.get("currency") or "EUR").strip()
         exchange_rate = float(request.form.get("exchange_rate") or 0)
@@ -522,7 +531,7 @@ def new_offer():
                            default_napomena=defaults.get('note', ''),
                            default_extra=defaults.get('extra', ''),
                            default_payment=defaults.get('payment', ''),
-                           selected_contact_id=prefill_contact_id,
+                           selected_contact_id=selected_contact_id,
                            prefill=prefill,
                            **form_ctx)
 
@@ -700,6 +709,13 @@ def edit_offer(offer_id):
             item_description = (request.form.get("item_description") or "").strip()
             item_photo_path = None
 
+            if not product_id and not item_name:
+                conn.close()
+                session["error_message"] = (
+                    "Izaberi proizvod ili unesi naziv slobodne stavke.")
+                return redirect(url_for(
+                    "offer.edit_offer", offer_id=offer_id))
+
             if prod_row:
                 if not item_name:
                     item_name = prod_row["name"]
@@ -713,7 +729,8 @@ def edit_offer(offer_id):
                         SELECT final_price
                         FROM prices
                         WHERE product_id = ?
-                        ORDER BY date DESC
+                          AND date <= local_today()
+                        ORDER BY date DESC, id DESC
                         LIMIT 1;
                     """, (product_id,))
                     pr = cur.fetchone()
@@ -869,14 +886,16 @@ def edit_offer(offer_id):
                 SELECT pr.final_price
                 FROM prices pr
                 WHERE pr.product_id = p.id
-                ORDER BY pr.date DESC
+                  AND pr.date <= local_today()
+                ORDER BY pr.date DESC, pr.id DESC
                 LIMIT 1
             ) AS latest_price,
             (
                 SELECT pr.date
                 FROM prices pr
                 WHERE pr.product_id = p.id
-                ORDER BY pr.date DESC
+                  AND pr.date <= local_today()
+                ORDER BY pr.date DESC, pr.id DESC
                 LIMIT 1
             ) AS latest_price_date
         FROM products p
@@ -912,7 +931,9 @@ def edit_offer(offer_id):
     # Fetch presets for dropdowns
     cur.execute("SELECT * FROM text_presets ORDER BY name ASC;")
     all_presets = cur.fetchall()
-    presets_by_cat = {'delivery': [], 'note': [], 'extra': []}
+    presets_by_cat = {
+        'delivery': [], 'payment': [], 'note': [], 'extra': [],
+    }
     for p in all_presets:
         if p['category'] in presets_by_cat:
             presets_by_cat[p['category']].append(p)
@@ -936,6 +957,19 @@ def edit_offer(offer_id):
 
     conn.close()
 
+    # "Dodaj novu musteriju" returns here with ?contact_id=<new>. Preselect
+    # the new contact and show its snapshot data, so saving the header links
+    # it. (Previously only the new-offer route consumed this parameter.)
+    selected_contact_id = offer["contact_id"]
+    returned_contact_id = request.args.get("contact_id", type=int)
+    if returned_contact_id:
+        contact = contact_service.get_contact(returned_contact_id)
+        if contact is not None:
+            returned_prefill = _contact_prefill(contact)
+            selected_contact_id = returned_contact_id
+            offer = dict(offer)
+            offer.update(returned_prefill)
+
     return render_template(
         "offer/offer_form.html",
         offer=offer,
@@ -957,7 +991,7 @@ def edit_offer(offer_id):
         current_language=current_language,
         auto_offer_numbering=auto_offer_numbering,
         party_choices=_directory_party_choices(),
-        selected_contact_id=offer["contact_id"],
+        selected_contact_id=selected_contact_id,
         prefill={}
     )
 

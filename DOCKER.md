@@ -146,7 +146,10 @@ hashes (legacy plaintext is rehashed transparently at first login); CSRF
 token on every state-changing form (including AJAX); per-user API keys with
 an API audit log (the shared global API key is deprecated but still works);
 login audit log + in-process lockout (5 failed attempts / 15 min per
-IP+username pair → 15 min lockout).
+IP+username pair, plus 20 failed attempts / 15 min per source IP → 15 min
+block; warning after the 3rd failure on the same login; per gunicorn worker —
+add nginx rate limiting for public exposure). The IP-wide threshold is higher
+so several office users behind one NAT do not lock each other out.
 
 ## nginx reverse proxy (HTTPS + domain) — decided
 
@@ -188,6 +191,59 @@ Without `X-Forwarded-Proto: https`, the app cannot tell it is behind TLS
 (no ProxyFix effect, HSTS never fires). `QP_HTTPS_ONLY=1` with the app
 still reached over plain http makes the Secure cookie invisible to the
 browser — the toggle means https-only by definition.
+
+## Public-internet safety checklist
+
+Before exposing this app outside the LAN:
+
+1. **Never publish port 5000 directly.** Put nginx/TLS (or a tunnel such as
+   Cloudflare Tunnel) in front and set `QP_APP_BIND=127.0.0.1` so the app is
+   only reachable through the TLS proxy.
+2. Set `QP_HTTPS_ONLY=1` and `QP_PUBLIC_DOMAIN=<real domain>` in `.env`.
+   Without `QP_HTTPS_ONLY=1` the session cookie is not marked `Secure`,
+   ProxyFix is off, and HSTS never fires. Do not rely on the public port
+   being reachable over plain HTTP.
+3. Change the first-admin password before exposing the URL. Factory reset
+   and fresh installs still seed the documented bootstrap account; never
+   leave a fresh public instance running with a default password. Delete or
+   re-password inactive test accounts (`pricing`, `offer`, `rent`) before
+   reactivating them.
+4. Keep `.env` private and use a long random `ADMIN_SECRET_KEY`/`QP_SECRET_KEY`.
+   Do not run the bare-metal `run_apps.sh` path on a public server; it starts
+   the Werkzeug debug server without loading `.env`.
+5. Add a reverse-proxy login rate limit. The app has in-process login
+   throttling (5 failures per IP+username and 20 failures per IP in 15 min,
+   with a warning after the 3rd failure for that account), but it is per
+   gunicorn worker; nginx is the shared enforcement point:
+
+   ```nginx
+   # http context:
+   limit_req_zone $binary_remote_addr zone=qp_login:10m rate=30r/m;
+
+   server {
+       # ... existing TLS server ...
+       location = /login {
+           # Tune to the number of people behind one office NAT IP.
+           # The app already locks an account after 5 failed attempts.
+           limit_req zone=qp_login burst=30 nodelay;
+           proxy_pass http://127.0.0.1:5000;
+           proxy_set_header Host $host;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       }
+       # keep the existing location / block (with the same proxy headers)
+   }
+   ```
+
+   For a business CRM with remote workers, also consider Cloudflare Access,
+   a VPN/Tailscale, or another identity-aware proxy as a second gate.
+6. The app has no self-registration and no password-reset email flow; only
+   an admin can create accounts. There is no MFA in-app, so a strong admin
+   password and a second access layer are the main bot defences.
+7. Security headers (`X-Content-Type-Options`, `X-Frame-Options`,
+   `Referrer-Policy`, `X-Robots-Tag`) and `/robots.txt` are sent by the app.
+   They reduce browser abuse and indexing, but they are not a substitute for
+   TLS and rate limiting.
 
 ## Quick reference
 

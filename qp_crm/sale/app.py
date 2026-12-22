@@ -12,6 +12,7 @@ from qp_crm.shared.schema import ITEM_TYPES, ITEM_TYPE_LABELS, ITEM_TYPE_VALUES
 from qp_crm.shared.web import get_theme, register_product_image, require_module
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.services import price_settings_service
+from qp_crm.services import pricing_service
 from qp_crm.services import promotion_service
 
 # ---------------------------------------------------------------------------
@@ -161,13 +162,11 @@ def list_sale():
         offset = (page - 1) * items_per_page
 
         # Base query: count total
-        count_query = """
+        count_query = f"""
             SELECT COUNT(*) AS total_count
             FROM products p
             LEFT JOIN prices pr
-              ON pr.id = (
-                  SELECT MAX(id) FROM prices WHERE product_id = p.id
-              )
+              ON pr.id = {pricing_service.current_price_id_subquery("p.id")}
         """
 
         # Base query: products + latest price
@@ -182,9 +181,7 @@ def list_sale():
                    {promotion_service.scheduled_ends_sql("p.id")} AS scheduled_promotion_ends
             FROM products p
             LEFT JOIN prices pr
-              ON pr.id = (
-                  SELECT MAX(id) FROM prices WHERE product_id = p.id
-              )
+              ON pr.id = {pricing_service.current_price_id_subquery("p.id")}
         """
         params = []
 
@@ -273,9 +270,7 @@ def view_product(product_id):
                {promotion_service.active_ends_sql("p.id")} AS promotion_ends_on
         FROM products p
         LEFT JOIN prices pr
-          ON pr.id = (
-              SELECT MAX(id) FROM prices WHERE product_id = p.id
-          )
+          ON pr.id = {pricing_service.current_price_id_subquery("p.id")}
         WHERE p.id = ?
     """
     try:

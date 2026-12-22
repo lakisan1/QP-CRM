@@ -169,6 +169,14 @@ def test_generated_description_renders_as_a_markdown_table_and_list():
     assert "<li>Mašina</li>" in rendered
 
 
+def test_render_markdown_escapes_raw_html_but_keeps_markdown():
+    rendered = render_markdown(
+        "**Naglasak**\n\n<script>alert('x')</script>")
+    assert "<strong>Naglasak</strong>" in rendered
+    assert "<script>" not in rendered
+    assert "&lt;script&gt;" in rendered
+
+
 # ---------- Legacy conversion helper ----------
 
 def test_parse_legacy_description_maps_features_table_and_scope():

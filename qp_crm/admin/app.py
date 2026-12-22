@@ -2,6 +2,7 @@
 from flask import Blueprint
 import os
 import io
+import tempfile
 import zipfile
 
 # Directory of the qp_crm package (this file is qp_crm/admin/app.py). Used
@@ -10,10 +11,11 @@ import zipfile
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 from qp_crm.shared.config import STATIC_DIR, DATABASE, APP_ASSETS_DIR, IMAGE_DIR
-from qp_crm.shared.db import get_db
+from qp_crm.shared.db import (
+    get_db, validate_sqlite_database, wal_safe_snapshot,
+)
 # set_password is NOT imported: the legacy /admin/update_passwords route is
 # gone — password changes live in Admin -> Users (admin_reset_user_password).
-from qp_crm.shared.auth import check_password
 from qp_crm.shared.countries import get_country_list
 from qp_crm.shared.web import (
     require_role,
@@ -178,17 +180,29 @@ def init_db():
 bp.before_request(require_role("admin"))
 
 def generate_full_backup_zip():
-    # Ensure DB is flushed
-    conn = get_db()
-    conn.commit()
-    conn.close()
-    
     # Create in-memory zip
     memory_file = io.BytesIO()
     with zipfile.ZipFile(memory_file, 'w', zipfile.ZIP_DEFLATED) as zf:
-        # 1. Add Database
+        # 1. Add Database. Copy through the SQLite backup API into a temp
+        # file so committed WAL frames are included; zf.write(DATABASE)
+        # alone can silently omit the newest transactions.
         if os.path.exists(DATABASE):
-            zf.write(DATABASE, arcname="pricing.db")
+            fd, snapshot_path = tempfile.mkstemp(
+                prefix="qp-crm-full-", suffix=".db")
+            os.close(fd)
+            try:
+                wal_safe_snapshot(DATABASE, snapshot_path)
+                ok, error = validate_sqlite_database(
+                    snapshot_path, required_table="products")
+                if not ok:
+                    raise RuntimeError(
+                        f"Database snapshot failed validation: {error}")
+                zf.write(snapshot_path, arcname="pricing.db")
+            finally:
+                try:
+                    os.unlink(snapshot_path)
+                except OSError:
+                    pass
             
         # 2. Add Product Images
         # Walk through IMAGE_DIR and add all files

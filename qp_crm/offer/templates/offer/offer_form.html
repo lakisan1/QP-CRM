@@ -346,7 +346,8 @@
             <input type="hidden" name="action" value="add_item">
             <div class="offer-add-main">
                 <div class="offer-add-search">
-                    <select name="product_id" id="product_select" class="searchable-select" required
+                    <select name="product_id" id="product_select" class="searchable-select"
+                        data-allow-empty-option="1"
                         data-remote-search="{{ url_for('offer.api_products') }}"
                         data-brand-filter="{{ brand_filter or '' }}"
                         data-category-filter="{{ category_filter or '' }}"
@@ -531,6 +532,7 @@
         let saveInFlight = false;
         let saveQueued = false;
         let savePromise = null;
+        let saveRevision = 0;
         const form = document.querySelector('form[action="update_header"]') || document.querySelector('form'); // Fallback to first form if action not explicit
         const mainCardEl = document.getElementById('offer-main-card');
         const isExistingOffer = Boolean(mainCardEl && mainCardEl.dataset.existingOffer === '1');
@@ -578,6 +580,7 @@
 
         function markAsChanged(e) {
             hasUnsavedChanges = true;
+            saveRevision += 1;
             updateSaveState(true);
         }
 
@@ -697,6 +700,7 @@
         // the name change was silently dropped (user report 2026-11-04).
         function saveHeaderQuietly() {
             if (!form) return Promise.resolve(true);
+            const revisionAtStart = saveRevision;
             const formData = new FormData(form);
             return fetch(window.location.href, {
                 method: 'POST',
@@ -708,8 +712,16 @@
                         throw new Error((payload && payload.error) ||
                             "Greška pri snimanju zaglavlja ponude.");
                     }
-                    hasUnsavedChanges = false;
-                    updateSaveState(false, true);
+                    if (saveRevision === revisionAtStart) {
+                        hasUnsavedChanges = false;
+                        updateSaveState(false, true);
+                    } else {
+                        // A field changed while this request was in flight.
+                        // Keep the dirty flag so the next blur/save (or
+                        // beforeunload guard) cannot silently lose it.
+                        hasUnsavedChanges = true;
+                        updateSaveState(true);
+                    }
                     return true;
                 })
             );

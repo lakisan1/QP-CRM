@@ -20,9 +20,14 @@ Session fixation protection: session.clear() BEFORE the identity is written
 from flask import Blueprint, Flask, redirect, render_template, request, session, url_for
 
 from qp_crm.shared.auth import (
+    LOGIN_MAX_FAILURES,
+    LOGIN_MAX_IP_FAILURES,
+    LOGIN_WARN_AFTER,
     attempt_login,
     clear_login_failures,
     is_login_locked,
+    login_failure_count,
+    login_pair_failure_count,
     log_login_attempt,
     register_login_failure,
 )
@@ -69,7 +74,28 @@ def login():
             return redirect(dest or "/")
         register_login_failure(username, ip)
         log_login_attempt(username, ip, False, "bad credentials")
-        error = _("Wrong username or password", lang)
+        ip_failures = login_failure_count(ip)
+        pair_failures = login_pair_failure_count(username, ip)
+        if ip_failures >= LOGIN_MAX_IP_FAILURES:
+            error = _(
+                "Too many failed login attempts. This IP address is "
+                "temporarily blocked for 15 minutes.", lang)
+        elif pair_failures >= LOGIN_MAX_FAILURES:
+            error = _(
+                "Too many failed login attempts. Try again in {} min.",
+                lang).format(15)
+        elif pair_failures >= LOGIN_WARN_AFTER:
+            remaining = max(LOGIN_MAX_FAILURES - pair_failures, 0)
+            if remaining == 1:
+                error = _(
+                    "Wrong username or password. 1 attempt remaining "
+                    "before temporary login block.", lang)
+            else:
+                error = _(
+                    "Wrong username or password. {} attempts remaining "
+                    "before temporary login block.", lang).format(remaining)
+        else:
+            error = _("Wrong username or password", lang)
     return render_template("auth/login.html", error=error)
 
 

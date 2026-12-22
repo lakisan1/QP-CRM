@@ -68,6 +68,14 @@ def test_public_routes_stay_public(path):
     assert client.get(path).status_code == 200
 
 
+def test_offer_nbs_endpoint_is_not_public():
+    """An external-exchange-rate fetch is only needed inside the offer app;
+    leaving it anonymous would let bots trigger outbound requests."""
+    resp = app.test_client().get("/offer/api/nbs_eur_rate")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].startswith("/login")
+
+
 def test_deactivated_user_loses_access_immediately():
     client = login_client(app.test_client(), "pricing")
     assert client.get("/pricing/products").status_code == 200

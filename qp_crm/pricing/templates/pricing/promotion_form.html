@@ -162,8 +162,9 @@
 <h1>{% if promotion and promotion.id %}Izmeni akciju{% else %}Nova akcija{% endif %} — {{ product.name }}</h1>
 <p class="promotion-back"><a href="{{ url_for('pricing.price_history', product_id=product.id) }}">← Nazad na cene</a></p>
 
-{% set regular_price = price.final_price or 0 %}
-{% set cost_total = price.cost_total or 0 %}
+{% set has_start_price = start_price and start_price.final_price is not none %}
+{% set regular_price = start_price.final_price if has_start_price else 0 %}
+{% set cost_total = start_price.cost_total if has_start_price and start_price.cost_total is not none else 0 %}
 {% set current_profit = regular_price - cost_total %}
 
 {% if error %}
@@ -176,22 +177,22 @@
     <div class="promotion-layout">
         <div class="promotion-main">
             <section class="product-form-section">
-                <h2 class="product-form-section-title">1. Trenutna cena</h2>
+                <h2 class="product-form-section-title">1. Cena na početku akcije</h2>
                 <div class="promotion-figures">
                     <div class="promotion-figure">
-                        <span class="promotion-figure-label">Trenutna cena</span>
-                        <strong class="promotion-figure-value">{{ format_amount(regular_price) }}</strong>
-                        <span class="promotion-figure-note">redovna cena pre akcije</span>
+                        <span class="promotion-figure-label">Redovna cena</span>
+                        <strong class="promotion-figure-value" id="promotion_regular_price">{{ format_amount(regular_price) if has_start_price else '–' }}</strong>
+                        <span class="promotion-figure-note">važi na datum početka akcije</span>
                     </div>
                     <div class="promotion-figure">
                         <span class="promotion-figure-label">Trošak</span>
-                        <strong class="promotion-figure-value">{{ format_amount(cost_total) }}</strong>
-                        <span class="promotion-figure-note">ukupan trošak artikla</span>
+                        <strong class="promotion-figure-value" id="promotion_cost_total">{{ format_amount(cost_total) if has_start_price else '–' }}</strong>
+                        <span class="promotion-figure-note">ukupan trošak na taj datum</span>
                     </div>
                     <div class="promotion-figure">
-                        <span class="promotion-figure-label">Trenutna zarada</span>
-                        <strong class="promotion-figure-value{% if current_profit < 0 %} is-negative{% elif current_profit > 0 %} is-positive{% endif %}">{{ format_amount(current_profit) }}</strong>
-                        <span class="promotion-figure-note">trenutna cena − trošak</span>
+                        <span class="promotion-figure-label">Zarada</span>
+                        <strong class="promotion-figure-value{% if current_profit < 0 %} is-negative{% elif current_profit > 0 %} is-positive{% endif %}" id="promotion_current_profit">{{ format_amount(current_profit) if has_start_price else '–' }}</strong>
+                        <span class="promotion-figure-note">redovna cena − trošak</span>
                     </div>
                 </div>
             </section>
@@ -229,7 +230,7 @@
 
                 <div class="promotion-preview" aria-live="polite">
                     <div class="promotion-preview-row">
-                        <span class="promotion-preview-label">Popust u odnosu na trenutnu cenu</span>
+                        <span class="promotion-preview-label">Popust u odnosu na redovnu cenu</span>
                         <strong id="promotion_discount">–</strong>
                     </div>
                     <div class="promotion-preview-row">
@@ -257,14 +258,53 @@
 </form>
 
 <script>
-const REGULAR_PRICE = {{ regular_price|tojson }};
-const COST_TOTAL = {{ cost_total|tojson }};
+const PRICE_SCHEDULE = {{ price_schedule|tojson }};
+let regularPrice = {{ regular_price|tojson }};
+let costTotal = {{ cost_total|tojson }};
 
 function formatPromotionAmount(value) {
     return Number(value).toLocaleString('sr-RS', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
     });
+}
+
+function priceOnOrBefore(dateStr) {
+    let found = null;
+    for (const row of PRICE_SCHEDULE) {
+        if (row.date <= dateStr) {
+            found = row;
+        } else {
+            break;
+        }
+    }
+    return found;
+}
+
+function syncStartPricePreview() {
+    const starts = document.getElementById('starts_on');
+    const row = starts ? priceOnOrBefore(starts.value) : null;
+    const regularEl = document.getElementById('promotion_regular_price');
+    const costEl = document.getElementById('promotion_cost_total');
+    const profitEl = document.getElementById('promotion_current_profit');
+    if (!row || row.final_price === null || row.final_price === undefined) {
+        regularPrice = 0;
+        costTotal = 0;
+        regularEl.textContent = costEl.textContent = profitEl.textContent = '–';
+        profitEl.classList.remove('is-negative', 'is-positive');
+        syncPromotionPreview();
+        return;
+    }
+    regularPrice = Number(row.final_price);
+    costTotal = row.cost_total === null || row.cost_total === undefined
+        ? 0 : Number(row.cost_total);
+    const profit = regularPrice - costTotal;
+    regularEl.textContent = formatPromotionAmount(regularPrice);
+    costEl.textContent = formatPromotionAmount(costTotal);
+    profitEl.textContent = formatPromotionAmount(profit);
+    profitEl.classList.toggle('is-negative', profit < 0);
+    profitEl.classList.toggle('is-positive', profit > 0);
+    syncPromotionPreview();
 }
 
 function syncPromotionPreview() {
@@ -278,9 +318,9 @@ function syncPromotionPreview() {
         margin.style.color = '';
         return;
     }
-    discount.textContent = REGULAR_PRICE > 0
-        ? (((1 - sale / REGULAR_PRICE) * 100).toFixed(2) + '%') : '–';
-    const p = sale - COST_TOTAL;
+    discount.textContent = regularPrice > 0
+        ? (((1 - sale / regularPrice) * 100).toFixed(2) + '%') : '–';
+    const p = sale - costTotal;
     profit.textContent = formatPromotionAmount(p);
     profit.style.color = p < 0
         ? 'var(--accent-danger)'
@@ -288,6 +328,13 @@ function syncPromotionPreview() {
     margin.textContent = sale > 0 ? ((p / sale) * 100).toFixed(2) + '%' : '–';
     margin.style.color = p < 0 ? 'var(--accent-danger)' : '';
 }
+
+const startsInput = document.querySelector('input[name="starts_on"]');
+if (startsInput) {
+    startsInput.id = 'starts_on';
+    startsInput.addEventListener('change', syncStartPricePreview);
+}
+syncStartPricePreview();
 syncPromotionPreview();
 </script>
 {% endblock %}

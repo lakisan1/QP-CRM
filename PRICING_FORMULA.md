@@ -111,3 +111,31 @@ Existing offers keep their frozen `final_price`.
 Formula changes that alter the displayed values must also be mentioned in
 `FEATURES.md` (and in the release notes under `UPDATE.md` when a release is
 prepared).
+
+## Price date and current price
+
+The date in the price form is the price's **effective date** (Europe/Belgrade
+business day):
+
+- the current price is the newest row whose date is **today or earlier**;
+- a future-dated row is a scheduled price: it appears as scheduled but is
+  not used as the current price, offer price or site push price until that
+  day. A scheduled action (Akcija) does see it: its "regular at start"
+  snapshot and its discount are based on the regular price effective on the
+  action's start date, not on today's price;
+- a new price must start today or later, and there can be only one price per
+  product/date. Adding another price for the same day redirects to the
+  existing row so it can be edited instead;
+- editing an existing historical row is allowed only while its date is left
+  unchanged; moving it to another date follows the same "today or later"
+  and one-price-per-day rules.
+
+An action price must be below the regular price on every day of the action
+window. A future regular price that would make an open action equal to or
+below its regular price is rejected while the action is open, with a message
+to edit/stop the action first. A same-day price drop still stops an open
+action, as before.
+
+The current-price rule lives in
+`qp_crm/services/pricing_service.py::current_price_id_subquery` (SQLite
+`local_today()`).

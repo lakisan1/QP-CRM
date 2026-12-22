@@ -83,6 +83,15 @@
                 {% endif %}
                 </a>
                 {% endif %}
+                {% if p.scheduled_price is not none %}
+                <div class="product-meta" style="margin-top: 4px;">
+                    <span class="scheduled-pill">Zakazana</span>
+                    {{ format_amount(p.scheduled_price) }}
+                    {% if p.scheduled_price_date %}
+                    od {{ p.scheduled_price_date | format_date }}
+                    {% endif %}
+                </div>
+                {% endif %}
             </td>
             <td class="product-action-cell">
                 {% if p.current_discount_price is not none or p.scheduled_promotion_price is not none %}

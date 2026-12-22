@@ -14,7 +14,7 @@ from ..app import bp, get_db
 from qp_crm.services import pricing_defaults_service
 
 
-def _optional_percent_fraction(raw_value):
+def _optional_percent_fraction(raw_value, max_percent=100):
     """Form percent (20 or 20,5) -> stored fraction, or None when blank."""
     text = (raw_value or "").strip().replace(",", ".")
     if not text:
@@ -23,8 +23,8 @@ def _optional_percent_fraction(raw_value):
         value = float(text)
     except ValueError:
         return None, "mora biti broj"
-    if not math.isfinite(value) or value < 0 or value > 100:
-        return None, "mora biti između 0 i 100"
+    if not math.isfinite(value) or value < 0 or value > max_percent:
+        return None, f"mora biti između 0 i {max_percent:g}"
     return value / 100.0, None
 
 
@@ -157,7 +157,9 @@ def brands():
         if pricing_present:
             for field in pricing_defaults_service.BRAND_DEFAULT_FIELDS:
                 value, err = _optional_percent_fraction(
-                    request.form.get(field))
+                    request.form.get(field),
+                    max_percent=pricing_defaults_service
+                    .BRAND_DEFAULT_MAX_PERCENT[field])
                 if err:
                     pricing_error = (
                         f"{pricing_defaults_service.BRAND_DEFAULT_LABELS[field]}: "

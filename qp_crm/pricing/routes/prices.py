@@ -37,6 +37,15 @@ PRICE_PERCENT_INPUTS = (
     "service_percent",
 )
 
+PRICE_NON_NEGATIVE_INPUTS = (
+    "base_price",
+    "extras",
+    "domestic_transport",
+    "instalation",
+    "traning",
+    "other",
+)
+
 PRICE_PERCENT_LIMITS = {
     "import_percent": (0, 100),
     # The margin now prices the base total; guarantee/service and absolute
@@ -79,22 +88,27 @@ def _parse_price_form(form):
             return None, f"Polje „{label}“ mora biti broj."
         if not math.isfinite(value):
             return None, f"Polje „{label}“ mora biti konačan broj."
+        if field in PRICE_NON_NEGATIVE_INPUTS and value < 0:
+            return None, f"Polje „{label}“ ne sme biti negativno."
         if field in PRICE_PERCENT_INPUTS:
             low, high = PRICE_PERCENT_LIMITS[field]
             if not (low <= value <= high):
                 return None, f"Polje „{label}“ mora biti između {low} i {high}."
         values[field] = value
 
-    final_raw = (form.get("final_price") or "").strip().replace(",", ".")
+    final_mode = (form.get("final_price_mode") or "").strip().lower()
     final_value = None
-    if final_raw != "":
-        try:
-            final_value = float(final_raw)
-        except ValueError:
-            return None, "Polje „Finalna cena“ mora biti broj."
-        if not math.isfinite(final_value):
-            return None, "Polje „Finalna cena“ mora biti konačan broj."
+    if final_mode != "auto":
+        final_raw = (form.get("final_price") or "").strip().replace(",", ".")
+        if final_raw != "":
+            try:
+                final_value = float(final_raw)
+            except ValueError:
+                return None, "Polje „Finalna cena“ mora biti broj."
+            if not math.isfinite(final_value):
+                return None, "Polje „Finalna cena“ mora biti konačan broj."
     values["final_price"] = final_value
+    values["final_price_mode"] = final_mode or "manual"
     return values, None
 
 
@@ -159,6 +173,62 @@ def _loss_error(result):
         "Cena je ispod troška: gubitak je "
         f"{format_amount(result['loss_amount'])}. "
         "Povećaj maržu ili finalnu cenu."
+    )
+
+
+def _price_date_or_error(raw_date, allow_past=False):
+    """Validate a price's effective date. Returns (ISO date, error)."""
+    text = (raw_date or "").strip()
+    today = price_settings_service.business_today()
+    if not text:
+        return today.isoformat(), None
+    try:
+        parsed = date.fromisoformat(text)
+    except ValueError:
+        return None, "Datum cene mora biti ispravan datum (YYYY-MM-DD)."
+    if not allow_past and parsed < today:
+        return None, "Cena mora da važi od danas ili u budućnosti."
+    return parsed.isoformat(), None
+
+
+def _future_price_promotion_error(
+        conn, cur, product_id, date_str, price_action="sačuvana"):
+    """Block a future regular price that would invalidate an open action.
+
+    Current-date price drops keep the established rule: the action is stopped
+    and remains in history.  A future price can still be corrected before it
+    starts, so reject it instead of silently cancelling a scheduled action.
+    """
+    if date_str <= price_settings_service.business_today().isoformat():
+        return None
+    conflicts = promotion_service.open_promotion_conflicts(cur, product_id)
+    if not conflicts:
+        return None
+    row, conflict = conflicts[0]
+    conn.rollback()
+    return (
+        f"Cena nije {price_action}. "
+        + promotion_service.describe_conflict(row, conflict)
+        + " Prvo izmeni ili prekini akciju."
+    )
+
+
+def _price_id_on_date(cur, product_id, date_str, exclude_id=None):
+    """Return the id of another price for this product on *date_str*."""
+    sql = "SELECT id FROM prices WHERE product_id = ? AND date = ?"
+    params = [product_id, date_str]
+    if exclude_id is not None:
+        sql += " AND id <> ?"
+        params.append(exclude_id)
+    sql += ";"
+    row = cur.execute(sql, params).fetchone()
+    return row["id"] if row else None
+
+
+def _duplicate_price_message(date_str):
+    return (
+        f"Za ovaj proizvod već postoji cena koja važi od {date_str}. "
+        "Izmeni tu cenu umesto da praviš novu."
     )
 
 
@@ -229,7 +299,7 @@ def price_history(product_id):
         SELECT *
         FROM prices
         WHERE product_id = ?
-        ORDER BY date DESC;
+        ORDER BY date DESC, id DESC;
     """, (product_id,))
     prices = cur.fetchall()
     current_price = promotion_service.latest_price(conn, product_id)
@@ -250,6 +320,7 @@ def price_history(product_id):
         current_price_is_stale=current_price_is_stale,
         stale_price_enabled=stale_settings["enabled"],
         stale_price_days=stale_price_days,
+        today=price_settings_service.business_today().isoformat(),
         promotions=promotions,
         open_promotion=open_promotion,
     )
@@ -274,7 +345,21 @@ def new_price(product_id):
             return redirect(url_for(
                 "pricing.new_price", product_id=product_id))
 
-        date_str = request.form.get("date") or date.today().isoformat()
+        date_str, date_error = _price_date_or_error(request.form.get("date"))
+        if date_error:
+            conn.close()
+            flash(date_error, "error")
+            return redirect(url_for(
+                "pricing.new_price", product_id=product_id))
+
+        existing_price_id = _price_id_on_date(cur, product_id, date_str)
+        if existing_price_id is not None:
+            conn.close()
+            flash(_duplicate_price_message(date_str), "error")
+            return redirect(url_for(
+                "pricing.edit_price",
+                product_id=product_id, price_id=existing_price_id))
+
         price_values = _price_values_from_form(values)
         loss_error = _loss_error(price_values)
         if loss_error:
@@ -309,12 +394,25 @@ def new_price(product_id):
             price_values["profit_final"]
         ))
 
+        promo_error = _future_price_promotion_error(
+            conn, cur, product_id, date_str)
+        if promo_error:
+            conn.close()
+            flash(promo_error, "error")
+            return redirect(url_for(
+                "pricing.new_price", product_id=product_id))
+
         ended_promotions = promotion_service.end_invalid_open_promotions(cur, product_id)
         conn.commit()
         if ended_promotions:
             flash(
                 "Nova redovna cena je niža ili jednaka akcijskoj; "
                 "akcija je prekinuta i ostala u istoriji.", "info",
+            )
+        if date_str > price_settings_service.business_today().isoformat():
+            flash(
+                f"Cena je sačuvana kao zakazana i važi od {date_str}.",
+                "info",
             )
         conn.close()
         return redirect(url_for("pricing.list_products"))
@@ -387,7 +485,7 @@ def new_price(product_id):
         source_date=source_date,
         brand_default_hint=brand_default_hint,
         brand_default_values=brand_defaults_display,
-        today=date.today().isoformat(),
+        today=price_settings_service.business_today().isoformat(),
         price=None,
         rounding_rules=rules_json
     )
@@ -422,7 +520,35 @@ def edit_price(product_id, price_id):
                 product_id=product_id, price_id=price_id,
             ))
 
-        date_str = request.form.get("date") or date.today().isoformat()
+        existing_date = (price["date"] or "").strip()
+        raw_date = (request.form.get("date") or "").strip()
+        if not raw_date and action != "save_as_new":
+            raw_date = existing_date
+        same_date = bool(existing_date) and raw_date == existing_date
+        date_str, date_error = _price_date_or_error(
+            raw_date,
+            allow_past=(action != "save_as_new" and same_date),
+        )
+        if date_error:
+            conn.close()
+            flash(date_error, "error")
+            return redirect(url_for(
+                "pricing.edit_price",
+                product_id=product_id, price_id=price_id,
+            ))
+
+        conflict_id = _price_id_on_date(
+            cur, product_id, date_str,
+            exclude_id=None if action == "save_as_new" else price_id,
+        )
+        if conflict_id is not None:
+            conn.close()
+            flash(_duplicate_price_message(date_str), "error")
+            return redirect(url_for(
+                "pricing.edit_price",
+                product_id=product_id, price_id=conflict_id,
+            ))
+
         price_values = _price_values_from_form(values)
         loss_error = _loss_error(price_values)
         if loss_error:
@@ -462,6 +588,15 @@ def edit_price(product_id, price_id):
                 price_values["calculated_price"], price_values["final_price"],
                 price_values["profit_final"],
             ))
+            promo_error = _future_price_promotion_error(
+                conn, cur, product_id, date_str)
+            if promo_error:
+                conn.close()
+                flash(promo_error, "error")
+                return redirect(url_for(
+                    "pricing.edit_price",
+                    product_id=product_id, price_id=price_id,
+                ))
             ended_promotions = promotion_service.end_invalid_open_promotions(
                 cur, product_id)
             conn.commit()
@@ -502,6 +637,15 @@ def edit_price(product_id, price_id):
             price_values["profit_final"],
             price_id
         ))
+        promo_error = _future_price_promotion_error(
+            conn, cur, product_id, date_str)
+        if promo_error:
+            conn.close()
+            flash(promo_error, "error")
+            return redirect(url_for(
+                "pricing.edit_price",
+                product_id=product_id, price_id=price_id,
+            ))
         ended_promotions = promotion_service.end_invalid_open_promotions(cur, product_id)
         conn.commit()
         if ended_promotions:
@@ -525,7 +669,7 @@ def edit_price(product_id, price_id):
         "pricing/price_form.html",
         product=product,
         defaults={},
-        today=price["date"],
+        today=price_settings_service.business_today().isoformat(),
         price=price,
         rounding_rules=rules_json
     )
@@ -537,7 +681,7 @@ def delete_price(product_id, price_id):
 
     # Make sure the price row exists and belongs to this product
     cur.execute(
-        "SELECT id FROM prices WHERE id = ? AND product_id = ?;",
+        "SELECT id, date FROM prices WHERE id = ? AND product_id = ?;",
         (price_id, product_id),
     )
     row = cur.fetchone()
@@ -546,6 +690,13 @@ def delete_price(product_id, price_id):
         return "Price entry not found", 404
 
     cur.execute("DELETE FROM prices WHERE id = ?;", (price_id,))
+    promo_error = _future_price_promotion_error(
+        conn, cur, product_id, row["date"], price_action="obrisana")
+    if promo_error:
+        conn.rollback()
+        flash(promo_error, "error")
+        conn.close()
+        return redirect(url_for("pricing.price_history", product_id=product_id))
     promotion_service.end_invalid_open_promotions(cur, product_id)
     conn.commit()
     conn.close()

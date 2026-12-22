@@ -42,7 +42,7 @@ bp = Blueprint("offer", __name__, template_folder="templates")
 
 # Per-user app access gate (post-Phase-3 request); the NBS rate endpoint
 # stays publicly reachable exactly as before the consolidation.
-bp.before_request(require_module("offer", exempt_endpoints=("offer.api_nbs_eur_rate",)))
+bp.before_request(require_module("offer"))
 
 def init_db():
     """Thin wrapper -- the DDL lives in shared/schema.py (single source).

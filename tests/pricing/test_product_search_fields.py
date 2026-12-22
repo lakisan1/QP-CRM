@@ -129,6 +129,15 @@ def test_offer_pages_wire_remote_search_and_show_codes_in_pickers():
         _cleanup([product_id], offer_id)
 
 
+def test_punctuation_only_search_does_not_return_the_whole_catalogue():
+    client = login_client(app.test_client(), "admin")
+    for query in ("-", "%", "."):
+        response = client.get(
+            "/offer/api/products", query_string={"q": query})
+        assert response.status_code == 200
+        assert response.get_json()["ids"] == []
+
+
 def test_picker_search_ignores_case_and_punctuation():
     name = "EE-E25 ZZSEARCHFLEX"
     code = "ZZFLEX-CODE25"

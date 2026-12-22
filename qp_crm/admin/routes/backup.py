@@ -23,9 +23,12 @@ quick backup IS the DB-only backup — but saved server-side and listable —
 and the full .zip already covers everything the DB-only upload did.
 """
 
-from flask import request, redirect, url_for, flash, send_file, abort, render_template
+from flask import (
+    request, redirect, url_for, flash, send_file, abort, render_template, session,
+)
 import os
 import time
+import tempfile
 import zipfile
 import shutil
 import sqlite3
@@ -33,8 +36,12 @@ import sqlite3
 from qp_crm.shared.config import (
     STATIC_DIR, DATABASE, APP_ASSETS_DIR, IMAGE_DIR, BACKUP_DIR,
 )
+from qp_crm.shared.auth import confirm_current_password
+from qp_crm.shared.db import (
+    restore_sqlite_database, validate_sqlite_database, wal_safe_snapshot,
+)
 
-from ..app import bp, get_db, check_password, generate_full_backup_zip
+from ..app import bp, get_db, generate_full_backup_zip
 
 # How many quick backups (restore points) to keep on the server. The oldest
 # are pruned after every new quick backup; deploy.sh's pre-deploy snapshots
@@ -75,11 +82,7 @@ def _list_quick_backups():
 
 def _wal_safe_snapshot(dest_path):
     """Snapshot DATABASE into dest_path via sqlite3.backup() (WAL-safe)."""
-    src = sqlite3.connect(DATABASE)
-    dst = sqlite3.connect(dest_path)
-    src.backup(dst)
-    dst.close()
-    src.close()
+    wal_safe_snapshot(DATABASE, dest_path)
 
 
 def _format_size(num_bytes):
@@ -174,7 +177,7 @@ def backup_quick_restore(name):
     """Restore a local restore point. Password-confirmed (the DB carries the
     user accounts — restoring one replaces them all)."""
     current_admin_pass = request.form.get("current_admin_password")
-    if not check_password("admin", current_admin_pass):
+    if not confirm_current_password(session.get("user_id"), current_admin_pass):
         flash("Invalid current Admin password. Restore aborted.", "error")
         return redirect(url_for("admin.backup_page"))
 
@@ -242,7 +245,7 @@ def backup_quick_restore(name):
 def backup_quick_delete(name):
     """Delete a stored restore point. Password-confirmed (destructive)."""
     current_admin_pass = request.form.get("current_admin_password")
-    if not check_password("admin", current_admin_pass):
+    if not confirm_current_password(session.get("user_id"), current_admin_pass):
         flash("Invalid current Admin password. Delete aborted.", "error")
         return redirect(url_for("admin.backup_page"))
 
@@ -268,7 +271,7 @@ def backup_quick_delete(name):
 def restore_full():
     current_admin_pass = request.form.get("current_admin_password")
 
-    if not check_password("admin", current_admin_pass):
+    if not confirm_current_password(session.get("user_id"), current_admin_pass):
         flash("Invalid current Admin password.", "error")
         return redirect(url_for("admin.backup_page"))
 
@@ -281,21 +284,48 @@ def restore_full():
         flash("Invalid file extension. Please upload a .zip file.", "error")
         return redirect(url_for("admin.backup_page"))
 
+    upload_path = None
     try:
-        # Check if zip is valid
+        # Check if zip is valid, validate the DB and ONLY THEN touch the live
+        # database. Fill the temp file from the archive stream (no whole-file
+        # bytes in memory).
         with zipfile.ZipFile(f) as zf:
-            # Check for pricing.db
             if "pricing.db" not in zf.namelist():
                 flash("Invalid Backup: pricing.db not found in archive.", "error")
                 return redirect(url_for("admin.backup_page"))
 
-            # 1. Restore Database
-            # We enforce the target to be DATABASE path
-            with open(DATABASE, 'wb') as db_out:
-                db_out.write(zf.read("pricing.db"))
+            fd, upload_path = tempfile.mkstemp(
+                prefix="qp-crm-restore-", suffix=".db")
+            os.close(fd)
+            with zf.open("pricing.db") as src, open(upload_path, "wb") as dst:
+                shutil.copyfileobj(src, dst)
 
-            # 2. Restore Images and Assets
-            # We iterate and extract only if path starts with product_images/ or app_assets/
+            ok, error = validate_sqlite_database(
+                upload_path, required_table="products")
+            if not ok:
+                flash(f"Invalid Backup: {error}", "error")
+                return redirect(url_for("admin.backup_page"))
+
+            # A full restore replaces users and all data: take a WAL-safe
+            # safety snapshot first, then swap through the SQLite backup API.
+            os.makedirs(BACKUP_DIR, exist_ok=True)
+            safety = os.path.join(
+                BACKUP_DIR,
+                f"pre-restore-full-{time.strftime('%Y%m%d-%H%M%S')}.db")
+            _wal_safe_snapshot(safety)
+            os.chmod(safety, 0o600)
+            try:
+                restore_sqlite_database(upload_path, DATABASE)
+            except Exception:
+                # The swap failed midway: put the safety snapshot back.
+                try:
+                    restore_sqlite_database(safety, DATABASE)
+                except Exception:
+                    pass
+                raise
+
+            # 2. Restore Images and Assets only after the database validated
+            # and was swapped.
             for member in zf.namelist():
                 if member.startswith("product_images/") or member.startswith("app_assets/"):
                     # Prevent path traversal (simple check)
@@ -320,7 +350,8 @@ def restore_full():
                         # Ensure dir exists
                         os.makedirs(os.path.dirname(target_abs_path), exist_ok=True)
                         with open(target_abs_path, "wb") as out_f:
-                            out_f.write(zf.read(member))
+                            with zf.open(member) as member_stream:
+                                shutil.copyfileobj(member_stream, out_f)
 
         # Phase 3: same auth re-init as the quick-restore — the restored
         # pricing.db may predate the users table or carry legacy plaintext
@@ -347,6 +378,12 @@ def restore_full():
     except Exception as e:
         flash(f"Error restoring backup: {e}", "error")
         print(f"Restore Error: {e}")
+    finally:
+        if upload_path:
+            try:
+                os.unlink(upload_path)
+            except OSError:
+                pass
 
     return redirect(url_for("admin.backup_page"))
 
@@ -354,7 +391,7 @@ def restore_full():
 def factory_reset():
     current_admin_pass = request.form.get("current_admin_password")
 
-    if not check_password("admin", current_admin_pass):
+    if not confirm_current_password(session.get("user_id"), current_admin_pass):
         flash("Invalid current Admin password. Factory reset aborted.", "error")
         return redirect(url_for("admin.backup_page"))
 
@@ -363,6 +400,26 @@ def factory_reset():
         memory_file = generate_full_backup_zip()
     except Exception as e:
         flash(f"Error creating backup before reset: {e}", "error")
+        return redirect(url_for("admin.backup_page"))
+
+    # Keep a server-side copy BEFORE any destructive work. The in-memory ZIP
+    # is still returned to the browser, but a server crash or lost response
+    # must not be able to destroy the only full backup (DB + images).
+    try:
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        backup_zip_path = os.path.join(
+            BACKUP_DIR,
+            f"pre-factory-reset-{time.strftime('%Y%m%d-%H%M%S')}.zip")
+        with open(backup_zip_path, "wb") as backup_out:
+            backup_out.write(memory_file.getvalue())
+        os.chmod(backup_zip_path, 0o600)
+        flash(
+            f"Pre-reset full backup saved on the server: "
+            f"{os.path.basename(backup_zip_path)}", "info")
+    except Exception as e:
+        flash(
+            f"Factory reset aborted: could not store the safety backup: {e}",
+            "error")
         return redirect(url_for("admin.backup_page"))
 
     # 2. Reset Database

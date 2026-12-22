@@ -45,6 +45,7 @@ from qp_crm.shared.site_sync_settings import (
     get_site_sync_settings,
     get_woocommerce_credentials,
 )
+from qp_crm.services import pricing_service
 from qp_crm.services import promotion_service
 
 
@@ -89,7 +90,7 @@ def _desired_rows(conn):
         f"""
         SELECT p.id AS product_id, p.name, p.site_product_id,
                (SELECT pr.final_price FROM prices pr
-                 WHERE pr.product_id = p.id ORDER BY pr.id DESC LIMIT 1)
+                 WHERE pr.id = {pricing_service.current_price_id_subquery("p.id")})
                AS regular_price,
                (SELECT pp.sale_price FROM product_promotions pp
                  WHERE pp.product_id = p.id AND {active}

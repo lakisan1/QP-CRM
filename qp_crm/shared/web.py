@@ -17,6 +17,7 @@ Jinja environments).
 
 import os
 import re
+import html as _html
 
 import markdown
 from flask import abort, g, redirect, request, send_from_directory, session, url_for
@@ -96,7 +97,11 @@ def render_markdown(text):
     if not text:
         return ""
     text = fix_markdown_lists(text)
-    return markdown.markdown(text, extensions=['extra', 'nl2br'])
+    # Markdown passes raw HTML through. User-entered product/offer/contact
+    # descriptions are rendered with |safe, so escape HTML before conversion
+    # (same safe pattern as sale/app.py). Markdown syntax still works.
+    return markdown.markdown(
+        _html.escape(text), extensions=['extra', 'nl2br'])
 
 
 # ---------- per-module auth hook ----------
@@ -383,6 +388,16 @@ def save_product_image(image_stream, orig_filename, product_name,
 
     os.makedirs(IMAGE_DIR, exist_ok=True)
     dest_path = os.path.join(IMAGE_DIR, filename)
+    # Never overwrite an existing product/snapshot image. Names are derived
+    # from the product name, so two products (or a replacement image of the
+    # same product) can otherwise silently destroy each other's photo.
+    # A unique suffix is generated only on a collision, preserving the old
+    # readable names for fresh uploads.
+    if os.path.exists(dest_path):
+        import uuid
+
+        filename = f"{base}-{uuid.uuid4().hex[:12]}.jpg"
+        dest_path = os.path.join(IMAGE_DIR, filename)
 
     try:
         img = Image.open(image_stream)

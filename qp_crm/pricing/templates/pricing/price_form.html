@@ -4,6 +4,7 @@
 {% endblock %}
 
 {% block content %}
+{% set initial_final_mode = 'manual' if ((price and price.final_price is not none) or (not price and defaults.final_price is not none)) else 'auto' %}
 <style>
     .price-page-head {
         display: flex;
@@ -313,8 +314,9 @@
     <h1>
         {% if price %}Izmena cene – {{ product.name }}{% else %}Nova cena – {{ product.name }}{% endif %}
     </h1>
-    <label class="price-date-field">Datum
+    <label class="price-date-field">Datum važenja
         <input type="date" name="date" form="price-form"
+            {% if not price or price.date >= today %}min="{{ today }}"{% endif %}
             value="{% if price %}{{ price.date }}{% else %}{{ today }}{% endif %}">
     </label>
 </div>
@@ -534,7 +536,10 @@
                             oninput="calculatePrice(this)"
                             value="{% if price %}{% if price.final_price is not none %}{{ price.final_price }}{% endif %}{% elif defaults.final_price is not none %}{{ defaults.final_price }}{% endif %}">
                     </label>
-                    <div class="price-final-state" id="final_price_state">automatski</div>
+                    <input type="hidden" name="final_price_mode" id="final_price_mode"
+                        value="{{ initial_final_mode }}">
+                    <div class="price-final-state{% if initial_final_mode == 'manual' %} manual{% endif %}"
+                        id="final_price_state">{{ 'ručno' if initial_final_mode == 'manual' else 'automatski' }}</div>
                 </div>
 
                 <div class="price-profit">
@@ -575,6 +580,7 @@
     ];
     let pricePreviewTimer = null;
     let pricePreviewRequestId = 0;
+    const finalPriceModeInput = document.getElementById("final_price_mode");
 
     function parseNumber(value) {
         if (typeof value === "string") {
@@ -621,6 +627,9 @@
             finalPriceField.value = Number(data.auto_final_price).toFixed(2);
         }
 
+        if (finalPriceModeInput) {
+            finalPriceModeInput.value = useAuto ? "auto" : "manual";
+        }
         const stateEl = document.getElementById("final_price_state");
         if (stateEl) {
             stateEl.textContent = useAuto ? "automatski" : "ručno";
@@ -679,10 +688,20 @@
     }
 
     function calculatePrice(source) {
-        const autoFinal = !!(source && (
-            PRICE_COST_FIELDS.includes(source.id) ||
-            source.id === "price-form"
-        ));
+        const costChanged = !!(source && PRICE_COST_FIELDS.includes(source.id));
+        const autoFinal = costChanged || (source && source.id === "price-form");
+        if (source && source.id === "final_price") {
+            // Synchronous mode update: a save immediately after typing must
+            // not wait for the debounced preview before the server learns
+            // whether this is a manual final price.
+            const raw = (source.value || "").trim();
+            if (finalPriceModeInput) {
+                finalPriceModeInput.value =
+                    (raw !== "" && parseNumber(raw) > 0) ? "manual" : "auto";
+            }
+        } else if (autoFinal && finalPriceModeInput) {
+            finalPriceModeInput.value = "auto";
+        }
         clearTimeout(pricePreviewTimer);
         pricePreviewTimer = setTimeout(function () {
             requestPricePreview(autoFinal);

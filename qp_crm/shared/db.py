@@ -84,3 +84,58 @@ def get_db():
     # Date helper for dated business objects (e.g. promotion windows).
     conn.create_function("local_today", 0, _local_today_iso)
     return conn
+
+
+def wal_safe_snapshot(source_path, dest_path):
+    """Copy a SQLite database through sqlite3's backup API.
+
+    Copying only the main database file while WAL mode is active can miss
+    transactions that still live in ``<db>-wal``. The backup API serializes
+    a consistent snapshot, including committed WAL frames.
+    """
+    src = sqlite3.connect(source_path)
+    dst = sqlite3.connect(dest_path)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+
+def validate_sqlite_database(path, required_table=None):
+    """Return (ok, message) for an uploaded/backup SQLite file."""
+    conn = None
+    try:
+        conn = sqlite3.connect(path)
+        result = conn.execute("PRAGMA integrity_check;").fetchone()
+        if result is None or str(result[0]).lower() != "ok":
+            return False, "SQLite integrity_check failed."
+        if required_table:
+            found = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?;",
+                (required_table,),
+            ).fetchone()
+            if found is None:
+                return False, f"Required table '{required_table}' is missing."
+        return True, None
+    except sqlite3.Error as exc:
+        return False, f"Not a readable SQLite database: {exc}"
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def restore_sqlite_database(source_path, target_path):
+    """Replace *target_path*'s contents with *source_path* via the backup API.
+
+    Used for live restores so existing WAL/SHM sidecars are never bypassed
+    by a raw file overwrite.
+    """
+    src = sqlite3.connect(source_path)
+    dst = sqlite3.connect(target_path)
+    try:
+        src.backup(dst)
+        dst.commit()
+    finally:
+        dst.close()
+        src.close()
