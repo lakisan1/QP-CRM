@@ -247,6 +247,27 @@ def test_price_form_has_no_old_discount_inputs(client):
     assert "Discounted Price" not in html
 
 
+def test_promotion_form_explains_current_price_and_profit(client):
+    pid = _product_with_price("form-copy", final_price=100.0, cost=70.0)
+    html = client.get(
+        f"/pricing/products/{pid}/promotions/new").data.decode()
+
+    assert 'class="promotion-figures"' in html
+    assert "1. Trenutna cena" in html
+    assert "Trenutna zarada" in html
+    assert "30,00" in html
+    assert "trenutna cena − trošak" in html
+    assert "2. Uslovi akcije" in html
+    assert "3. Akcijska cena" in html
+    assert "Zarada po akcijskoj ceni" in html
+    assert "Marža po akcijskoj ceni" in html
+    assert (
+        "Zarada = akcijska cena − trošak · "
+        "Marža = zarada ÷ akcijska cena"
+    ) in html
+    assert "formatPromotionAmount" in html
+
+
 def test_app_has_promotions_table_and_no_legacy_price_discounts():
     conn = _connect()
     try:

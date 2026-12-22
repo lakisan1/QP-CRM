@@ -1,73 +1,272 @@
 {% extends "pricing/base.html" %}
 {% block title %}{% if promotion and promotion.id %}Izmeni akciju{% else %}Nova akcija{% endif %}{% endblock %}
 {% block content %}
+<style>
+    .promotion-back {
+        margin: 0 0 16px;
+    }
+
+    .promotion-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 380px;
+        gap: 24px;
+        align-items: start;
+    }
+
+    .promotion-main,
+    .promotion-side {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        min-width: 0;
+    }
+
+    .promotion-side {
+        position: sticky;
+        top: 20px;
+    }
+
+    .promotion-layout .product-form-section {
+        margin-bottom: 0;
+    }
+
+    .promotion-figures {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+    }
+
+    .promotion-figure {
+        min-width: 0;
+        padding: 12px 14px;
+        background-color: var(--bg-input);
+        border-radius: 10px;
+    }
+
+    .promotion-figure-label,
+    .promotion-preview-label {
+        display: block;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 700;
+    }
+
+    .promotion-figure-value {
+        display: block;
+        margin-top: 4px;
+        font-size: 18px;
+        font-weight: 800;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+    }
+
+    .promotion-figure-value.is-positive {
+        color: var(--accent-success);
+    }
+
+    .promotion-figure-value.is-negative {
+        color: var(--accent-danger);
+    }
+
+    .promotion-figure-note {
+        display: block;
+        margin-top: 3px;
+        color: var(--text-muted);
+        font-size: 11px;
+        line-height: 1.4;
+    }
+
+    .promotion-help {
+        margin: 12px 0 0;
+        color: var(--text-muted);
+        font-size: 12px;
+        line-height: 1.5;
+    }
+
+    .promotion-field-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px 18px;
+    }
+
+    .promotion-field-grid.one {
+        grid-template-columns: 1fr;
+    }
+
+    .promotion-field {
+        margin: 0;
+    }
+
+    .promotion-field input {
+        margin: 6px 0 0;
+    }
+
+    .promotion-preview {
+        display: flex;
+        flex-direction: column;
+        margin-top: 14px;
+        padding: 4px 14px;
+        background-color: var(--bg-input);
+        border-radius: 10px;
+    }
+
+    .promotion-preview-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 10px 0;
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    .promotion-preview-row:last-child {
+        border-bottom: 0;
+    }
+
+    .promotion-preview-row strong {
+        flex-shrink: 0;
+        font-size: 15px;
+        font-weight: 800;
+        text-align: right;
+    }
+
+    .promotion-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 18px;
+    }
+
+    .promotion-actions .btn {
+        margin: 0;
+    }
+
+    @media (max-width: 1050px) {
+        .promotion-layout {
+            grid-template-columns: 1fr;
+        }
+
+        .promotion-side {
+            position: static;
+        }
+    }
+
+    @media (max-width: 700px) {
+        .promotion-figures,
+        .promotion-field-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
 <h1>{% if promotion and promotion.id %}Izmeni akciju{% else %}Nova akcija{% endif %} — {{ product.name }}</h1>
-<p><a href="{{ url_for('pricing.price_history', product_id=product.id) }}">← Nazad na cene</a></p>
+<p class="promotion-back"><a href="{{ url_for('pricing.price_history', product_id=product.id) }}">← Nazad na cene</a></p>
+
+{% set regular_price = price.final_price or 0 %}
+{% set cost_total = price.cost_total or 0 %}
+{% set current_profit = regular_price - cost_total %}
 
 {% if error %}
-<div class="card" style="border-left:5px solid #e74c3c;">{{ error }}</div>
+<div class="alert alert-error" role="alert">{{ error }}</div>
 {% endif %}
 
-<div class="card" style="max-width:760px;">
-    <p>
-        Redovna cena: <strong>{{ format_amount(price.final_price) }}</strong>
-        · Trošak: <strong>{{ format_amount(price.cost_total or 0) }}</strong>
-    </p>
-    <form method="post">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-        <p>
-            <label>Naziv akcije (opciono)
-                <input type="text" name="name" maxlength="120"
-                       value="{{ promotion.name if promotion and promotion.name else '' }}"
-                       placeholder="npr. Zimska akcija">
-            </label>
-        </p>
-        <p>
-            <label>Akcijska cena *
-                <input type="number" step="any" min="0" name="sale_price" id="sale_price"
-                       required value="{{ promotion.sale_price if promotion and promotion.sale_price is not none else '' }}"
-                       oninput="syncPromotionPreview()">
-            </label>
-        </p>
-        <div style="display:flex;gap:18px;flex-wrap:wrap;padding:12px;border-radius:8px;background:var(--bg-input);">
-            <div>
-                <div style="font-size:12px;color:var(--text-muted);">Popust</div>
-                <strong id="promotion_discount">–</strong>
-            </div>
-            <div>
-                <div style="font-size:12px;color:var(--text-muted);">Zarada po akcijskoj ceni</div>
-                <strong id="promotion_profit">–</strong>
-            </div>
-            <div>
-                <div style="font-size:12px;color:var(--text-muted);">Marža po akcijskoj ceni</div>
-                <strong id="promotion_margin">–</strong>
-            </div>
+<form method="post" id="promotion-form">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+
+    <div class="promotion-layout">
+        <div class="promotion-main">
+            <section class="product-form-section">
+                <h2 class="product-form-section-title">1. Trenutna cena</h2>
+                <div class="promotion-figures">
+                    <div class="promotion-figure">
+                        <span class="promotion-figure-label">Trenutna cena</span>
+                        <strong class="promotion-figure-value">{{ format_amount(regular_price) }}</strong>
+                        <span class="promotion-figure-note">redovna cena pre akcije</span>
+                    </div>
+                    <div class="promotion-figure">
+                        <span class="promotion-figure-label">Trošak</span>
+                        <strong class="promotion-figure-value">{{ format_amount(cost_total) }}</strong>
+                        <span class="promotion-figure-note">ukupan trošak artikla</span>
+                    </div>
+                    <div class="promotion-figure">
+                        <span class="promotion-figure-label">Trenutna zarada</span>
+                        <strong class="promotion-figure-value{% if current_profit < 0 %} is-negative{% elif current_profit > 0 %} is-positive{% endif %}">{{ format_amount(current_profit) }}</strong>
+                        <span class="promotion-figure-note">trenutna cena − trošak</span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="product-form-section">
+                <h2 class="product-form-section-title">2. Uslovi akcije</h2>
+                <div class="promotion-field-grid one">
+                    <label class="promotion-field">Naziv akcije (opciono)
+                        <input type="text" name="name" maxlength="120"
+                               value="{{ promotion.name if promotion and promotion.name else '' }}"
+                               placeholder="npr. Zimska akcija">
+                    </label>
+                </div>
+                <div class="promotion-field-grid" style="margin-top: 14px;">
+                    <label class="promotion-field">Važi od *
+                        <input type="date" name="starts_on" required
+                               value="{{ promotion.starts_on if promotion and promotion.starts_on else today }}">
+                    </label>
+                    <label class="promotion-field">Važi do *
+                        <input type="date" name="ends_on" required
+                               value="{{ promotion.ends_on if promotion and promotion.ends_on else default_end }}">
+                    </label>
+                </div>
+            </section>
         </div>
-        <p>
-            <label>Važi od *
-                <input type="date" name="starts_on" required
-                       value="{{ promotion.starts_on if promotion and promotion.starts_on else today }}">
-            </label>
-        </p>
-        <p>
-            <label>Važi do *
-                <input type="date" name="ends_on" required
-                       value="{{ promotion.ends_on if promotion and promotion.ends_on else default_end }}">
-            </label>
-        </p>
-        {% if promotion and promotion.id %}
-        <p style="color:var(--text-muted);font-size:13px;">
-            Izmena pravi novu verziju akcije; prethodna ostaje u istoriji.
-        </p>
-        {% endif %}
-        <button type="submit" class="btn btn-success">Sačuvaj akciju</button>
-        <a href="{{ url_for('pricing.price_history', product_id=product.id) }}" class="btn btn-secondary">Otkaži</a>
-    </form>
-</div>
+
+        <aside class="promotion-side">
+            <section class="product-form-section">
+                <h2 class="product-form-section-title">3. Akcijska cena</h2>
+                <label class="promotion-field">Akcijska cena *
+                    <input type="number" step="any" min="0" name="sale_price" id="sale_price"
+                           required value="{{ promotion.sale_price if promotion and promotion.sale_price is not none else '' }}"
+                           oninput="syncPromotionPreview()">
+                </label>
+
+                <div class="promotion-preview" aria-live="polite">
+                    <div class="promotion-preview-row">
+                        <span class="promotion-preview-label">Popust u odnosu na trenutnu cenu</span>
+                        <strong id="promotion_discount">–</strong>
+                    </div>
+                    <div class="promotion-preview-row">
+                        <span class="promotion-preview-label">Zarada po akcijskoj ceni</span>
+                        <strong id="promotion_profit">–</strong>
+                    </div>
+                    <div class="promotion-preview-row">
+                        <span class="promotion-preview-label">Marža po akcijskoj ceni</span>
+                        <strong id="promotion_margin">–</strong>
+                    </div>
+                </div>
+                <p class="promotion-help">Zarada = akcijska cena − trošak · Marža = zarada ÷ akcijska cena</p>
+
+                {% if promotion and promotion.id %}
+                <p class="promotion-help">Izmena pravi novu verziju akcije; prethodna ostaje u istoriji.</p>
+                {% endif %}
+
+                <div class="promotion-actions">
+                    <button type="submit" class="btn btn-success">Sačuvaj akciju</button>
+                    <a href="{{ url_for('pricing.price_history', product_id=product.id) }}" class="btn btn-secondary">Otkaži</a>
+                </div>
+            </section>
+        </aside>
+    </div>
+</form>
 
 <script>
-const REGULAR_PRICE = {{ (price.final_price or 0)|tojson }};
-const COST_TOTAL = {{ (price.cost_total or 0)|tojson }};
+const REGULAR_PRICE = {{ regular_price|tojson }};
+const COST_TOTAL = {{ cost_total|tojson }};
+
+function formatPromotionAmount(value) {
+    return Number(value).toLocaleString('sr-RS', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
+}
+
 function syncPromotionPreview() {
     const sale = parseFloat(document.getElementById('sale_price').value || '0');
     const discount = document.getElementById('promotion_discount');
@@ -75,14 +274,19 @@ function syncPromotionPreview() {
     const margin = document.getElementById('promotion_margin');
     if (!sale || sale <= 0) {
         discount.textContent = profit.textContent = margin.textContent = '–';
+        profit.style.color = '';
+        margin.style.color = '';
         return;
     }
     discount.textContent = REGULAR_PRICE > 0
         ? (((1 - sale / REGULAR_PRICE) * 100).toFixed(2) + '%') : '–';
     const p = sale - COST_TOTAL;
-    profit.textContent = p.toFixed(2);
-    profit.style.color = p < 0 ? '#e74c3c' : '#2ecc71';
+    profit.textContent = formatPromotionAmount(p);
+    profit.style.color = p < 0
+        ? 'var(--accent-danger)'
+        : (p > 0 ? 'var(--accent-success)' : '');
     margin.textContent = sale > 0 ? ((p / sale) * 100).toFixed(2) + '%' : '–';
+    margin.style.color = p < 0 ? 'var(--accent-danger)' : '';
 }
 syncPromotionPreview();
 </script>
