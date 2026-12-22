@@ -13,15 +13,14 @@
  * the registration guard in templates/landing.html handles that case.
  */
 
-var CACHE_VERSION = 'v1';
+var CACHE_VERSION = 'v2';
 var CACHE_NAME = 'qp-crm-static-' + CACHE_VERSION;
 
-/* Core static set fetched on install so the manifest + icons survive a
- * full offline start once the app is installed. Nothing user/DB-derived. */
+/* Core static set fetched on install. The manifest is static; the app
+ * icons are rendered live from the current logo/favicon by /pwa/icon-*.png
+ * and intentionally stay network-only (never a stale cached logo). */
 var PRECACHE = [
-  '/static/manifest.webmanifest',
-  '/static/img/icon-192.png',
-  '/static/img/icon-512.png'
+  '/static/manifest.webmanifest'
 ];
 
 self.addEventListener('install', function (event) {

@@ -46,6 +46,8 @@ def test_manifest_served_with_manifest_content_type():
     assert manifest["background_color"] and manifest["theme_color"]
     assert {icon["sizes"] for icon in manifest["icons"]} == {"192x192", "512x512"}
     assert all(icon["type"] == "image/png" for icon in manifest["icons"])
+    assert {icon["src"] for icon in manifest["icons"]} == {
+        "/pwa/icon-192.png", "/pwa/icon-512.png"}
 
 
 def test_manifest_icons_resolve_to_pngs():
@@ -79,3 +81,32 @@ def test_landing_page_links_manifest_and_registers_sw_after_login():
     assert "'serviceWorker' in navigator" in page
     assert "window.isSecureContext" in page
     assert "navigator.serviceWorker.register('/static/sw.js', { scope: '/' })" in page
+
+
+def test_pwa_icons_are_rendered_from_the_uploaded_logo():
+    import io
+    import os
+
+    from PIL import Image
+
+    from qp_crm.shared import config
+
+    logo_path = os.path.join(config.APP_ASSETS_DIR, "logo_company.jpg")
+    created = not os.path.exists(logo_path)
+    if created:
+        Image.new("RGB", (100, 60), (220, 20, 20)).save(logo_path, "JPEG")
+    try:
+        for size in (192, 512):
+            response = fresh_client().get(f"/pwa/icon-{size}.png")
+            assert response.status_code == 200
+            assert response.headers["Content-Type"] == "image/png"
+            assert response.headers["Cache-Control"] == "no-cache"
+            image = Image.open(io.BytesIO(response.data))
+            assert image.size == (size, size)
+            pixel = image.convert("RGB").getpixel((size // 2, size // 2))
+            assert pixel[0] > 150 and pixel[1] < 100 and pixel[2] < 100
+
+        assert fresh_client().get("/pwa/icon-999.png").status_code == 404
+    finally:
+        if created and os.path.exists(logo_path):
+            os.remove(logo_path)

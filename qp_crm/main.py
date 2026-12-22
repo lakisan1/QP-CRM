@@ -1,6 +1,6 @@
 import os
 
-from flask import (Flask, g, redirect, render_template, request,
+from flask import (Flask, abort, g, redirect, render_template, request,
                    send_from_directory, session, url_for)
 
 # Import the existing apps
@@ -219,6 +219,21 @@ def index():
 @app.route("/app_assets/<path:filename>")
 def app_assets(filename):
     return send_from_directory(APP_ASSETS_DIR, filename)
+
+
+@app.route("/pwa/icon-<int:size>.png")
+def pwa_icon(size):
+    """Installed-web-app icon rendered from the current app branding."""
+    from qp_crm.shared.pwa_icons import pwa_icon_bytes
+    data = pwa_icon_bytes(size)
+    if data is None:
+        abort(404)
+    return data, 200, {
+        "Content-Type": "image/png",
+        # The icon follows the logo/favicon settings, so never let an old
+        # browser copy outlive a branding change.
+        "Cache-Control": "no-cache",
+    }
 
 from qp_crm.shared.utils import _, get_current_language
 
