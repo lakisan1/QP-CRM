@@ -34,9 +34,12 @@ This page contains a comprehensive list of all the features implemented in the Q
 ## 👥 Contacts / Imenik
 - **First-Step Contact Type**: Creating a contact requires choosing **Pravno lice (firma)** or **Fizičko lice** first; only then does the three-column form appear (Osnovni podaci / Lični podaci ili Firma / Kontakt podaci).
 - **Roles Dropdown**: Roles are chosen from a multi-select dropdown with **Client** preselected by default, replacing the checkbox row.
-- **Contact Locations**: Contact detail shows the locations table in one card and the **Dodaj lokaciju** form in its own separate card below it.
-- **Header Navigation**: The Imenik header contains only the Imenik tab; a new contact is created with the **+ Novi kontakt** button on the list page.
+- **Contact Locations**: Contact detail keeps the locations table and the **Dodaj lokaciju** form in one card; the main address is always the default location and extra sites are managed beside it.
+- **Header Navigation**: The Imenik header contains **Imenik** and **Duplikati** tabs; a new contact is created with the **+ Novi kontakt** button on the list page.
 - **Live Contact Search**: Typing at least three characters in the Imenik search updates the contact list and count immediately, without pressing Enter or the search button.
+- **Duplicate Scanner and Advanced Merge**: A dedicated Duplikati tab scans for matching PIB, MB, similar names, phone and email with an async loading indicator. Ignored pairs are filtered separately and can be un-ignored individually. The merge screen lets you choose which contact remains, pick conflicting field values, choose the main address and optionally keep the other address as an extra location; the richer contact is the default primary. Offers, rent contracts, roles, locations and equipment links are re-linked while document snapshots stay unchanged.
+- **Guarded Contact Deletion**: A contact detail page can hard-delete an unused contact (no offers, rent contracts, rent clients, equipment, stock movements or referenced locations) only after typing `delete`; the server enforces the same check. Otherwise contacts archive normally.
+- **Contacts API**: `/api/v1/contacts` exposes list/search, create, partial update, archive/unarchive and extra-location CRUD with per-user API keys and the `contacts` module grant. OpenAPI includes contact schemas and routes.
 
 ## ⚙️ Administration & Settings (Admin Panel)
 - **Live PDF Template Editor**: In-app HTML/CSS code editor to dynamically create, preview, and update your PDF quotation templates without restarting the server.

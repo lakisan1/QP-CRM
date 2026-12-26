@@ -107,6 +107,59 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.8.2)
+
+No manual database migration is required.
+
+### Contacts (Imenik)
+
+- Duplicates moved into a separate **Duplikati** tab with asynchronous scanning
+  and a loading indicator. The scanner was optimized from roughly 10.5 seconds
+  to about 0.1 seconds on the current 2000+ contact base.
+- Ignoring a pair no longer triggers a recompute; it is handled in place and
+  the pair moves to the **Ignorisani** filter. Saved ignores can be undone
+  individually.
+- New **Spoji / uporedi…** merge screen: choose which contact remains, choose
+  conflicting field values, choose the main address, and optionally save the
+  other address as an extra location. The address checkbox is off by default.
+  The richer contact (more complete data, PIB/MB bonus) is the default primary
+  contact; **⇄ Zameni uloge** still allows manual override.
+- Offers, rent contracts, roles, extra locations and goods/equipment links are
+  re-linked to the surviving contact. Linked offers and contracts keep their
+  frozen client snapshots.
+- A contact can be hard-deleted from its detail page only when it has no
+  linked offers, rent contracts, rent clients, equipment, stock movements or
+  equipment-referenced locations. Confirmation requires typing `delete`, and
+  the check is enforced server-side.
+- Contact detail copy was shortened, and the locations table plus **Dodaj
+  lokaciju** now share one card.
+
+### Contacts API v1
+
+The public `/api/v1` API now exposes contacts:
+
+- `GET`/`POST /api/v1/contacts`
+- `GET`/`PUT`/`PATCH /api/v1/contacts/{id}`
+- `POST /api/v1/contacts/{id}/archive` and `/unarchive`
+- `GET`/`POST /api/v1/contacts/{id}/locations`
+- `GET`/`PUT`/`PATCH`/`DELETE /api/v1/contacts/{id}/locations/{location_id}`
+
+API keys inherit module grants: contacts endpoints require the `contacts`
+grant, products/categories/brands/sync require `pricing`, and admins bypass
+module grants. There is no hard-delete API endpoint. OpenAPI now documents all
+contacts routes and schemas.
+
+### API documentation
+
+- `API_INSTRUCTIONS.md` is now a concise index for humans and AI agents.
+- Detailed docs are split into `api-docs/contacts.md`,
+  `api-docs/products.md`, `api-docs/categories-brands.md`,
+  `api-docs/website-sync.md` and `api-docs/errors-workflows.md`.
+- `README_API.md` is now an API landing page pointing to the index and focused
+  docs.
+
+---
+
 ## First run after this update (v1.8.1)
 
 No manual database migration is required.
