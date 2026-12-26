@@ -2,76 +2,213 @@
 {% block title %}Duplikati — Imenik{% endblock %}
 
 {% block content %}
-<h1>Skeniraj duplikate</h1>
-<p style="color: var(--text-muted);">
-    Skener traži musterije koje dele isti <strong>PIB</strong>, isti <strong>matični broj</strong>
-    ili isti naziv. Za svaki par imaš dve opcije:
-    <strong>SPOJI</strong> (drugi kontakt se briše, a njegove uloge, lokacije i dokumenti
-    prelaze na preostali) ili <strong>Zadrži oba</strong> (ako su zapravo različite musterije —
-    npr. dva objekta; onda drugoj dodaj adresu kroz Izmeni).
-</p>
-<p>
-    <a href="{{ url_for('contacts.list_contacts') }}" class="btn">← Nazad na imenik</a>
-    <a href="{{ url_for('contacts.duplicates') }}" class="btn">↻ Ponovo skeniraj</a>
-</p>
+<style>
+    .duplicates-loading {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-weight: 600;
+    }
 
-{% if not groups %}
-<div class="card">
-    <h2>Nema duplikata</h2>
-    <p style="color: var(--text-muted);">Sken je prošao kroz sve aktivne kontakte — nijedan par ne deli PIB, matični broj ili naziv.</p>
-</div>
-{% endif %}
+    .duplicates-loading[hidden] {
+        display: none;
+    }
 
-{% for g in groups %}
-<div class="card">
-    <h2>
-        {% if g.confident %}
-        <span style="color: var(--danger, #c0392b);">Siguran duplikat</span>
-        {% else %}
-        Sumnjiv par (isti matični broj, različita imena)
-        {% endif %}
-        <small style="color: var(--text-muted); text-transform: none; letter-spacing: 0;">
-            — po {{ 'PIB-u' if g.kind == 'pib' else ('matičnom broju' if g.kind == 'mb' else 'nazivu') }}
-        </small>
-    </h2>
-    <table class="larg-table">
-        <tr>
-            <th scope="col">Kontakt</th>
-            <th scope="col">PIB</th>
-            <th scope="col">MB</th>
-            <th scope="col">Grad / Adresa</th>
-            <th scope="col">Kontakt</th>
-            <th scope="col"></th>
-        </tr>
-        {% for c in g.contacts %}
-        <tr>
-            <td><a href="{{ url_for('contacts.view_contact', contact_id=c.id) }}">{{ c.display_name }}</a></td>
-            <td>{{ c.pib or '—' }}</td>
-            <td>{{ c.mb or '—' }}</td>
-            <td>{{ c.city or '—' }}{% if c.billing_address %} / {{ c.billing_address }}{% endif %}</td>
-            <td>{{ c.email or '—' }}{% if c.phone %} / {{ c.phone }}{% endif %}</td>
-            <td></td>
-        </tr>
-        {% endfor %}
-    </table>
-    {% set a = g.contacts[0] %}
-    {% set b = g.contacts[1] %}
-    {# SPOJI form: keep = prvi red (alfabetički prvi), drop = drugi. Korisnik
-       vidi šta se dešava kroz confirm dijalog; merge prebacuje dokumente. #}
-    <form method="post" action="{{ url_for('contacts.merge_contacts') }}"
-          onsubmit="return confirm('SPOJITI: „{{ b.display_name }}” u „{{ a.display_name }}”? Drugi kontakt se BRIŠE, a njegove uloge, lokacije i dokumenti prelaze na preostali.');"
-          style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px;">
-        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="keep_id" value="{{ a.id }}">
-        <input type="hidden" name="drop_id" value="{{ b.id }}">
-        <button type="submit" class="btn btn-warning">Spoji „{{ b.display_name | truncate(30) }}” u „{{ a.display_name | truncate(30) }}”</button>
-    </form>
-    {% if not g.confident %}
-    <small style="color: var(--text-muted); display: block; margin-top: 6px;">
-        Oprez: ova dva kontakta dele matični broj ali imena nisu slična — mogu biti dve stvarno različite musterije
-        (greška u izvoru). Ako su različite, zadrži oba i ispravi MB kroz Izmeni.
-    </small>
+    .loading-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .loading-dots span {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background-color: var(--accent-primary);
+        animation: duplicate-dot 1s ease-in-out infinite;
+    }
+
+    .loading-dots span:nth-child(2) { animation-delay: 0.15s; }
+    .loading-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+    @keyframes duplicate-dot {
+        0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+        40% { opacity: 1; transform: scale(1); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .loading-dots span { animation: none; opacity: 0.8; }
+    }
+
+    .duplicates-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 18px;
+    }
+
+    .duplicates-filter-tabs {
+        display: inline-flex;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    .duplicates-filter-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 14px;
+        border: 1px solid var(--border-color);
+        border-radius: 20px;
+        background-color: var(--bg-input);
+        color: var(--text-muted);
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+    }
+
+    .duplicates-filter-tab:hover {
+        border-color: var(--accent-primary);
+        color: var(--text-main);
+        text-decoration: none;
+    }
+
+    .duplicates-filter-tab.is-active {
+        background-color: var(--accent-primary);
+        border-color: var(--accent-primary);
+        color: #fff;
+    }
+
+    .duplicates-filter-count {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background-color: var(--bg-card);
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 800;
+    }
+
+    .duplicates-filter-tab.is-active .duplicates-filter-count {
+        background-color: #fff;
+        color: var(--accent-primary);
+    }
+</style>
+
+<h1>Duplikati</h1>
+<div class="duplicates-toolbar">
+    <div class="duplicates-filter-tabs">
+        <a class="duplicates-filter-tab{% if view == 'ignored' %} is-active{% endif %}"
+            href="{{ url_for('contacts.duplicates', view=('active' if view == 'ignored' else 'ignored')) }}"
+            title="{{ 'Prikaži aktivne duplikate' if view == 'ignored' else 'Prikaži ignorisane parove' }}">
+            Ignorisani <span class="duplicates-filter-count">{{ ignored_count }}</span>
+        </a>
+    </div>
+    {% if view != 'ignored' %}
+    <button type="button" id="duplicates-rescan" class="btn btn-secondary btn-sm">↻ Ponovo skeniraj</button>
     {% endif %}
 </div>
-{% endfor %}
+
+<div id="duplicates-error" class="alert alert-error" hidden role="alert">
+    Skeniranje duplikata trenutno nije uspelo. Pokušaj ponovo.
+</div>
+
+<div id="duplicates-loading" class="card duplicates-loading" role="status" aria-live="polite">
+    <span class="loading-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+    <span>{{ 'Učitavam ignorisane parove…' if view == 'ignored' else 'Skeniram duplikate… Ovo može potrajati par sekundi.' }}</span>
+</div>
+
+<div id="duplicates-results" hidden></div>
+
+<script>
+    (function () {
+        const loading = document.getElementById('duplicates-loading');
+        const results = document.getElementById('duplicates-results');
+        const error = document.getElementById('duplicates-error');
+        const rescan = document.getElementById('duplicates-rescan');
+        const partialUrl = "{{ url_for('contacts.duplicates', partial=1, view=view) }}";
+        let controller = null;
+
+        async function loadDuplicates() {
+            if (controller) controller.abort();
+            controller = new AbortController();
+            loading.hidden = false;
+            results.hidden = true;
+            error.hidden = true;
+            if (rescan) rescan.disabled = true;
+            try {
+                const response = await fetch(partialUrl, {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    signal: controller.signal,
+                    cache: 'no-store',
+                });
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                results.innerHTML = await response.text();
+                results.hidden = false;
+                loading.hidden = true;
+            } catch (err) {
+                if (err.name === 'AbortError') return;
+                loading.hidden = true;
+                error.hidden = false;
+            } finally {
+                if (rescan) rescan.disabled = false;
+            }
+        }
+
+        results.addEventListener('submit', async function (event) {
+            const form = event.target.closest('form.js-ignore-pair');
+            if (!form) return;
+            event.preventDefault();
+            const button = form.querySelector('button[type="submit"]');
+            if (button) button.disabled = true;
+            try {
+                const response = await fetch(form.action, {
+                    method: 'POST',
+                    body: new FormData(form),
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    cache: 'no-store',
+                });
+                let payload = null;
+                try { payload = await response.json(); } catch (e) {}
+                if (!response.ok || !payload || !payload.ok) {
+                    throw new Error(payload && payload.message
+                        ? payload.message : 'Greška pri ignorisanju para.');
+                }
+                const card = form.closest('.card');
+                if (card) card.remove();
+                const countEl = results.querySelector('#duplicates-candidate-count');
+                if (countEl) {
+                    const next = Math.max(0,
+                        (parseInt(countEl.dataset.count || '0', 10) || 0) - 1);
+                    countEl.dataset.count = String(next);
+                    countEl.textContent = String(next);
+                }
+                const filterCount = document.querySelector('.duplicates-filter-count');
+                if (filterCount) {
+                    filterCount.textContent = String(
+                        (parseInt(filterCount.textContent, 10) || 0) + 1);
+                }
+                if (!results.querySelector('.duplicates-card')) {
+                    const empty = document.createElement('div');
+                    empty.className = 'card';
+                    empty.innerHTML = '<h2>Nema duplikata</h2>'
+                        + '<p style="color: var(--text-muted);">Sken je prošao kroz '
+                        + 'sve aktivne kontakte — nijedan par više nije označen kao '
+                        + 'duplikat.</p>';
+                    results.appendChild(empty);
+                }
+            } catch (err) {
+                if (button) button.disabled = false;
+                alert(err.message || 'Greška pri ignorisanju para.');
+            }
+        });
+
+        if (rescan) rescan.addEventListener('click', loadDuplicates);
+        loadDuplicates();
+    })();
+</script>
 {% endblock %}

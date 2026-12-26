@@ -43,6 +43,7 @@
     {% from '_banner.html' import banner with context %}
     {% call banner() %}
         <a href="{{ url_for('contacts.list_contacts') }}" {% if request.endpoint in ('contacts.list_contacts',) %}class="active"{% endif %}>Imenik</a>
+        <a href="{{ url_for('contacts.duplicates') }}" {% if request.endpoint in ('contacts.duplicates', 'contacts.merge_duplicates') %}class="active"{% endif %}>Duplikati</a>
     {% endcall %}
 
     {% with messages = get_flashed_messages(with_categories=true) %}

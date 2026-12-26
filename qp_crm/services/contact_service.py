@@ -3,9 +3,10 @@
 Business logic for the contacts app; route modules keep HTTP concerns
 (services-layer pattern, P2 stage 4). Conventions enforced here:
 
-  * NO deletes: a contact archives (archived flag) -- the directory is
-    master data referenced by rent/poslovi/ponude/radni nalozi, so a row
-    never disappears (blueprint §4 rule 5).
+  * Contacts archive (archived flag) by default. A hard delete is allowed
+    only through the explicit unused-contact flow (no linked documents or
+    goods). Extra locations can be deleted only when equipment does not
+    reference them.
   * Names resolve at read time: callers store contact ids, views join for
     the display name. Renaming a contact = editing one master row.
   * Roles are rows in contact_roles (fixed CONTACT_ROLES list); a contact
@@ -716,6 +717,35 @@ def update_contact_location(location_id, name, address="", city="",
     return True, "ok"
 
 
+def delete_contact_location(location_id, contact_id=None):
+    """Delete one EXTRA location. Refused when equipment still uses it."""
+    conn = get_db()
+    try:
+        if contact_id is None:
+            row = conn.execute(
+                "SELECT id, name FROM contact_locations WHERE id = ?;",
+                (location_id,)).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT id, name FROM contact_locations "
+                "WHERE id = ? AND contact_id = ?;",
+                (location_id, contact_id)).fetchone()
+        if row is None:
+            return False, "Lokacija nije pronađena."
+        refs = conn.execute(
+            "SELECT COUNT(*) FROM equipment WHERE contact_location_id = ?;",
+            (location_id,)).fetchone()[0]
+        if refs:
+            return False, (f"Lokacija je povezana sa robom/opremom "
+                           f"({refs}) i ne može se obrisati.")
+        conn.execute(
+            "DELETE FROM contact_locations WHERE id = ?;", (location_id,))
+        conn.commit()
+        return True, f"Lokacija je obrisana: {row['name'] or location_id}."
+    finally:
+        conn.close()
+
+
 def linked_documents(contact_id):
     """Everything across modules that references one directory entry.
 
@@ -760,6 +790,29 @@ def linked_documents(contact_id):
 # dodavanja adrese kao lokacije + ručno brisanje duplikata
 # ---------------------------------------------------------------------------
 
+_CONTACT_INFO_FIELDS = (
+    "first_name", "last_name", "jmbg", "pib", "mb", "account",
+    "billing_address", "city", "postal_code", "country", "email",
+    "phone", "job_title", "notes",
+)
+
+
+def contact_info_score(row):
+    """How complete a contact is; the duplicate merge keeps the richer side."""
+    def value(field):
+        try:
+            return str(row[field] or "").strip()
+        except (KeyError, IndexError):
+            return ""
+
+    score = sum(1 for field in _CONTACT_INFO_FIELDS if value(field))
+    if value("pib"):
+        score += 2
+    if value("mb"):
+        score += 1
+    return score
+
+
 def find_duplicate_groups():
     """Duplicate suspects across the ACTIVE directory, grouped.
 
@@ -768,17 +821,54 @@ def find_duplicate_groups():
     isti MB uz nepovezana imena (izvorna greška: dve firme dele registarski
     broj) — NE sme auto-merge, korisnik odlučuje.
 
+    Aggressive signals (all shown as suspicious, never auto-merged):
+    similar names, the same phone number or the same e-mail address.
+    A pair dismissed from the UI is stored in contact_duplicate_ignores and
+    stays out of subsequent scans.
+
     Returns list of dicts:
-      {kind: 'pib'|'mb'|'name', confident: bool, contacts: [row dicts]}
+      {kind: 'pib'|'mb'|'name'|'similar_name'|'phone'|'email',
+       confident: bool, contacts: [row dicts]}
     """
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
-        "SELECT id, display_name, pib, mb, city, billing_address, email, phone "
+        "SELECT id, display_name, first_name, last_name, jmbg, pib, mb, "
+        "account, city, postal_code, country, billing_address, email, phone, "
+        "job_title, notes "
         "FROM contacts WHERE archived = 0 ORDER BY display_name COLLATE NOCASE;"
     )
-    rows = cur.fetchall()
+    rows = [dict(r) for r in cur.fetchall()]
+    ignored = {
+        tuple(sorted((r["contact_a"], r["contact_b"])))
+        for r in cur.execute(
+            "SELECT contact_a, contact_b FROM contact_duplicate_ignores;"
+        ).fetchall()
+    }
     conn.close()
+
+    legal_tokens = {
+        "doo", "ad", "sp", "kg", "og", "gmbh", "ltd", "llc", "inc",
+        "sro", "srls", "obrt", "pr", "preduzetnik",
+    }
+    stop_tokens = {"za", "i", "u", "na", "od", "sa", "the", "and", "of"}
+    # Broad business/city words must not make two unrelated firms duplicates
+    # just because one name contains "auto" or "centar".
+    generic_tokens = {
+        "auto", "automobil", "automobila", "automobili", "autocentar",
+        "centar", "servis", "servisa", "delovi", "delova", "oprema",
+        "promet", "prodaja", "prodaju", "proizvodnja", "trgovina",
+        "usluge", "usluga", "uvoz", "izvoz", "transport", "motornih",
+        "vozila", "vozilo", "drustvo", "preduzece", "firma", "radnja",
+        "agencija", "group", "plus", "beograd", "novi", "sad", "nis",
+        "kragujevac", "zemun", "vranje", "subotica", "sombor", "pazova",
+        "stara", "vrsac", "loznica", "srbija",
+        "tehnicki", "tehnicka", "tehnicko", "pregled", "pregleda",
+        "odrzavanje", "odrzavanja", "popravka", "popravke", "popravak",
+        "trgovinu", "proizvodnju", "privredno", "privredna",
+        "ogranicenom", "odgovornoscu", "odgovornost", "delatnost",
+        "delatnosti", "registrovano", "sediste",
+    }
 
     def fold(s):
         s = " ".join((s or "").split()).casefold()
@@ -786,15 +876,66 @@ def find_duplicate_groups():
                     if unicodedata.category(c) != "Mn")
         return s
 
-    def similar(n1, n2):
-        f1, f2 = fold(n1), fold(n2)
-        return bool(f1) and bool(f2) and (f1 in f2 or f2 in f1)
+    def name_tokens(s):
+        normalized = re.sub(r"(?<=\w)\.(?=\w)", "", fold(s))
+        normalized = re.sub(r"[^\w\s]", " ", normalized)
+        return [
+            token for token in normalized.split()
+            if len(token) > 1
+            if token not in legal_tokens and token not in stop_tokens
+        ]
 
-    by_pib, by_mb, by_name = {}, {}, {}
+    def similar_rows(a, b):
+        if not a["_fold"] or not b["_fold"]:
+            return False
+        if a["_fold"] == b["_fold"]:
+            return True
+        t1, t2 = a["_tokens"], b["_tokens"]
+        if not t1 or not t2:
+            return False
+        if len(t1) > len(t2):
+            a, b = b, a
+            t1, t2 = t2, t1
+        if not a["_specific_enough"]:
+            return False
+        if a["_token_set"] <= b["_token_set"]:
+            return True
+        # Handle split/joined spellings (TOYOTA CENTAR vs TOYOTACENTAR) only
+        # when the compact names are exactly equal.
+        return a["_compact"] == b["_compact"]
+
+    def registry_key(value):
+        digits = re.sub(r"\D", "", value or "")
+        return digits
+
+    def phone_key(value):
+        digits = re.sub(r"\D", "", value or "")
+        return digits if len(digits) >= 6 else ""
+
+    def email_key(value):
+        return (value or "").strip().casefold()
+
+    for r in rows:
+        r["_fold"] = fold(r["display_name"])
+        r["_tokens"] = name_tokens(r["display_name"])
+        r["_token_set"] = frozenset(r["_tokens"])
+        r["_compact"] = "".join(r["_tokens"])
+        r["_distinctive_tokens"] = frozenset(
+            token for token in r["_tokens"] if token not in generic_tokens)
+        r["_specific_enough"] = (
+            len(r["_distinctive_tokens"]) >= 2
+            or (len(r["_distinctive_tokens"]) == 1
+                and len(next(iter(r["_distinctive_tokens"]))) >= 6)
+        )
+
+    by_pib, by_mb, by_name, by_compact = {}, {}, {}, {}
+    by_phone, by_email, by_token = {}, {}, {}
     groups = []
 
     def add_group(kind, confident, a, b):
         pair = tuple(sorted((a["id"], b["id"])))
+        if pair in ignored:
+            return
         for g in groups:
             if tuple(sorted((c["id"] for c in g["contacts"]))) == pair:
                 if confident and not g["confident"]:
@@ -808,31 +949,214 @@ def find_duplicate_groups():
         })
 
     for r in rows:
-        if r["pib"] and r["pib"].strip():
-            k = r["pib"].strip()
+        k = registry_key(r["pib"])
+        if k:
             if k in by_pib:
                 add_group("pib", True, by_pib[k], r)
             else:
                 by_pib[k] = r
-        if r["mb"] and r["mb"].strip():
-            k = r["mb"].strip()
+        k = registry_key(r["mb"])
+        if k:
             if k in by_mb:
-                add_group("mb", similar(by_mb[k]["display_name"], r["display_name"]),
+                add_group("mb", similar_rows(by_mb[k], r),
                           by_mb[k], r)
             else:
                 by_mb[k] = r
-        nk = fold(r["display_name"])
+        nk = r["_fold"]
         if nk:
             if nk in by_name:
                 add_group("name", True, by_name[nk], r)
             else:
                 by_name[nk] = r
+        compact = r["_compact"]
+        if compact and r["_distinctive_tokens"]:
+            for previous in by_compact.get(compact, ()):
+                if previous["_distinctive_tokens"]:
+                    add_group("similar_name", False, previous, r)
+        if compact:
+            by_compact.setdefault(compact, []).append(r)
+        # Compare only candidates sharing a significant name token; this
+        # catches legal-form/long-form variants without an O(n^2) scan.
+        candidates = {}
+        for token in r["_distinctive_tokens"]:
+            for candidate in by_token.get(token, ()):
+                candidates[candidate["id"]] = candidate
+        for candidate in candidates.values():
+            if similar_rows(candidate, r):
+                add_group("similar_name", False, candidate, r)
+        for token in r["_distinctive_tokens"]:
+            by_token.setdefault(token, []).append(r)
+        phone = phone_key(r["phone"])
+        if phone:
+            if phone in by_phone:
+                add_group("phone", False, by_phone[phone], r)
+            else:
+                by_phone[phone] = r
+        email = email_key(r["email"])
+        if email:
+            if email in by_email:
+                add_group("email", False, by_email[email], r)
+            else:
+                by_email[email] = r
 
     groups.sort(key=lambda g: (not g["confident"], g["kind"]))
+    # The merge screen keeps the first contact by default, so show the more
+    # complete record first. Manual role-swap remains available there.
+    for group in groups:
+        group["contacts"].sort(
+            key=contact_info_score, reverse=True)
     return groups
 
 
-def merge_contacts(keep_id, drop_id):
+def ignore_duplicate_pair(contact_a, contact_b):
+    """Remember that two active contacts are intentionally NOT duplicates."""
+    try:
+        a, b = sorted((int(contact_a), int(contact_b)))
+    except (TypeError, ValueError):
+        return False, "Neispravan par kontakata."
+    if a == b:
+        return False, "Neispravan par kontakata."
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT id FROM contacts WHERE id IN (?, ?);", (a, b)).fetchall()
+        if len(rows) != 2:
+            return False, "Jedan od kontakata ne postoji."
+        conn.execute(
+            "INSERT OR IGNORE INTO contact_duplicate_ignores "
+            "(contact_a, contact_b, created_at) VALUES (?, ?, ?);",
+            (a, b, _utcnow_iso()),
+        )
+        conn.commit()
+        return True, "Par je označen kao nije duplikat."
+    finally:
+        conn.close()
+
+
+def clear_ignored_duplicate_pairs():
+    conn = get_db()
+    try:
+        cur = conn.execute("DELETE FROM contact_duplicate_ignores;")
+        conn.commit()
+        return cur.rowcount
+    finally:
+        conn.close()
+
+
+def count_ignored_duplicate_pairs():
+    conn = get_db()
+    try:
+        return conn.execute(
+            "SELECT COUNT(*) FROM contact_duplicate_ignores;"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def list_ignored_duplicate_pairs():
+    conn = get_db()
+    try:
+        return [dict(row) for row in conn.execute("""
+            SELECT i.contact_a, i.contact_b, i.created_at,
+                   a.display_name AS a_name, a.pib AS a_pib, a.mb AS a_mb,
+                   a.city AS a_city, a.billing_address AS a_address,
+                   a.email AS a_email, a.phone AS a_phone,
+                   b.display_name AS b_name, b.pib AS b_pib, b.mb AS b_mb,
+                   b.city AS b_city, b.billing_address AS b_address,
+                   b.email AS b_email, b.phone AS b_phone
+            FROM contact_duplicate_ignores i
+            JOIN contacts a ON a.id = i.contact_a
+            JOIN contacts b ON b.id = i.contact_b
+            ORDER BY i.created_at DESC, a.display_name COLLATE NOCASE,
+                     b.display_name COLLATE NOCASE;
+        """).fetchall()]
+    finally:
+        conn.close()
+
+
+def unignore_duplicate_pair(contact_a, contact_b):
+    try:
+        a, b = sorted((int(contact_a), int(contact_b)))
+    except (TypeError, ValueError):
+        return False, "Neispravan par kontakata."
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            "DELETE FROM contact_duplicate_ignores "
+            "WHERE contact_a = ? AND contact_b = ?;", (a, b))
+        conn.commit()
+        if cur.rowcount:
+            return True, "Par je vraćen u skeniranje."
+        return False, "Par nije bio ignorisan."
+    finally:
+        conn.close()
+
+
+MERGE_FIELDS = (
+    ("display_name", "Naziv"),
+    ("kind", "Vrsta"),
+    ("first_name", "Ime"),
+    ("last_name", "Prezime"),
+    ("jmbg", "JMBG"),
+    ("pib", "PIB"),
+    ("mb", "MB"),
+    ("account", "Tekući račun"),
+    ("email", "Email"),
+    ("phone", "Telefon"),
+    ("job_title", "Funkcija / kontakt osoba"),
+)
+
+ADDRESS_FIELDS = ("billing_address", "city", "postal_code", "country")
+
+
+def merge_address_plan(keep, drop):
+    """Which address is the sensible main one, and can the other be kept?"""
+    def address_key(row):
+        return tuple(
+            (row.get(field) or "").strip() for field in ADDRESS_FIELDS
+        )
+    keep_key = address_key(keep)
+    drop_key = address_key(drop)
+    keep_has = any(keep_key)
+    drop_has = any(drop_key)
+    default_main = "drop" if drop_has and not keep_has else "keep"
+    return {
+        "keep_has_address": keep_has,
+        "drop_has_address": drop_has,
+        "addresses_differ": keep_key != drop_key,
+        "default_main": default_main,
+    }
+
+
+def merge_field_plan(keep, drop):
+    """Conflicts + empty fields that an advanced merge would fill.
+
+    Empty fields are filled from the dropped contact automatically. Only
+    fields where BOTH sides have different non-empty values need a user
+    decision and are returned as conflicts.
+    """
+    conflicts = []
+    auto_fill = []
+    for field, label in MERGE_FIELDS:
+        keep_value = keep.get(field) if hasattr(keep, "get") else keep[field]
+        drop_value = drop.get(field) if hasattr(drop, "get") else drop[field]
+        keep_text = "" if keep_value is None else str(keep_value).strip()
+        drop_text = "" if drop_value is None else str(drop_value).strip()
+        if not keep_text and drop_text:
+            auto_fill.append({
+                "field": field, "label": label, "value": drop_text,
+            })
+        elif keep_text and drop_text and keep_text != drop_text:
+            conflicts.append({
+                "field": field, "label": label,
+                "keep_value": keep_text, "drop_value": drop_text,
+            })
+    return conflicts, auto_fill
+
+
+def merge_contacts(keep_id, drop_id, field_choices=None,
+                   main_address_choice=None,
+                   add_other_address_as_location=False):
     """Merge drop_id INTO keep_id (T3). The drop row is DELETED — user
     explicitly approved deletion of duplicates ('za brisanje duplikata'),
     overriding the no-delete convention for this exact flow only.
@@ -846,11 +1170,93 @@ def merge_contacts(keep_id, drop_id):
         return False, "Ne može se spojiti kontakt sa samim sobom."
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("SELECT id FROM contacts WHERE id IN (?, ?);", (keep_id, drop_id))
-    found = {r["id"] for r in cur.fetchall()}
-    if len(found) != 2:
+    keep_row = cur.execute(
+        "SELECT * FROM contacts WHERE id = ?;", (keep_id,)).fetchone()
+    drop_row = cur.execute(
+        "SELECT * FROM contacts WHERE id = ?;", (drop_id,)).fetchone()
+    if keep_row is None or drop_row is None:
         conn.close()
         return False, "Jedan od kontakata ne postoji."
+    keep = dict(keep_row)
+    drop = dict(drop_row)
+
+    # Field decisions + filling empty fields from the dropped contact.
+    updates = {}
+    choices = field_choices or {}
+    for field, _label in MERGE_FIELDS:
+        keep_value = keep.get(field)
+        drop_value = drop.get(field)
+        keep_text = "" if keep_value is None else str(keep_value).strip()
+        drop_text = "" if drop_value is None else str(drop_value).strip()
+        if choices.get(field) == "drop":
+            updates[field] = drop_value
+        elif field_choices is not None and not keep_text and drop_text:
+            updates[field] = drop_value
+        elif choices.get(field) == "keep":
+            continue
+    if updates:
+        assignments = ", ".join(f"{field} = ?" for field in updates)
+        cur.execute(
+            f"UPDATE contacts SET {assignments} WHERE id = ?;",
+            list(updates.values()) + [keep_id],
+        )
+
+    # Address: pick which side is the main address, and optionally preserve
+    # the other side's main address as one extra location.
+    address_plan = merge_address_plan(keep, drop)
+    chosen_main = (main_address_choice
+                   if main_address_choice in ("keep", "drop")
+                   else address_plan["default_main"])
+    if chosen_main == "drop" and not address_plan["drop_has_address"]:
+        chosen_main = "keep"
+    elif (chosen_main == "keep" and not address_plan["keep_has_address"]
+          and address_plan["drop_has_address"]):
+        chosen_main = "drop"
+    if chosen_main == "drop":
+        address_updates = {
+            field: drop.get(field) for field in ADDRESS_FIELDS
+        }
+        assignments = ", ".join(f"{field} = ?" for field in address_updates)
+        cur.execute(
+            f"UPDATE contacts SET {assignments} WHERE id = ?;",
+            list(address_updates.values()) + [keep_id],
+        )
+    main_source = drop if chosen_main == "drop" else keep
+    other_source = keep if chosen_main == "drop" else drop
+    other_address = (other_source.get("billing_address") or "").strip()
+    if add_other_address_as_location and other_address:
+        def address_key(address, city, postal_code):
+            return (
+                (address or "").strip().casefold(),
+                (city or "").strip().casefold(),
+                (postal_code or "").strip().casefold(),
+            )
+        wanted = address_key(
+            other_address, other_source.get("city"),
+            other_source.get("postal_code"))
+        already = address_key(
+            main_source.get("billing_address"), main_source.get("city"),
+            main_source.get("postal_code")) == wanted
+        if not already:
+            for row in cur.execute(
+                    "SELECT address, city, postal_code FROM contact_locations "
+                    "WHERE contact_id IN (?, ?);",
+                    (keep_id, drop_id)).fetchall():
+                if address_key(row["address"], row["city"],
+                               row["postal_code"]) == wanted:
+                    already = True
+                    break
+        if not already:
+            cur.execute(
+                "INSERT INTO contact_locations "
+                "(contact_id, name, address, city, postal_code, country) "
+                "VALUES (?, ?, ?, ?, ?, ?);",
+                (keep_id,
+                 (other_source.get("display_name") or other_address)[:120],
+                 other_address, (other_source.get("city") or "").strip(),
+                 (other_source.get("postal_code") or "").strip(),
+                 (other_source.get("country") or "").strip()),
+            )
 
     # roles: union into keep
     cur.execute("SELECT role FROM contact_roles WHERE contact_id = ?;", (drop_id,))
@@ -885,9 +1291,15 @@ def merge_contacts(keep_id, drop_id):
     note_line = f"[Spojeno iz: {dropped_name}]"
     cur.execute("SELECT notes FROM contacts WHERE id = ?;", (keep_id,))
     existing_notes = cur.fetchone()["notes"] or ""
-    if note_line not in existing_notes:
-        new_notes = ((existing_notes + "\n" + note_line).strip()
-                     if existing_notes else note_line)
+    new_notes = existing_notes
+    if note_line not in new_notes:
+        new_notes = ((new_notes + "\n" + note_line).strip()
+                     if new_notes else note_line)
+    drop_notes = (drop.get("notes") or "").strip()
+    if drop_notes and drop_notes not in new_notes:
+        new_notes = ((new_notes + "\n" + drop_notes).strip()
+                     if new_notes else drop_notes)
+    if new_notes != existing_notes:
         cur.execute("UPDATE contacts SET notes = ? WHERE id = ?;",
                     (new_notes, keep_id))
     # finally delete the duplicate row itself (+ its roles; locations moved)
@@ -896,6 +1308,82 @@ def merge_contacts(keep_id, drop_id):
     conn.commit()
     conn.close()
     return True, f"Spojeno: {dropped_name} → kontakt {keep_id}."
+
+
+def _contact_delete_blockers(conn, contact_id):
+    """Counts of everything outside the contact's own rows that references it."""
+    return {
+        "offers": conn.execute(
+            "SELECT COUNT(*) FROM offers WHERE contact_id = ?;",
+            (contact_id,)).fetchone()[0],
+        "rent_contracts": conn.execute(
+            "SELECT COUNT(*) FROM rent_contracts WHERE contact_id = ?;",
+            (contact_id,)).fetchone()[0],
+        "equipment": conn.execute(
+            "SELECT COUNT(*) FROM equipment "
+            "WHERE customer_contact_id = ? OR custodian_contact_id = ? "
+            "OR contact_location_id IN "
+            "(SELECT id FROM contact_locations WHERE contact_id = ?);",
+            (contact_id, contact_id, contact_id)).fetchone()[0],
+        "stock_movements": conn.execute(
+            "SELECT COUNT(*) FROM stock_movements WHERE contact_id = ?;",
+            (contact_id,)).fetchone()[0],
+        "rent_clients": conn.execute(
+            "SELECT COUNT(*) FROM rent_clients "
+            "WHERE migrated_contact_id = ?;", (contact_id,)).fetchone()[0],
+    }
+
+
+def contact_delete_blockers(contact_id):
+    """Public read model for the detail page's delete availability."""
+    conn = get_db()
+    try:
+        return _contact_delete_blockers(conn, contact_id)
+    finally:
+        conn.close()
+
+
+def delete_contact(contact_id):
+    """Delete a contact only when nothing outside the contact's own rows
+    references it. Owned roles, locations and duplicate-ignore links go
+    with the row. Returns (ok, message).
+    """
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT display_name FROM contacts WHERE id = ?;",
+            (contact_id,)).fetchone()
+        if row is None:
+            return False, "Kontakt ne postoji."
+        blockers = _contact_delete_blockers(conn, contact_id)
+        if any(blockers.values()):
+            parts = []
+            labels = (
+                ("offers", "ponuda"),
+                ("rent_contracts", "rent ugovora"),
+                ("equipment", "roba"),
+                ("stock_movements", "kretanja robe"),
+                ("rent_clients", "legacy klijenata"),
+            )
+            for key, label in labels:
+                if blockers[key]:
+                    parts.append(f"{label}: {blockers[key]}")
+            return False, ("Brisanje nije moguće — kontakt je povezan: "
+                           + ", ".join(parts) + ".")
+        conn.execute(
+            "DELETE FROM contact_duplicate_ignores "
+            "WHERE contact_a = ? OR contact_b = ?;",
+            (contact_id, contact_id))
+        conn.execute(
+            "DELETE FROM contact_roles WHERE contact_id = ?;", (contact_id,))
+        conn.execute(
+            "DELETE FROM contact_locations WHERE contact_id = ?;",
+            (contact_id,))
+        conn.execute("DELETE FROM contacts WHERE id = ?;", (contact_id,))
+        conn.commit()
+        return True, f"Kontakt je obrisan: {row['display_name']}."
+    finally:
+        conn.close()
 
 
 def delete_duplicate(contact_id):

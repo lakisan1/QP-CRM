@@ -18,7 +18,7 @@
     <h2>Uloge</h2>
     {{ role_badges(contact.roles) }}
     {% if contact.job_title %}<p style="margin-top: 8px;">Radno mesto: <strong>{{ contact.job_title }}</strong></p>{% endif %}
-    {% if contact.user_id %}<p>Nalog: <strong>{{ linked_username or contact.user_id }}</strong> <small style="color: var(--text-muted);">(upravlja se u Admin → Users → Kontakt u imeniku)</small></p>{% endif %}
+    {% if contact.user_id %}<p>Nalog: <strong>{{ linked_username or contact.user_id }}</strong></p>{% endif %}
 </div>
 
 <div class="card">
@@ -41,10 +41,6 @@
 
 <div class="card">
     <h2>Lokacije (objekti, sajtovi)</h2>
-    <p style="color: var(--text-muted); margin-top: 0;">
-        Glavna adresa kontakta je uvek podrazumevana lokacija — dokumenata je koriste kad ne izaberete drugi objekat.
-        Dodatne lokacije dodajte samo za one koji imaju više objekata.
-    </p>
     <table class="larg-table">
         <tr>
             <th scope="col">Naziv</th>
@@ -60,7 +56,7 @@
            kontakta — uredjuje se u formi kontakta iznad). #}
         {% if contact.billing_address %}
         <tr style="background: var(--bg-input);">
-            <td><strong>⭐ Glavna adresa</strong> <small style="color: var(--text-muted);">(podrazumevana)</small></td>
+            <td><strong>⭐ Glavna adresa</strong></td>
             <td>{{ contact.billing_address }}</td>
             <td>{{ contact.city or '—' }}</td>
             <td>{{ contact.postal_code or '—' if contact.postal_code is defined else '—' }}</td>
@@ -103,14 +99,12 @@
             </td>
         </tr>
         {% else %}
-        {% if contact.billing_address %}<tr><td colspan="8" style="color: var(--text-muted);">Nema dodatnih objekata — svi radovi se vode na glavnoj adresi.</td></tr>
-        {% else %}<tr><td colspan="8" style="color: var(--text-muted);">Glavna adresa nije uneta — dodajte je u formi kontakta, ili dodajte lokaciju ispod.</td></tr>{% endif %}
+        {% if contact.billing_address %}<tr><td colspan="8" style="color: var(--text-muted);">Nema dodatnih lokacija.</td></tr>
+        {% else %}<tr><td colspan="8" style="color: var(--text-muted);">Glavna adresa nije uneta.</td></tr>{% endif %}
         {% endfor %}
     </table>
-</div>
-
-<div class="card">
-    <h2 style="margin-top: 0;">Dodaj lokaciju</h2>
+    <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color);">
+        <h2 style="margin-top: 0;">Dodaj lokaciju</h2>
     <form method="post" action="{{ url_for('contacts.create_contact_location', contact_id=contact.id) }}" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <label>Naziv:<br><input type="text" name="name" required placeholder="Sajt / objekat"></label>
@@ -128,6 +122,7 @@
         <label>Telefon:<br><input type="text" name="contact_phone"></label>
         <button type="submit" class="btn btn-success">Dodaj</button>
     </form>
+    </div>
 </div>
 
 <div class="card">
@@ -147,7 +142,7 @@
             <td>{{ d.title_hint or '—' }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="4" style="color: var(--text-muted);">Nema povezanih dokumenata — kontakt još nije korišćen u modulima.</td></tr>
+        <tr><td colspan="4" style="color: var(--text-muted);">Nema povezanih dokumenata.</td></tr>
         {% endfor %}
     </table>
 </div>
@@ -155,11 +150,28 @@
 {# Archive NA DNU stranice (user request 2026-09-24): opasan/dvostruki
    klik dalje od gornjih akcija — manje greškom kliktanje. #}
 <div style="margin-top: 24px; border-top: 1px solid var(--border-color); padding-top: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-    <form method="post" action="{{ url_for('contacts.archive_contact', contact_id=contact.id) }}" onsubmit="return confirm('{{ 'Vratiti kontakt u aktivne?' if contact.archived else 'Arhivirati kontakt? (ne može se obrisati, samo arhivirati)' }}');">
+    <form method="post" action="{{ url_for('contacts.archive_contact', contact_id=contact.id) }}" onsubmit="return confirm('{{ 'Vratiti kontakt u aktivne?' if contact.archived else 'Arhivirati kontakt?' }}');">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="archive" value="{{ '0' if contact.archived else '1' }}">
         <button type="submit" class="btn btn-warning">{{ 'Vrati u aktivne' if contact.archived else 'Arhiviraj kontakt' }}</button>
     </form>
-    <small style="color: var(--text-muted);">Arhiviranje ne briše kontakt — dokumenti koji ga referenciraju ga i dalje rešavaju po id-u.</small>
+    {% if can_delete %}
+    <form method="post" action="{{ url_for('contacts.delete_contact', contact_id=contact.id) }}"
+          onsubmit="return confirmDeleteContact(this);">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="confirm_delete" value="">
+        <button type="submit" class="btn btn-danger">Obriši kontakt</button>
+    </form>
+    {% endif %}
 </div>
+{% if can_delete %}
+<script>
+    function confirmDeleteContact(form) {
+        const typed = window.prompt('Za trajno brisanje kontakta ukucajte: delete');
+        if (typed !== 'delete') return false;
+        form.querySelector('input[name="confirm_delete"]').value = 'delete';
+        return true;
+    }
+</script>
+{% endif %}
 {% endblock %}

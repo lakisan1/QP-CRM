@@ -285,7 +285,7 @@ def test_edit_contact_form_shows_saved_kind_and_roles():
     assert re.search(r'<option value="supplier"[^>]*\bselected\b', html)
 
 
-def test_contact_detail_frames_add_location_form_as_its_own_card():
+def test_contact_detail_keeps_locations_and_add_location_in_same_card():
     client = login_client(app.test_client(), "offer")
     resp = _post(client, "/contacts/contacts/new", {
         "display_name": "Lokacije Firma",
@@ -295,13 +295,14 @@ def test_contact_detail_frames_add_location_form_as_its_own_card():
     contact_url = resp.headers["Location"]
     html = client.get(contact_url).data.decode()
 
-    # The locations table is one card; "Dodaj lokaciju" is a separate card
-    # below it, not loose content inside the table card.
+    # The locations table and "Dodaj lokaciju" share one card because they
+    # are the same function.
     loc_card = html.index("Lokacije (objekti, sajtovi)")
     table_end = html.index("</table>", loc_card)
     add_pos = html.index("Dodaj lokaciju")
     assert table_end < add_pos
-    assert '</table>\n</div>\n\n<div class="card">\n    <h2 style="margin-top: 0;">Dodaj lokaciju</h2>' in html
+    assert '<div class="card">' not in html[table_end:add_pos]
+    assert "border-top" in html[table_end:add_pos]
 
 
 def test_contacts_list_is_wired_for_live_search():

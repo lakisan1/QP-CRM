@@ -1,0 +1,44 @@
+{% if not pairs %}
+<div class="card">
+    <h2>Nema ignorisanih parova</h2>
+    <p style="color: var(--text-muted);">
+        Ovde se pojavljuju parovi koje si označio kao „Nije duplikat“.
+    </p>
+</div>
+{% endif %}
+
+{% for p in pairs %}
+<div class="card">
+    <h2>Ignorisan par</h2>
+    <table class="larg-table">
+        <tr>
+            <th scope="col">Kontakt</th>
+            <th scope="col">PIB</th>
+            <th scope="col">MB</th>
+            <th scope="col">Grad / Adresa</th>
+            <th scope="col">Kontakt</th>
+        </tr>
+        <tr>
+            <td><a href="{{ url_for('contacts.view_contact', contact_id=p.contact_a) }}">{{ p.a_name }}</a></td>
+            <td>{{ p.a_pib or '—' }}</td>
+            <td>{{ p.a_mb or '—' }}</td>
+            <td>{{ p.a_city or '—' }}{% if p.a_address %} / {{ p.a_address }}{% endif %}</td>
+            <td>{{ p.a_email or '—' }}{% if p.a_phone %} / {{ p.a_phone }}{% endif %}</td>
+        </tr>
+        <tr>
+            <td><a href="{{ url_for('contacts.view_contact', contact_id=p.contact_b) }}">{{ p.b_name }}</a></td>
+            <td>{{ p.b_pib or '—' }}</td>
+            <td>{{ p.b_mb or '—' }}</td>
+            <td>{{ p.b_city or '—' }}{% if p.b_address %} / {{ p.b_address }}{% endif %}</td>
+            <td>{{ p.b_email or '—' }}{% if p.b_phone %} / {{ p.b_phone }}{% endif %}</td>
+        </tr>
+    </table>
+    <form method="post" action="{{ url_for('contacts.unignore_duplicate') }}"
+          style="margin-top: 10px;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="contact_a" value="{{ p.contact_a }}">
+        <input type="hidden" name="contact_b" value="{{ p.contact_b }}">
+        <button type="submit" class="btn btn-secondary btn-sm">Poništi ignorisanje</button>
+    </form>
+</div>
+{% endfor %}

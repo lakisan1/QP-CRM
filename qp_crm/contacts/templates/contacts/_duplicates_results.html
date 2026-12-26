@@ -1,0 +1,78 @@
+{% set kind_labels = {
+    'pib': 'PIB-u',
+    'mb': 'matičnom broju',
+    'name': 'identičnom nazivu',
+    'similar_name': 'sličnom nazivu',
+    'phone': 'telefonu',
+    'email': 'e-mailu'
+} %}
+
+{% if groups %}
+<p style="color: var(--text-muted); margin-top: 0;">
+    Nađeno je <strong id="duplicates-candidate-count"
+        data-count="{{ groups|length }}">{{ groups|length }}</strong> parova kandidata.
+    Otvori <strong>„Spoji / uporedi…“</strong> da izabereš šta se prenosi.
+</p>
+{% endif %}
+
+{% if not groups %}
+<div class="card">
+    <h2>Nema duplikata</h2>
+    <p style="color: var(--text-muted);">Sken je prošao kroz sve aktivne kontakte — nijedan par ne deli PIB, matični broj, telefon, e-mail ili sličan naziv.</p>
+</div>
+{% endif %}
+
+{% for g in groups %}
+<div class="card duplicates-card">
+    <h2>
+        {% if g.confident %}
+        <span style="color: var(--danger, #c0392b);">Siguran duplikat</span>
+        {% else %}
+        Sumnjiv par
+        {% endif %}
+        <small style="color: var(--text-muted); text-transform: none; letter-spacing: 0;">
+            — po {{ kind_labels.get(g.kind, 'podacima') }}
+        </small>
+    </h2>
+    <table class="larg-table">
+        <tr>
+            <th scope="col">Kontakt</th>
+            <th scope="col">PIB</th>
+            <th scope="col">MB</th>
+            <th scope="col">Grad / Adresa</th>
+            <th scope="col">Kontakt</th>
+        </tr>
+        {% for c in g.contacts %}
+        <tr>
+            <td><a href="{{ url_for('contacts.view_contact', contact_id=c.id) }}">{{ c.display_name }}</a></td>
+            <td>{{ c.pib or '—' }}</td>
+            <td>{{ c.mb or '—' }}</td>
+            <td>{{ c.city or '—' }}{% if c.billing_address %} / {{ c.billing_address }}{% endif %}</td>
+            <td>{{ c.email or '—' }}{% if c.phone %} / {{ c.phone }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% set a = g.contacts[0] %}
+    {% set b = g.contacts[1] %}
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px;">
+        <a class="btn btn-warning btn-sm"
+            href="{{ url_for('contacts.merge_duplicates', keep_id=a.id, drop_id=b.id) }}">
+            Spoji / uporedi…
+        </a>
+        <form method="post" action="{{ url_for('contacts.ignore_duplicate') }}"
+              class="js-ignore-pair"
+              style="display:inline;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="contact_a" value="{{ a.id }}">
+            <input type="hidden" name="contact_b" value="{{ b.id }}">
+            <button type="submit" class="btn btn-secondary btn-sm">Nije duplikat — ignoriši</button>
+        </form>
+    </div>
+    {% if not g.confident %}
+    <small style="color: var(--text-muted); display: block; margin-top: 6px;">
+        Oprez: podaci ukazuju na mogući duplikat, ali nisu dovoljni za sigurnu odluku —
+        mogu biti dve stvarno različite musterije. Ako su različite, ignoriši ovaj par.
+    </small>
+    {% endif %}
+</div>
+{% endfor %}

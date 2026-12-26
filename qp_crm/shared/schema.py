@@ -1050,8 +1050,9 @@ def create_contacts_tables(cur):
     value in the fixed list, never a new column.
 
     Conventions:
-      * NO deletes -- a contact archives (archived=1); documents that
-        reference one keep resolving it by id (rename-safe, amendment 6b).
+      * contacts archive (archived=1) by default; a hard delete is allowed
+        only through the explicit unused-contact flow. Documents that
+        reference an archived contact keep resolving it by id (rename-safe).
       * id + snapshot: consumers snapshot the fields they print (rent
         contracts already copy client_* columns; offers keep their client
         header) -- the directory never rewrites issued documents.
@@ -1109,6 +1110,14 @@ def create_contacts_tables(cur):
     cur.execute("CREATE INDEX IF NOT EXISTS idx_contacts_name ON contacts(display_name);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_contacts_user ON contacts(user_id);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_contact_locations_contact ON contact_locations(contact_id);")
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS contact_duplicate_ignores (
+            contact_a INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+            contact_b INTEGER NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+            created_at TEXT,
+            PRIMARY KEY (contact_a, contact_b)
+        );
+    """)
 
 
 def migrate_contacts(cur):

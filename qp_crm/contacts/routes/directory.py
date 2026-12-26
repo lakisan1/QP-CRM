@@ -1,10 +1,10 @@
 """Directory routes (P5-pre): list, add/edit, detail, archive, locations.
 
-No delete anywhere: contacts archive (set_contact_archived) -- documents
-that reference a contact keep resolving it by id (rename-safe, amendment
-6b). Role and kind filters come from the fixed schema lists.
+Contacts archive normally. A contact may be hard-deleted only when it has
+no linked documents/goods anywhere and the user types the confirmation
+word "delete". Documents keep resolving archived contacts by id.
 """
-from flask import flash, redirect, render_template, request, url_for
+from flask import flash, jsonify, redirect, render_template, request, url_for
 
 from ..app import bp
 from qp_crm.services import contact_service
@@ -173,6 +173,7 @@ def view_contact(contact_id):
         return "Kontakt nije pronađen.", 404
     locations = contact_service.list_contact_locations(contact_id)
     documents = contact_service.linked_documents(contact_id)
+    delete_blockers = contact_service.contact_delete_blockers(contact_id)
     # display label for the account link (read-only display here; the link
     # itself is managed in Admin -> Users -> 'Kontakt u imeniku'). Falls back
     # to the stable login username when no display name is set.
@@ -189,6 +190,7 @@ def view_contact(contact_id):
         documents=documents,
         linked_username=linked_username,
         countries=get_country_list(),
+        can_delete=not any(delete_blockers.values()),
     )
 
 
@@ -233,6 +235,18 @@ def archive_contact(contact_id):
     ok, message = contact_service.set_contact_archived(contact_id, archive)
     if not ok:
         flash(message, "error")
+    return redirect(url_for("contacts.view_contact", contact_id=contact_id))
+
+
+@bp.route("/contacts/<int:contact_id>/delete", methods=["POST"])
+def delete_contact(contact_id):
+    if request.form.get("confirm_delete") != "delete":
+        flash('Za brisanje kontakta ukucaj "delete".', "error")
+        return redirect(url_for("contacts.view_contact", contact_id=contact_id))
+    ok, message = contact_service.delete_contact(contact_id)
+    flash(message, "success" if ok else "error")
+    if ok:
+        return redirect(url_for("contacts.list_contacts"))
     return redirect(url_for("contacts.view_contact", contact_id=contact_id))
 
 
@@ -294,11 +308,90 @@ def edit_contact_location(location_id):
 
 @bp.route("/contacts/duplicates")
 def duplicates():
-    groups = contact_service.find_duplicate_groups()
+    view = request.args.get("view") or "active"
+    if view not in ("active", "ignored"):
+        view = "active"
+    if request.args.get("partial") == "1":
+        if view == "ignored":
+            return render_template(
+                "contacts/_duplicates_ignored_results.html",
+                pairs=contact_service.list_ignored_duplicate_pairs(),
+            )
+        groups = contact_service.find_duplicate_groups()
+        return render_template(
+            "contacts/_duplicates_results.html",
+            groups=groups,
+        )
     return render_template(
         "contacts/duplicates.html",
-        groups=groups,
+        ignored_count=contact_service.count_ignored_duplicate_pairs(),
+        view=view,
     )
+
+
+@bp.route("/contacts/duplicates/ignore", methods=["POST"])
+def ignore_duplicate():
+    ok, message = contact_service.ignore_duplicate_pair(
+        request.form.get("contact_a"), request.form.get("contact_b"))
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify({"ok": ok, "message": message}), (200 if ok else 400)
+    flash(message, "success" if ok else "error")
+    return redirect(url_for("contacts.duplicates"))
+
+
+@bp.route("/contacts/duplicates/ignore/clear", methods=["POST"])
+def clear_ignored_duplicates():
+    count = contact_service.clear_ignored_duplicate_pairs()
+    flash(f"Vraćeno u skeniranje: {count} ignorisanih parova.", "success")
+    return redirect(url_for("contacts.duplicates"))
+
+
+@bp.route("/contacts/duplicates/ignore/remove", methods=["POST"])
+def unignore_duplicate():
+    ok, message = contact_service.unignore_duplicate_pair(
+        request.form.get("contact_a"), request.form.get("contact_b"))
+    flash(message, "success" if ok else "error")
+    return redirect(url_for("contacts.duplicates", view="ignored"))
+
+
+@bp.route("/contacts/duplicates/merge", methods=["GET", "POST"])
+def merge_duplicates():
+    if request.method == "GET":
+        keep_id = request.args.get("keep_id", type=int)
+        drop_id = request.args.get("drop_id", type=int)
+        keep = contact_service.get_contact(keep_id) if keep_id else None
+        drop = contact_service.get_contact(drop_id) if drop_id else None
+        if (keep is None or drop is None or keep_id == drop_id):
+            flash("Odaberi dva različita kontakta za spajanje.", "error")
+            return redirect(url_for("contacts.duplicates"))
+        conflicts, auto_fill = contact_service.merge_field_plan(keep, drop)
+        address_plan = contact_service.merge_address_plan(keep, drop)
+        return render_template(
+            "contacts/duplicates_merge.html",
+            keep=keep,
+            drop=drop,
+            conflicts=conflicts,
+            auto_fill=auto_fill,
+            address_plan=address_plan,
+        )
+
+    keep_id = request.form.get("keep_id", type=int)
+    drop_id = request.form.get("drop_id", type=int)
+    choices = {}
+    for field, _label in contact_service.MERGE_FIELDS:
+        selected = request.form.get("field_" + field)
+        if selected in ("keep", "drop"):
+            choices[field] = selected
+    main_address = request.form.get("main_address")
+    if main_address not in ("keep", "drop"):
+        main_address = None
+    ok, message = contact_service.merge_contacts(
+        keep_id, drop_id, field_choices=choices,
+        main_address_choice=main_address,
+        add_other_address_as_location=(
+            request.form.get("add_other_address_as_location") == "1"))
+    flash(message, "success" if ok else "error")
+    return redirect(url_for("contacts.duplicates"))
 
 
 @bp.route("/contacts/merge", methods=["POST"])
