@@ -2899,8 +2899,10 @@ def openapi_spec():
         "info": {
             "title": "QP-CRM API",
             "description": (
-                "AI-friendly API for managing products, categories, and brands "
-                "in QP-CRM. `website_url` is READ-ONLY: it is copied from the "
+                "AI-friendly API for managing products, categories, brands, "
+                "website sync and contacts (Imenik) in QP-CRM. Contacts "
+                "endpoints require the contacts module grant (or an admin key). "
+                "`website_url` is READ-ONLY: it is copied from the "
                 "product's site link established in "
                 "/pricing/products/product_sync (autoservisnaoprema.com). "
                 "Do not send it on create/update. Use `manufacturer_url` for "
@@ -3119,6 +3121,166 @@ def openapi_spec():
                         },
                     }
                 },
+                "Contact": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "integer"},
+                        "kind": {
+                            "type": "string",
+                            "enum": ["company", "person"],
+                        },
+                        "display_name": {"type": "string"},
+                        "first_name": {"type": "string"},
+                        "last_name": {"type": "string"},
+                        "jmbg": {"type": "string"},
+                        "pib": {"type": "string"},
+                        "mb": {"type": "string"},
+                        "account": {"type": "string"},
+                        "billing_address": {"type": "string"},
+                        "city": {"type": "string"},
+                        "postal_code": {"type": "string"},
+                        "country": {"type": "string"},
+                        "email": {"type": "string"},
+                        "phone": {"type": "string"},
+                        "job_title": {"type": "string"},
+                        "notes": {"type": "string"},
+                        "roles": {
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "enum": [
+                                    "client", "supplier", "employee",
+                                    "external_collaborator", "partner", "other",
+                                ],
+                            },
+                        },
+                        "created_at": {"type": "string", "readOnly": True},
+                        "archived": {"type": "boolean", "readOnly": True},
+                    },
+                },
+                "ContactLocation": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "integer"},
+                        "contact_id": {"type": "integer"},
+                        "name": {"type": "string"},
+                        "address": {"type": "string"},
+                        "city": {"type": "string"},
+                        "postal_code": {"type": "string"},
+                        "country": {"type": "string"},
+                        "contact_name": {"type": "string"},
+                        "contact_phone": {"type": "string"},
+                        "notes": {"type": "string"},
+                    },
+                },
+                "ContactDocument": {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "enum": ["offer", "rent_contract"],
+                        },
+                        "id": {"type": "integer"},
+                        "number": {"type": "string", "nullable": True},
+                        "date": {"type": "string", "nullable": True},
+                        "client_name": {"type": "string", "nullable": True},
+                    },
+                },
+                "ContactDetail": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/Contact"},
+                        {
+                            "type": "object",
+                            "properties": {
+                                "locations": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/ContactLocation"
+                                    },
+                                },
+                                "documents": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/ContactDocument"
+                                    },
+                                },
+                            },
+                        },
+                    ],
+                },
+                "ContactFields": {
+                    "type": "object",
+                    "properties": {
+                        "display_name": {"type": "string"},
+                        "kind": {
+                            "type": "string",
+                            "enum": ["company", "person"],
+                            "default": "company",
+                        },
+                        "roles": {
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "enum": [
+                                    "client", "supplier", "employee",
+                                    "external_collaborator", "partner", "other",
+                                ],
+                            },
+                            "description": "Role set. Omit on update to keep the current roles; send [] to clear.",
+                        },
+                        "first_name": {"type": "string"},
+                        "last_name": {"type": "string"},
+                        "jmbg": {"type": "string"},
+                        "pib": {"type": "string"},
+                        "mb": {"type": "string"},
+                        "account": {"type": "string"},
+                        "billing_address": {"type": "string"},
+                        "city": {"type": "string"},
+                        "postal_code": {"type": "string"},
+                        "country": {"type": "string"},
+                        "email": {"type": "string"},
+                        "phone": {"type": "string"},
+                        "job_title": {"type": "string"},
+                        "notes": {"type": "string"},
+                    },
+                },
+                "ContactCreateRequest": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/ContactFields"},
+                        {"type": "object", "required": ["display_name"]},
+                    ],
+                },
+                "ContactUpdateRequest": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/ContactFields"},
+                        {"type": "object"},
+                    ],
+                },
+                "ContactLocationFields": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "address": {"type": "string"},
+                        "city": {"type": "string"},
+                        "postal_code": {"type": "string"},
+                        "country": {"type": "string"},
+                        "contact_name": {"type": "string"},
+                        "contact_phone": {"type": "string"},
+                        "notes": {"type": "string"},
+                    },
+                },
+                "ContactLocationCreateRequest": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/ContactLocationFields"},
+                        {"type": "object", "required": ["name"]},
+                    ],
+                },
+                "ContactLocationUpdateRequest": {
+                    "allOf": [
+                        {"$ref": "#/components/schemas/ContactLocationFields"},
+                        {"type": "object"},
+                    ],
+                },
                 "Error": {
                     "type": "object",
                     "properties": {
@@ -3138,6 +3300,365 @@ def openapi_spec():
                         "200": {"description": "API is running"},
                     }
                 }
+            },
+            "/api/v1/contacts": {
+                "get": {
+                    "summary": "List/search contacts (Imenik)",
+                    "operationId": "listContacts",
+                    "parameters": [
+                        {"name": "search", "in": "query",
+                         "schema": {"type": "string"}},
+                        {"name": "kind", "in": "query",
+                         "schema": {"type": "string", "enum": ["company", "person"]}},
+                        {"name": "role", "in": "query",
+                         "description": "One role, or comma-separated roles; may be repeated. Matches contacts holding ANY listed role.",
+                         "schema": {"type": "string"}},
+                        {"name": "country", "in": "query",
+                         "schema": {"type": "string"}},
+                        {"name": "include_archived", "in": "query",
+                         "description": "Include archived contacts in addition to active ones.",
+                         "schema": {"type": "boolean", "default": False}},
+                        {"name": "page", "in": "query",
+                         "schema": {"type": "integer", "default": 1}},
+                        {"name": "per_page", "in": "query",
+                         "schema": {"type": "integer", "default": 25, "maximum": 100}},
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "Paginated contact list",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "success": {"type": "boolean"},
+                                            "data": {
+                                                "type": "array",
+                                                "items": {"$ref": "#/components/schemas/Contact"},
+                                            },
+                                            "pagination": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "page": {"type": "integer"},
+                                                    "per_page": {"type": "integer"},
+                                                    "total": {"type": "integer"},
+                                                    "total_pages": {"type": "integer"},
+                                                },
+                                            },
+                                        },
+                                    }
+                                }
+                            },
+                        },
+                        "400": {"description": "Invalid filter (kind/role)"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                    },
+                },
+                "post": {
+                    "summary": "Create a contact",
+                    "operationId": "createContact",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ContactCreateRequest"
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "201": {
+                            "description": "Contact created",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "success": {"type": "boolean"},
+                                            "data": {"$ref": "#/components/schemas/ContactDetail"},
+                                        },
+                                    }
+                                }
+                            },
+                        },
+                        "400": {"description": "Validation error"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "409": {"description": "PIB or MB already used by another active contact"},
+                    },
+                },
+            },
+            "/api/v1/contacts/{contact_id}": {
+                "parameters": [
+                    {"name": "contact_id", "in": "path", "required": True,
+                     "schema": {"type": "integer"}},
+                ],
+                "get": {
+                    "summary": "Get one contact with roles, extra locations and linked documents",
+                    "operationId": "getContact",
+                    "responses": {
+                        "200": {
+                            "description": "Contact detail",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "success": {"type": "boolean"},
+                                            "data": {"$ref": "#/components/schemas/ContactDetail"},
+                                        },
+                                    }
+                                }
+                            },
+                        },
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Contact not found"},
+                    },
+                },
+                "put": {
+                    "summary": "Update a contact (partial; omitted fields stay unchanged)",
+                    "operationId": "updateContact",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ContactUpdateRequest"
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "Contact updated",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "success": {"type": "boolean"},
+                                            "data": {"$ref": "#/components/schemas/ContactDetail"},
+                                        },
+                                    }
+                                }
+                            },
+                        },
+                        "400": {"description": "Validation error"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Contact not found"},
+                        "409": {"description": "PIB or MB already used by another active contact"},
+                    },
+                },
+                "patch": {
+                    "summary": "Update a contact (same partial semantics as PUT)",
+                    "operationId": "patchContact",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ContactUpdateRequest"
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {"description": "Contact updated"},
+                        "400": {"description": "Validation error"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Contact not found"},
+                        "409": {"description": "PIB or MB already used by another active contact"},
+                    },
+                },
+            },
+            "/api/v1/contacts/{contact_id}/archive": {
+                "parameters": [
+                    {"name": "contact_id", "in": "path", "required": True,
+                     "schema": {"type": "integer"}},
+                ],
+                "post": {
+                    "summary": "Archive a contact (no deletion)",
+                    "operationId": "archiveContact",
+                    "responses": {
+                        "200": {
+                            "description": "Contact archived",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "success": {"type": "boolean"},
+                                            "data": {"$ref": "#/components/schemas/ContactDetail"},
+                                        },
+                                    }
+                                }
+                            },
+                        },
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Contact not found"},
+                    },
+                },
+            },
+            "/api/v1/contacts/{contact_id}/unarchive": {
+                "parameters": [
+                    {"name": "contact_id", "in": "path", "required": True,
+                     "schema": {"type": "integer"}},
+                ],
+                "post": {
+                    "summary": "Return an archived contact to active status",
+                    "operationId": "unarchiveContact",
+                    "responses": {
+                        "200": {"description": "Contact unarchived"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Contact not found"},
+                    },
+                },
+            },
+            "/api/v1/contacts/{contact_id}/locations": {
+                "parameters": [
+                    {"name": "contact_id", "in": "path", "required": True,
+                     "schema": {"type": "integer"}},
+                ],
+                "get": {
+                    "summary": "List extra locations and the main address",
+                    "operationId": "listContactLocations",
+                    "responses": {
+                        "200": {
+                            "description": "Main address plus extra locations",
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "success": {"type": "boolean"},
+                                            "data": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "contact_id": {"type": "integer"},
+                                                    "main_address": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "address": {"type": "string"},
+                                                            "city": {"type": "string"},
+                                                            "postal_code": {"type": "string"},
+                                                            "country": {"type": "string"},
+                                                        },
+                                                    },
+                                                    "locations": {
+                                                        "type": "array",
+                                                        "items": {"$ref": "#/components/schemas/ContactLocation"},
+                                                    },
+                                                },
+                                            },
+                                        },
+                                    }
+                                }
+                            },
+                        },
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Contact not found"},
+                    },
+                },
+                "post": {
+                    "summary": "Add an extra location",
+                    "operationId": "createContactLocation",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ContactLocationCreateRequest"
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "201": {"description": "Location created"},
+                        "400": {"description": "Validation error"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Contact not found"},
+                    },
+                },
+            },
+            "/api/v1/contacts/{contact_id}/locations/{location_id}": {
+                "parameters": [
+                    {"name": "contact_id", "in": "path", "required": True,
+                     "schema": {"type": "integer"}},
+                    {"name": "location_id", "in": "path", "required": True,
+                     "schema": {"type": "integer"}},
+                ],
+                "get": {
+                    "summary": "Get one extra location",
+                    "operationId": "getContactLocation",
+                    "responses": {
+                        "200": {"description": "Location detail"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Location not found for this contact"},
+                    },
+                },
+                "put": {
+                    "summary": "Update an extra location (partial)",
+                    "operationId": "updateContactLocation",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ContactLocationUpdateRequest"
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {"description": "Location updated"},
+                        "400": {"description": "Validation error"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Location not found for this contact"},
+                    },
+                },
+                "patch": {
+                    "summary": "Update an extra location (same partial semantics as PUT)",
+                    "operationId": "patchContactLocation",
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ContactLocationUpdateRequest"
+                                }
+                            }
+                        },
+                    },
+                    "responses": {
+                        "200": {"description": "Location updated"},
+                        "400": {"description": "Validation error"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Location not found for this contact"},
+                    },
+                },
+                "delete": {
+                    "summary": "Delete an extra location (refused if equipment still uses it)",
+                    "operationId": "deleteContactLocation",
+                    "responses": {
+                        "200": {"description": "Location deleted"},
+                        "401": {"description": "Missing Authorization header and no session"},
+                        "403": {"description": "Invalid key or no contacts module access"},
+                        "404": {"description": "Location not found for this contact"},
+                        "409": {"description": "Location is referenced by equipment/roba"},
+                    },
+                },
             },
             "/api/v1/products": {
                 "get": {

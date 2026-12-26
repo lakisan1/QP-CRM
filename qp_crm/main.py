@@ -18,6 +18,7 @@ from qp_crm.warehouse.app import bp as warehouse_bp
 from qp_crm.settings.app import bp as settings_bp
 from qp_crm.sale.app import bp as sale_bp
 from qp_crm.pricing.api_v1 import api_v1
+import qp_crm.contacts.api_v1  # noqa: F401  (registers /api/v1/contacts routes)
 from qp_crm.shared.config import BASE_DIR, STATIC_DIR, APP_ASSETS_DIR
 
 # ---------------------------------------------------------------------------

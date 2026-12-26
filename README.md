@@ -19,7 +19,7 @@ Please open issues for any bugs or suggestions!
 | **[📦 Installation](INSTALL.md)** | First install with Docker — pulls the ready-made image from GitHub and starts (no build, 3 steps) |
 | **[🔄 Updating](UPDATE.md)** | Update to a new version — one command (`./deploy.sh`), automatic backup, rollback; or fully automatic (Watchtower) |
 | **[🐳 Docker operations](DOCKER.md)** | Volumes, logs, backup, nginx/HTTPS, test suite |
-| **[🔌 API](README_API.md)** | REST API — auth (per-user API keys), endpoints |
+| **[🔌 API](README_API.md)** | REST API — auth (per-user API keys), endpoint index and focused docs |
 
 ## 🌟 Key Features
 
