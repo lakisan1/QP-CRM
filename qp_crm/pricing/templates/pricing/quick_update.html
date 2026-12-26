@@ -1,4 +1,5 @@
 {% extends "pricing/base.html" %}
+{% from '_active_filter_chips.html' import active_filter_chips %}
 {% block title %}Quick Price Update{% endblock %}
 {% block content %}
 <h1>{{ _('Quick Price Update') }}</h1>
@@ -43,6 +44,10 @@
                 </div>
             </details>
         </div>
+
+        {{ active_filter_chips(brand_filter, category_filter,
+             url_for('pricing.quick_update_products', brand=''),
+             url_for('pricing.quick_update_products', category='')) }}
 
         <div class="filter-row" style="gap: 20px;">
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">

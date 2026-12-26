@@ -14,7 +14,8 @@ This page contains a comprehensive list of all the features implemented in the Q
 - **Structured Product Description**: A product description is entered as a subtitle, intro, technical specifications table and scope-of-delivery list (plus three optional website-only links). The CRM generates the Markdown description used by offers, search and API; live counters and print-oriented warnings guide input without blocking saves. Existing free-text descriptions stay intact as legacy until explicitly converted. The structure is exposed to AI/MCP clients through the product API and OpenAPI (`description_structured`, `extra_urls`), including preview/apply endpoints for single and batch legacy-description conversion (`/api/v1/products/parse-description`, `/api/v1/products/<id>/convert-description`, `/api/v1/products/convert-descriptions`).
 - **Product Photos**: Upload product imagery from direct URL links or local files with built-in format conversion to standard formats.
 - **Advanced Filtering & Sorting**: Powerful tabular interfaces with sorting by name, price, brand, and categorical filters.
-- **Flexible Product Search**: Product lookup normalizes case, diacritics and punctuation on both sides, so `ee25` and `EE-25` find `EE-E25`. The same search is used by the Products list, Quick Update, Sale, offer product pickers and the product API.
+- **Flexible Product Search**: Product lookup normalizes case, diacritics, punctuation and spaces on both sides, so `ee25`, `EE-25` and `EE E25` all find `EE-E25`. The same search is used by the Products list, Quick Update, Sale, offer product pickers and the product API.
+- **TEMP Filter and Active Filter Chips**: On Products, Quick Update and Sale, selected brand/category filters appear as removable chips. Products also has a **TEMP** chip with the number of TEMP products; the count goes orange when non-zero, and a product leaves the filter once it has a real brand/category or is archived.
 - **Comparison Tool**: Directly compare the prices, specs, and origins of multiple products out of the box.
 - **Brand "O proizvođaču" text**: Brands keep an optional description edited in Admin → Brands and stored in the `brands.about` column; currently informational (not used in offers), exposed for API/MCP via `GET /api/v1/brands/<name>`, `PUT /api/v1/brands/<name>` and `GET /api/v1/brands?with_about=1`.
 
@@ -27,6 +28,7 @@ This page contains a comprehensive list of all the features implemented in the Q
 - **Client Management Details**: Customizable, default mandatory fields for CRM records including PIB, MB, multiple emails parsing, and direct persistence of client data for repeat offers.
 - **Quick Offer Presets**: Save, reload, and default offer templates over existing workflows.
 - **Visual Rearrangement**: Reorder line-items inside existing quotations effortlessly.
+- **Sticky Item Panel**: The Artikli add panel and running totals stay together in a sticky left column while the items table scrolls. Move and Delete share one compact Akcije column, and long item descriptions are clamped to three lines with a blue chevron to expand them.
 - **Product Picker Shows Product Code**: The offer product pickers (offer edit form and offer-list "Artikal" filter) label each product with its `product_code` when set, instead of the internal id. Search still matches name, alias, numeric id and code; the code is shown only in the picker and is never copied into offer item snapshots or PDFs.
 
 ## 👥 Contacts / Imenik
@@ -34,6 +36,7 @@ This page contains a comprehensive list of all the features implemented in the Q
 - **Roles Dropdown**: Roles are chosen from a multi-select dropdown with **Client** preselected by default, replacing the checkbox row.
 - **Contact Locations**: Contact detail shows the locations table in one card and the **Dodaj lokaciju** form in its own separate card below it.
 - **Header Navigation**: The Imenik header contains only the Imenik tab; a new contact is created with the **+ Novi kontakt** button on the list page.
+- **Live Contact Search**: Typing at least three characters in the Imenik search updates the contact list and count immediately, without pressing Enter or the search button.
 
 ## ⚙️ Administration & Settings (Admin Panel)
 - **Live PDF Template Editor**: In-app HTML/CSS code editor to dynamically create, preview, and update your PDF quotation templates without restarting the server.

@@ -24,6 +24,12 @@
         </p>
         <a href="{{ url_for('contacts.new_contact', return_to=request.path) }}" class="btn btn-primary btn-sm" id="btn-new-musterija">+ Dodaj novu musteriju</a>
     </div>
+                <div class="offer-site-picker" id="site-picker" style="display: none;">
+                    <label>Lokacija (rad na objektu/sajtu):<br>
+                        <select form="offer-header-form" name="picked_site_ref" id="site-select" class="long-input"></select>
+                    </label>
+                    <small class="offer-site-picker-hint">Musterija ima više lokacija — izaberi objekat na kom se izvode radovi. Adresa se popunjava automatski.</small>
+                </div>
                 <div id="musterija-rest" style="display: none;">
                     <details class="musterija-details">
                         <summary class="musterija-summary">
@@ -52,13 +58,6 @@
                                 c.code }})
                             </option>
                             {% endfor %}
-                        </select>
-                    </label>
-                </p>
-                <p>
-                    <label>Lokacija (rad na objektu/sajtu):<br>
-                        <select form="offer-header-form" name="picked_site_ref" id="site-select" class="long-input">
-                            <option value="">-- glavna adresa musterije --</option>
                         </select>
                     </label>
                 </p>
@@ -400,10 +399,14 @@
             <form method="post" id="new-product-form">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="create_temp_product">
+                <input type="hidden" name="quantity" id="new_product_quantity" value="1">
+                <input type="hidden" name="unit_price" id="new_product_unit_price" value="">
+                <input type="hidden" name="discount_percent" id="new_product_discount" value="0">
                 <input type="text" name="new_product_name" id="new_product_name" required
                     placeholder="Naziv novog proizvoda">
                 <textarea name="new_product_desc" placeholder="Opis proizvoda (opciono)" rows="2"></textarea>
                 <button type="submit" class="btn btn-warning btn-sm">Kreiraj i dodaj</button>
+                <small class="temp-product-hint">Proizvod se odmah dodaje u ovu ponudu sa količinom i cenom iz forme iznad.</small>
             </form>
         </details>
     </div>
@@ -592,6 +595,10 @@
         headerControls.forEach(el => {
             el.addEventListener('input', markAsChanged);
             el.addEventListener('change', markAsChanged);
+            // The site picker programmatically rewrites client_address and
+            // country. Let its own change handler save after those fields are
+            // updated (saving first would snapshot the old address).
+            if (el.id === 'site-select') return;
             if (!isExistingOffer) return;
             // After the offer exists, leaving a field saves it (blur for
             // text/textarea, change for selects/numbers/dates/checkboxes).
@@ -794,6 +801,9 @@
             // Auto-save logic for product / item forms
             if (f.getAttribute('action') !== 'update_header' && !f.querySelector('input[name="action"][value="update_header"]')) {
                 f.addEventListener('submit', function (e) {
+                    // A form-level confirm/duplicate guard may already have
+                    // cancelled this submit; never continue saving/submitting.
+                    if (e.defaultPrevented) return;
                     if (hasUnsavedChanges && form) {
                         e.preventDefault();
                         const isMainSubmission = this.hasAttribute('data-submit-pending');
@@ -950,6 +960,23 @@
                 const name = newProdNameInput.value.trim();
                 if (!name) return;
 
+                const addForm = document.getElementById('add-item-form');
+                const qtySource = addForm
+                    ? addForm.querySelector('input[name="quantity"]') : null;
+                const priceSource = addForm
+                    ? addForm.querySelector('input[name="unit_price"]') : null;
+                const discountSource = addForm
+                    ? addForm.querySelector('input[name="discount_percent"]') : null;
+                const qtyTarget = document.getElementById('new_product_quantity');
+                const priceTarget = document.getElementById('new_product_unit_price');
+                const discountTarget = document.getElementById('new_product_discount');
+                if (qtyTarget) qtyTarget.value =
+                    (qtySource && qtySource.value) ? qtySource.value : '1';
+                if (priceTarget) priceTarget.value =
+                    priceSource ? priceSource.value : '';
+                if (discountTarget) discountTarget.value =
+                    discountSource ? discountSource.value : '0';
+
                 const nameLower = name.toLowerCase();
                 let exists = false;
 
@@ -972,11 +999,11 @@
                 }
 
                 const ok = confirm('Da li ste sigurni da ovaj proizvod NE postoji i ' +
-                    'želite da ga kreirate kao TEMP proizvod?');
+                    'želite da ga kreirate kao TEMP proizvod i dodate u ovu ponudu?');
                 if (!ok) {
                     e.preventDefault();
                 }
-            });
+            }, true);
         }
 
         // --- Fetch NBS middle rate (EUR) ---
@@ -1122,6 +1149,8 @@
             // whole header, including the offer name, is pointer-events:none
             // and cannot be saved at all (user report 2026-11-04).
             const existingOffer = isExistingOffer;
+            const sitePicker = document.getElementById('site-picker');
+            const siteSelect = document.getElementById('site-select');
 
             function readHeaderField(name) {
                 const el = document.getElementsByName(name)[0];
@@ -1155,6 +1184,65 @@
                 const el = document.getElementsByName(name)[0];
                 if (el) el.addEventListener('input', updateMusterijaCard);
             });
+
+            function fillSitePicker(data, matchAddress) {
+                if (!siteSelect) return;
+                siteSelect.innerHTML = '';
+                const blank = document.createElement('option');
+                blank.value = '';
+                blank.textContent = data.address
+                    ? 'Glavna adresa — ' + data.address
+                    : '-- glavna adresa musterije --';
+                blank.dataset.address = data.address || '';
+                blank.dataset.city = data.city || '';
+                blank.dataset.postalCode = data.postal_code || '';
+                blank.dataset.country = data.country || '';
+                siteSelect.appendChild(blank);
+                const sites = data.sites || [];
+                sites.forEach(function (s) {
+                    if (!s.id) return;  // id 0 = main, already the blank
+                    const opt = document.createElement('option');
+                    opt.value = s.id;
+                    opt.textContent = s.label + (s.address ? ' — ' + s.address : '');
+                    opt.dataset.address = s.address || '';
+                    opt.dataset.city = s.city || '';
+                    opt.dataset.postalCode = s.postal_code || '';
+                    opt.dataset.country = s.country || '';
+                    siteSelect.appendChild(opt);
+                });
+                // The extra location picker is useful only when the customer
+                // actually has more than one address.
+                if (sitePicker) sitePicker.style.display = sites.length > 1 ? '' : 'none';
+
+                // Keep an existing offer's selected address visible after a
+                // reload by matching it to one of the live locations.
+                const wanted = (matchAddress || '').trim();
+                let matched = '';
+                let matchedFound = false;
+                if (wanted) {
+                    Array.prototype.forEach.call(siteSelect.options, function (opt) {
+                        if (matchedFound) return;
+                        const full = [opt.dataset.address, opt.dataset.city,
+                                      opt.dataset.postalCode].filter(Boolean).join(', ');
+                        if (full === wanted || (opt.dataset.address || '').trim() === wanted) {
+                            matched = opt.value;
+                            matchedFound = true;
+                        }
+                    });
+                }
+                siteSelect.value = matched;
+            }
+
+            function loadSitePickerForContact(contactId, matchAddress) {
+                if (!siteSelect || !contactId) {
+                    if (sitePicker) sitePicker.style.display = 'none';
+                    return;
+                }
+                fetch(`/offer/api/contact/${contactId}`)
+                    .then(r => r.json())
+                    .then(d => fillSitePicker(d, matchAddress))
+                    .catch(() => { if (sitePicker) sitePicker.style.display = 'none'; });
+            }
 
             const infoCard = document.getElementById('section-info');
             const itemsSection = document.getElementById('section-items');
@@ -1195,6 +1283,10 @@
                 if (!id) {  // cleared: empty the musterija fields
                     ['client_name', 'client_address', 'client_email', 'client_phone', 'client_pib', 'client_mb']
                         .forEach(n => { const el = document.getElementsByName(n)[0]; if (el) el.value = ''; });
+                    if (siteSelect) {
+                        siteSelect.innerHTML = '<option value="">-- glavna adresa musterije --</option>';
+                    }
+                    if (sitePicker) sitePicker.style.display = 'none';
                     if (existingOffer) { hasUnsavedChanges = true; scheduleAutoSave(); }
                     return;
                 }
@@ -1210,62 +1302,39 @@
                     // Location picker (2026-09-24 model): main address IS the
                     // default site (value 0); extra objects follow. Picking a
                     // site overwrites the client_address snapshot field.
-                    const siteSelect = document.getElementById('site-select');
-                    if (siteSelect) {
-                        siteSelect.innerHTML = '';
-                        const blank = document.createElement('option');
-                        blank.value = '';
-                        blank.textContent = d.address ? 'Glavna adresa — ' + d.address : '-- glavna adresa musterije --';
-                        blank.dataset.address = d.address || '';
-                        blank.dataset.city = d.city || '';
-                        blank.dataset.postalCode = d.postal_code || '';
-                        blank.dataset.country = d.country || '';
-                        siteSelect.appendChild(blank);
-                        (d.sites || []).forEach(s => {
-                            if (!s.id) return;  // id 0 = main, already the blank
-                            const opt = document.createElement('option');
-                            opt.value = s.id;
-                            opt.textContent = s.label + (s.address ? ' — ' + s.address : '');
-                            opt.dataset.address = s.address || '';
-                            opt.dataset.city = s.city || '';
-                            opt.dataset.postalCode = s.postal_code || '';
-                            opt.dataset.country = s.country || '';
-                            siteSelect.appendChild(opt);
-                        });
-                        siteSelect.value = '';
-                    }
+                    fillSitePicker(d, d.address);
                     updateMusterijaCard();
                     if (existingOffer) { hasUnsavedChanges = true; scheduleAutoSave(); }
                 });
             });
 
             // Picking a site overwrites the address snapshot fields.
-            const siteSelect = document.getElementById('site-select');
             if (siteSelect) {
                 siteSelect.addEventListener('change', function () {
                     const opt = this.options[this.selectedIndex];
                     if (!opt) return;
                     const addr = document.getElementsByName('client_address')[0];
-                    if (!this.value) {
-                        // blank = main address: refill from the party autofill data
-                        const cid = (document.getElementById('picked-contact-id') || {}).value;
-                        if (cid) {
-                            fetch(`/offer/api/contact/${cid}`).then(r => r.json()).then(d => {
-                                if (addr) addr.value = d.address || '';
-                                const country = document.getElementsByName('country')[0];
-                                if (country && d.country) country.value = d.country;
-                            });
-                        }
-                        return;
-                    }
-                    if (addr && opt.dataset.address !== undefined) {
-                        const parts = [opt.dataset.address, opt.dataset.city,
-                                       opt.dataset.postalCode].filter(Boolean);
-                        addr.value = parts.join(', ');
+                    if (addr) {
+                        const parts = this.value
+                            ? [opt.dataset.address, opt.dataset.city, opt.dataset.postalCode]
+                            : [opt.dataset.address];
+                        addr.value = parts.filter(Boolean).join(', ');
                     }
                     const country = document.getElementsByName('country')[0];
                     if (country && opt.dataset.country) country.value = opt.dataset.country;
+                    updateMusterijaCard();
+                    if (existingOffer) { hasUnsavedChanges = true; scheduleAutoSave(); }
                 });
+            }
+
+            // Load the selected customer's locations on page open too (not
+            // only after changing the picker), so editing an existing offer
+            // shows and keeps its chosen location.
+            const initialContactId = contactSelect.value;
+            if (initialContactId) {
+                const cid = initialContactId.startsWith('c')
+                    ? initialContactId.slice(1) : initialContactId;
+                loadSitePickerForContact(cid, readHeaderField('client_address'));
             }
         }
 

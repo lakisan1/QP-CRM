@@ -126,6 +126,7 @@
                         <td style="text-align:right; color: var(--text-muted);">{{ _('SUBTOTAL') }}:</td>
                         <td style="text-align:right; width: 100px;">{{ format_amount(offer.total_net or 0) }}</td>
                     </tr>
+                    {% if offer.discount_percent and offer.discount_percent > 0 %}
                     <tr>
                         <td style="text-align:right; color: var(--text-muted);">{{ _('DISCOUNT') }} {{
                             ((offer.discount_percent or
@@ -133,6 +134,7 @@
                             * 100) | round(2) }}%:</td>
                         <td style="text-align:right;">{{ format_amount(offer.total_discount or 0) }}</td>
                     </tr>
+                    {% endif %}
                     <tr class="total-row">
                         <td style="text-align:right;">{{ _('Total') }}:</td>
                         <td style="text-align:right;">{{ format_amount(offer.total_net_after_discount or 0) }}</td>

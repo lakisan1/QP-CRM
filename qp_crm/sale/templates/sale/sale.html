@@ -1,4 +1,5 @@
 {% extends "sale/base.html" %}
+{% from '_active_filter_chips.html' import active_filter_chips %}
 {% block title %}Sale{% endblock %}
 {% block content %}
 <h1>{{ _('Sale')|default('Prodaja') }}</h1>
@@ -38,6 +39,10 @@
                 </div>
             </details>
         </div>
+
+        {{ active_filter_chips(brand_filter, category_filter,
+             url_for('sale.list_sale', brand=''),
+             url_for('sale.list_sale', category='')) }}
 
         <div class="filter-row" style="gap: 20px;">
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">

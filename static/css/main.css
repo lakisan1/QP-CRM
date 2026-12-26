@@ -1161,6 +1161,25 @@ td img {
     box-shadow: var(--shadow-input);
 }
 
+.temp-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background-color: var(--bg-card);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.35;
+}
+
+.temp-count.has-items {
+    background-color: #e67e22;
+    color: #fff;
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    Device table, brand-panel layout (2026-12-10)
    The user asked for: BREND as a title, its categories as sub-headings and
@@ -1787,6 +1806,34 @@ label > .device-muted {
     margin-bottom: 10px;
 }
 
+.offer-site-picker {
+    width: 100%;
+    margin-top: 14px;
+    padding: 12px 14px;
+    box-sizing: border-box;
+    background-color: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--accent-primary);
+    border-radius: 10px;
+}
+
+.offer-site-picker label {
+    margin-bottom: 0;
+    font-weight: 600;
+}
+
+.offer-site-picker select {
+    margin: 6px 0 0;
+}
+
+.offer-site-picker-hint {
+    display: block;
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
    Offer form phase A (2026-12-13): section checklist, customer card,
    sticky save bar, sticky totals, inline validation, sticky add panel.
@@ -2313,6 +2360,14 @@ body:has(.offer-save-bar) {
 
 .temp-product form {
     margin-top: 10px;
+}
+
+.temp-product-hint {
+    display: block;
+    margin-top: 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.4;
 }
 
 @media (min-width: 1200px) {

@@ -171,10 +171,10 @@ def brand_category_filter_options(cur, brand="", category="", *,
 def name_or_alias_condition(alias, term, params):
     """Search by product name, alias, product code, or numeric product id.
 
-    Matching is done on the shared `norm()` key (casefolded, diacritics and
-    punctuation removed) on both sides, so "ee25" and "EE-25" both find the
-    product named "EE-E25".  Product codes are matched as a substring; a
-    purely numeric term also matches the exact internal id.
+    Matching is done on the shared `norm()` key (casefolded, diacritics,
+    punctuation and spaces removed) on both sides, so "ee25", "EE-25" and
+    "EE 25" all find the product named "EE-E25".  Product codes are matched
+    as a substring; a purely numeric term also matches the exact internal id.
 
     The EXISTS form cannot duplicate a row when several aliases match.  It is
     the read-time companion to resolve_name: searching the old name returns
@@ -183,7 +183,7 @@ def name_or_alias_condition(alias, term, params):
     term = (term or "").strip()
     if not term:
         return None
-    normalized = _sql_norm(term)
+    normalized = _sql_norm(term).replace(" ", "")
     if not normalized:
         # A punctuation-only query has no meaningful key; without this it
         # normalizes to "" and LIKE '%%' matches the whole catalogue.
@@ -192,10 +192,12 @@ def name_or_alias_condition(alias, term, params):
         "_", "\\_")
     pattern = f"%{escaped}%"
     conditions = [
-        f"norm({alias}.name) LIKE ? ESCAPE '\\'",
+        f"REPLACE(norm({alias}.name), ' ', '') LIKE ? ESCAPE '\\'",
         f"EXISTS (SELECT 1 FROM product_aliases pa "
-        f"WHERE pa.product_id = {alias}.id AND norm(pa.alias) LIKE ? ESCAPE '\\')",
-        f"norm(COALESCE({alias}.product_code, '')) LIKE ? ESCAPE '\\'",
+        f"WHERE pa.product_id = {alias}.id "
+        f"AND REPLACE(norm(pa.alias), ' ', '') LIKE ? ESCAPE '\\')",
+        f"REPLACE(norm(COALESCE({alias}.product_code, '')), ' ', '') "
+        f"LIKE ? ESCAPE '\\'",
     ]
     params.extend([pattern, pattern, pattern])
     if term.isdigit():

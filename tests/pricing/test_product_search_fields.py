@@ -149,16 +149,23 @@ def test_picker_search_ignores_case_and_punctuation():
             "ee25 zzsearchflex",
             "EE-25 ZZSEARCHFLEX",
             "eee25 zzsearchflex",
+            "EE E25 ZZSEARCHFLEX",
+            "ee 25 zzsearchflex",
             "ee25",
             "ZZFLEX-CODE25",
             "zzflexcode25",
+            "ZZFLEX CODE25",
         ):
             payload = client.get(
                 "/offer/api/products", query_string={"q": query},
             ).get_json()
             assert product_id in payload["ids"], query
 
-        for query in ("EE-25 ZZSEARCHFLEX", "ee25 zzsearchflex"):
+        for query in (
+            "EE-25 ZZSEARCHFLEX",
+            "ee25 zzsearchflex",
+            "EE E25 ZZSEARCHFLEX",
+        ):
             html = client.get(
                 "/pricing/products", query_string={"search": query},
             ).data.decode()

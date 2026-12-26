@@ -302,3 +302,39 @@ def test_contact_detail_frames_add_location_form_as_its_own_card():
     add_pos = html.index("Dodaj lokaciju")
     assert table_end < add_pos
     assert '</table>\n</div>\n\n<div class="card">\n    <h2 style="margin-top: 0;">Dodaj lokaciju</h2>' in html
+
+
+def test_contacts_list_is_wired_for_live_search():
+    client = login_client(app.test_client(), "admin")
+    html = client.get("/contacts/contacts").data.decode()
+
+    assert 'data-live-search="1"' in html
+    assert 'data-live-results="#live-results"' in html
+    assert 'data-live-count="#contact-total-count"' in html
+    assert 'id="contact-total-count"' in html
+    assert 'id="live-results"' in html
+    assert "/static/js/live_search.js" in html
+
+
+def test_contacts_partial_returns_only_the_result_fragment():
+    conn = get_db()
+    try:
+        conn.execute(
+            "INSERT INTO contacts (display_name, kind, archived) "
+            "VALUES ('ZZLIVE Contact', 'company', 0);")
+        conn.commit()
+    finally:
+        conn.close()
+
+    client = login_client(app.test_client(), "admin")
+    resp = client.get(
+        "/contacts/contacts",
+        query_string={"search": "ZZLIVE", "partial": "1"},
+    )
+    html = resp.data.decode()
+    assert resp.status_code == 200
+    assert "<html" not in html.lower()
+    assert 'id="live-results"' in html
+    assert 'data-total-count="1"' in html
+    assert "ZZLIVE Contact" in html
+    assert "Pretraži" not in html

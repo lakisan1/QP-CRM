@@ -1,4 +1,5 @@
 {% extends "pricing/base.html" %}
+{% from '_active_filter_chips.html' import active_filter_chips %}
 {% block title %}Products{% endblock %}
 {% block content %}
 <h1>{{ _('Products') }}</h1>
@@ -39,6 +40,10 @@
                 </div>
             </details>
         </div>
+
+        {{ active_filter_chips(brand_filter, category_filter,
+             url_for('pricing.list_products', brand=''),
+             url_for('pricing.list_products', category='')) }}
 
         <div class="filter-row" style="gap: 20px;">
             <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
@@ -82,6 +87,7 @@
             <input type="hidden" name="show_inactive_filter" value="1">
             <input type="hidden" name="with_action_filter" value="1">
             <input type="hidden" name="stale_price_filter" value="1">
+            <input type="hidden" name="temp_filter" value="1">
             <span class="itemtype-row-label">Ostalo:</span>
             <div class="itemtype-chips">
                 <label class="type-chip">
@@ -110,6 +116,15 @@
                     <span>Zastarela cena</span>
                 </label>
                 {% endif %}
+                <label class="type-chip temp-product-chip"
+                    title="Prikaži samo TEMP proizvode (dok ne dobiju pravi brend/kategoriju)">
+                    <input type="checkbox" name="temp" value="1"
+                           {% if temp_filter %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>TEMP
+                        <span class="temp-count{% if temp_count > 0 %} has-items{% endif %}">{{ temp_count }}</span>
+                    </span>
+                </label>
             </div>
         </div>
 

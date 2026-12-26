@@ -71,8 +71,9 @@ def list_contacts():
     contacts = [dict(c) for c in contacts]
     for c in contacts:
         c["roles"] = contact_service.roles_of(c["id"])
+    partial = request.args.get("partial") == "1"
     return render_template(
-        "contacts/list.html",
+        "contacts/_contacts_results.html" if partial else "contacts/list.html",
         contacts=contacts,
         search=search,
         show_archived=show_archived,

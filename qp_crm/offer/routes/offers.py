@@ -41,6 +41,37 @@ def _contact_prefill(contact):
     }
 
 
+def _append_offer_item(cur, offer_id, product_id, item_name,
+                       item_description, item_photo_path, quantity,
+                       unit_price, discount_percent):
+    """Append one snapshot line to an offer and close the ordinal gaps."""
+    line_net = quantity * unit_price * (1 - discount_percent)
+    cur.execute("""
+        SELECT COALESCE(MAX(line_order), 0) AS max_order
+        FROM offer_items
+        WHERE offer_id = ?;
+    """, (offer_id,))
+    row = cur.fetchone()
+    next_order = (row["max_order"] or 0) + 1
+
+    cur.execute("""
+        INSERT INTO offer_items (
+            offer_id, product_id, line_order,
+            item_name, item_description, item_photo_path,
+            quantity, unit_price, discount_percent, line_net
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    """, (
+        offer_id,
+        int(product_id) if product_id else None,
+        next_order,
+        item_name, item_description, item_photo_path,
+        quantity, unit_price, discount_percent, line_net
+    ))
+    renumber_offer_items(cur, offer_id)
+    return line_net
+
+
 def _is_ajax_header_save():
     """True for the offer form's background header save.
 
@@ -747,34 +778,11 @@ def edit_offer(offer_id):
             discount_percent_input = float(request.form.get("discount_percent") or 0)
             discount_percent = discount_percent_input / 100.0 if discount_percent_input else 0.0
 
-            line_net = quantity * unit_price * (1 - discount_percent)
-
-            # Determine line_order
-            cur.execute("""
-                SELECT COALESCE(MAX(line_order), 0) AS max_order
-                FROM offer_items
-                WHERE offer_id = ?;
-            """, (offer_id,))
-            row = cur.fetchone()
-            next_order = (row["max_order"] or 0) + 1
-
-            cur.execute("""
-                INSERT INTO offer_items (
-                    offer_id, product_id, line_order,
-                    item_name, item_description, item_photo_path,
-                    quantity, unit_price, discount_percent, line_net
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-            """, (
-                offer_id,
-                int(product_id) if product_id else None,
-                next_order,
-                item_name, item_description, item_photo_path,
-                quantity, unit_price, discount_percent, line_net
-            ))
             # MAX+1 appends after the largest historical ordinal; closing the
             # gaps keeps the displayed "BR." 1..n (see offer_service).
-            renumber_offer_items(cur, offer_id)
+            _append_offer_item(
+                cur, offer_id, product_id, item_name, item_description,
+                item_photo_path, quantity, unit_price, discount_percent)
             conn.commit()
 
             # totals in DB
@@ -791,29 +799,63 @@ def edit_offer(offer_id):
             new_desc = (request.form.get("new_product_desc") or "").strip()
 
             new_prod_id = None
+            if not new_name:
+                conn.close()
+                session["error_message"] = "Naziv novog proizvoda je obavezan."
+                return redirect(url_for("offer.edit_offer", offer_id=offer_id))
 
-            if new_name:
-                # Check if product with same name already exists (case-insensitive)
+            # Check if product with same name already exists (case-insensitive)
+            cur.execute("""
+                SELECT id
+                FROM products
+                WHERE name = ? COLLATE NOCASE;
+            """, (new_name,))
+            existing = cur.fetchone()
+
+            if existing:
+                new_prod_id = existing["id"]
+            else:
                 cur.execute("""
-                    SELECT id
-                    FROM products
-                    WHERE name = ? COLLATE NOCASE;
-                """, (new_name,))
-                existing = cur.fetchone()
+                    INSERT INTO products (name, brand, category, description,
+                                          item_type, tracking_regime)
+                    VALUES (?, ?, ?, ?, 'proizvod', ?);
+                """, (new_name, "TEMP", "TEMP", new_desc,
+                      TRACKING_BY_ITEM_TYPE["proizvod"]))
+                new_prod_id = cur.lastrowid
 
-                if existing:
-                    new_prod_id = existing["id"]
-                else:
-                    cur.execute("""
-                        INSERT INTO products (name, brand, category, description,
-                                              item_type, tracking_regime)
-                        VALUES (?, ?, ?, ?, 'proizvod', ?);
-                    """, (new_name, "TEMP", "TEMP", new_desc,
-                          TRACKING_BY_ITEM_TYPE["proizvod"]))
-                    conn.commit()
-                    new_prod_id = cur.lastrowid
+            # "Kreiraj i dodaj" also appends the product to THIS offer. The
+            # quantity/price/discount come from the add-item form above (the
+            # temp form carries hidden copies); a blank price falls back to
+            # the product's latest price, or 0 for a brand-new TEMP product.
+            cur.execute("SELECT * FROM products WHERE id = ?;", (new_prod_id,))
+            new_product = cur.fetchone()
+            quantity = float(request.form.get("quantity") or 1)
+            unit_price_input = (request.form.get("unit_price") or "").strip()
+            if unit_price_input:
+                unit_price = float(unit_price_input)
+            else:
+                cur.execute("""
+                    SELECT final_price
+                    FROM prices
+                    WHERE product_id = ?
+                      AND date <= local_today()
+                    ORDER BY date DESC, id DESC
+                    LIMIT 1;
+                """, (new_prod_id,))
+                pr = cur.fetchone()
+                unit_price = float(pr["final_price"]) if pr and pr["final_price"] is not None else 0.0
+            discount_percent_input = float(request.form.get("discount_percent") or 0)
+            discount_percent = discount_percent_input / 100.0 if discount_percent_input else 0.0
 
+            _append_offer_item(
+                cur, offer_id, new_prod_id, new_product["name"],
+                new_product["description"] or "", new_product["photo_path"],
+                quantity, unit_price, discount_percent)
+            conn.commit()
+            recalc_totals(offer_id)
             conn.close()
+            return redirect(url_for("offer.edit_offer", offer_id=offer_id,
+                                    saved=1))
 
         elif action == "delete_item":
             item_id = int(request.form.get("item_id"))

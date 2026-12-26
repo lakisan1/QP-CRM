@@ -1,0 +1,12 @@
+{% macro active_filter_chips(brand_filter, category_filter, clear_brand_url, clear_category_url) %}
+{% if brand_filter or category_filter %}
+<div class="filter-chips">
+    {% if brand_filter %}
+    <a class="filter-chip" href="{{ clear_brand_url }}">Brend: {{ brand_filter }} <span>✕</span></a>
+    {% endif %}
+    {% if category_filter %}
+    <a class="filter-chip" href="{{ clear_category_url }}">Kategorija: {{ category_filter }} <span>✕</span></a>
+    {% endif %}
+</div>
+{% endif %}
+{% endmacro %}

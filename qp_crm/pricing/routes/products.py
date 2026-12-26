@@ -27,6 +27,11 @@ from ..app import (
     save_product_image,
 )
 
+TEMP_PRODUCT_SQL = (
+    "(UPPER(TRIM(COALESCE(p.brand, ''))) = 'TEMP' OR "
+    "UPPER(TRIM(COALESCE(p.category, ''))) = 'TEMP')"
+)
+
 # ---------- PRODUCT TRACKING HELPERS (P5-T5) ----------
 # The products tracking columns are opt-in (schema P5-T1): a row created
 # without any tracking field must land on the column default
@@ -456,6 +461,7 @@ def list_products():
         session.pop("products_filter_show_inactive", None)
         session.pop("products_filter_with_action", None)
         session.pop("products_filter_stale_price", None)
+        session.pop("products_filter_temp", None)
         session.pop("products_filter_status", None)
         return redirect(url_for("pricing.list_products"))
 
@@ -528,6 +534,14 @@ def list_products():
     else:
         with_action = session.get("products_filter_with_action", "") == "1"
 
+    temp_requested = request.args.get("temp") == "1"
+    if (request.args.get("temp_filter") == "1"
+            or request.args.get("temp") is not None):
+        temp_filter = temp_requested
+        session["products_filter_temp"] = "1" if temp_filter else ""
+    else:
+        temp_filter = session.get("products_filter_temp", "") == "1"
+
     stale_price_requested = request.args.get("stale_price") == "1"
     if (request.args.get("stale_price_filter") == "1"
             or request.args.get("stale_price") is not None):
@@ -554,6 +568,13 @@ def list_products():
                                 include_inactive=show_inactive))
     session["products_filter_brand"] = brand_filter
     session["products_filter_category"] = category_filter
+
+    cur.execute(
+        "SELECT COUNT(*) FROM products p "
+        "WHERE p.merged_into IS NULL AND p.status <> 'neaktivan' AND "
+        + TEMP_PRODUCT_SQL
+    )
+    temp_count = cur.fetchone()[0]
 
     # Fetch default items per page
     cur.execute("SELECT value FROM global_settings WHERE key = 'default_items_per_page';")
@@ -623,6 +644,11 @@ def list_products():
         if condition:
             where_clauses.append(condition)
             params.extend(stale_params)
+    if temp_filter:
+        where_clauses.append(TEMP_PRODUCT_SQL)
+        # An archived TEMP product is no longer TEMP; keep it out even when
+        # "show inactive" is enabled.
+        where_clauses.append("p.status <> 'neaktivan'")
     if where_clauses:
         where_stmt = " WHERE " + " AND ".join(where_clauses)
         count_query += where_stmt
@@ -654,6 +680,8 @@ def list_products():
         "stale_price_filter": stale_price_filter,
         "stale_price_enabled": stale_price_enabled,
         "stale_price_cutoff": stale_price_cutoff,
+        "temp_filter": temp_filter,
+        "temp_count": temp_count,
         "item_type_selected": item_type_selected,
         "no_cost_filter": no_cost_filter,
         "current_page": page,
