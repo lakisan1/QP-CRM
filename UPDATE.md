@@ -107,6 +107,48 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.8.1)
+
+No manual database migration is required.
+
+### Products and search
+
+- Product search now ignores spaces as well as case, diacritics and
+  punctuation, so `test 12` finds `test1209` and `EE E25` finds `EE-E25`.
+- Product code labels are now **Šifra** / **Šifra proizvoda** (product list,
+  edit form, price history, Sale and pickers); the internal database id is no
+  longer shown as an ID.
+- On the Products list, next to **Zastarela cena**, there is a new **TEMP**
+  filter with a live count. The count is orange while there are active TEMP
+  products and neutral at zero. A product leaves the filter after it gets a
+  real brand/category or is archived.
+- Selected brand/category filters now appear as removable chips on Products,
+  Quick Update and Sale, matching the offer form.
+- Required field labels are red only while empty; once filled they turn
+  neutral, as on the price form.
+
+### Contacts (Imenik)
+
+- The Imenik search now refreshes the list and result count after at least
+  three characters are typed, without pressing Enter or the search button.
+
+### Offers
+
+- The customer location picker is visible under the customer picker when the
+  selected customer has two or more locations. It also loads and preselected
+  on existing offers, and a location change updates the address snapshot
+  before auto-save.
+- **Novi proizvod (TEMP)** now really adds the created/reused product to the
+  current offer, using the quantity, price and discount from the add-item
+  form.
+- The printed offer summary hides the global discount row when the discount
+  is 0%. The active custom PDF template on this installation was updated too.
+  If another installation uses an old custom template, apply the same
+  `{% if offer.discount_percent and offer.discount_percent > 0 %}` condition
+  around its summary discount row.
+
+---
+
 ## First run after this update (v1.8.0)
 
 No manual database migration is required.
