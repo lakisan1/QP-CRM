@@ -5,9 +5,10 @@
         <tr>
             <th>Proizvod</th>
             <th>Na stanju</th>
-            <th>Zaduženo</th>
-            <th>U dolasku</th>
+            <th>Potražnja</th>
+            <th>Naručeno</th>
             <th>Nedostaje</th>
+            <th>Treba još</th>
         </tr>
     </thead>
     <tbody>
@@ -27,9 +28,10 @@
             <td>{{ '%g'|format(p.obligations) }}</td>
             <td>{{ '%g'|format(p.incoming) }}</td>
             <td>{% if p.shortage > 0 %}<span class="stock-pill warn">{{ '%g'|format(p.shortage) }}</span>{% else %}—{% endif %}</td>
+            <td>{% if p.shortage > 0 %}<span class="stock-pill warn">Da — još {{ '%g'|format(p.shortage) }}</span>{% else %}Ne{% endif %}</td>
         </tr>
     {% else %}
-        <tr><td colspan="5" class="stock-muted">Nema proizvoda za izabrane filtere.</td></tr>
+        <tr><td colspan="6" class="stock-muted">Nema proizvoda za izabrane filtere.</td></tr>
     {% endfor %}
     </tbody>
 </table>

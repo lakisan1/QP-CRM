@@ -312,3 +312,24 @@ def test_manager_live_search_filters_and_excludes_non_warehouse_products():
     body = only_products.get_data(as_text=True)
     assert f"{prefix} Active" in body
     assert f"{prefix} Part" not in body
+
+
+def test_manager_product_shows_shortage_warning_and_coverage_row():
+    client = _client()
+    customer = _contact("TEST UI SHORTAGE CUSTOMER")
+    product = _product("serialized")
+    ok, obligation_id = stock.create_obligation(product, 4, customer)
+    assert ok, obligation_id
+    html = client.get(f"/warehouse/manager/product/{product}").get_data(as_text=True)
+    assert "Potražnja nije pokrivena" in html
+    assert "Treba još naručiti" in html
+    assert "Nedostaje još 4" in html
+    token = csrf_token_for(client)
+    response = client.post(
+        f"/warehouse/manager/obligation/{obligation_id}/ordered",
+        data={"_csrf_token": token},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert "ne može označiti kao naručeno" in response.get_data(as_text=True)
+    assert stock.get_obligation(obligation_id)["state"] == "open"

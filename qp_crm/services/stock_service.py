@@ -485,53 +485,56 @@ def product_history(product_id, limit=500):
         conn.close()
 
 
+def _product_summary(cur, product_id):
+    product = cur.execute(
+        "SELECT id, name, tracking_regime FROM products WHERE id = ?;",
+        (product_id,),
+    ).fetchone()
+    if product is None:
+        return None
+    if product["tracking_regime"] == "serialized":
+        stock = cur.execute(
+            "SELECT COUNT(*) AS n FROM stock_units WHERE product_id = ? "
+            "AND status = 'in_stock' AND location_kind IN ('warehouse','employee');",
+            (product_id,),
+        ).fetchone()["n"]
+    elif product["tracking_regime"] == "qty":
+        stock = cur.execute(
+            "SELECT COALESCE(SUM(qty), 0) AS n FROM stock_balances "
+            "WHERE product_id = ?;", (product_id,),
+        ).fetchone()["n"]
+    else:
+        stock = 0
+    obligations = cur.execute(
+        "SELECT COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS n "
+        "FROM stock_obligations WHERE product_id = ? "
+        "AND (qty - delivered_qty - returned_qty) > 0;",
+        (product_id,),
+    ).fetchone()["n"]
+    incoming = cur.execute(
+        "SELECT COALESCE(SUM(qty - received_qty), 0) AS n FROM stock_orders "
+        "WHERE product_id = ? AND cancelled_at IS NULL "
+        "AND received_qty < qty;", (product_id,),
+    ).fetchone()["n"]
+    stock = float(stock)
+    obligations = float(obligations)
+    incoming = float(incoming)
+    return {
+        "product_id": product_id,
+        "name": product["name"],
+        "tracking_regime": product["tracking_regime"],
+        "stock": stock,
+        "obligations": obligations,
+        "incoming": incoming,
+        "shortage": max(0.0, obligations - stock - incoming),
+        "free": stock - obligations,
+    }
+
+
 def product_summary(product_id):
     conn = get_db()
     try:
-        cur = conn.cursor()
-        product = cur.execute(
-            "SELECT id, name, tracking_regime FROM products WHERE id = ?;",
-            (product_id,),
-        ).fetchone()
-        if product is None:
-            return None
-        if product["tracking_regime"] == "serialized":
-            stock = cur.execute(
-                "SELECT COUNT(*) AS n FROM stock_units WHERE product_id = ? "
-                "AND status = 'in_stock' AND location_kind IN ('warehouse','employee');",
-                (product_id,),
-            ).fetchone()["n"]
-        elif product["tracking_regime"] == "qty":
-            stock = cur.execute(
-                "SELECT COALESCE(SUM(qty), 0) AS n FROM stock_balances "
-                "WHERE product_id = ?;", (product_id,),
-            ).fetchone()["n"]
-        else:
-            stock = 0
-        obligations = cur.execute(
-            "SELECT COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS n "
-            "FROM stock_obligations WHERE product_id = ? "
-            "AND (qty - delivered_qty - returned_qty) > 0;",
-            (product_id,),
-        ).fetchone()["n"]
-        incoming = cur.execute(
-            "SELECT COALESCE(SUM(qty - received_qty), 0) AS n FROM stock_orders "
-            "WHERE product_id = ? AND cancelled_at IS NULL "
-            "AND received_qty < qty;", (product_id,),
-        ).fetchone()["n"]
-        stock = float(stock)
-        obligations = float(obligations)
-        incoming = float(incoming)
-        return {
-            "product_id": product_id,
-            "name": product["name"],
-            "tracking_regime": product["tracking_regime"],
-            "stock": stock,
-            "obligations": obligations,
-            "incoming": incoming,
-            "shortage": max(0.0, obligations - stock - incoming),
-            "free": stock - obligations,
-        }
+        return _product_summary(conn.cursor(), product_id)
     finally:
         conn.close()
 
@@ -889,7 +892,16 @@ def mark_obligation_ordered(obligation_id, ordered_at=None):
     conn = get_db()
     try:
         cur = conn.cursor()
-        _obligation_by_id(cur, obligation_id)
+        obligation = _obligation_by_id(cur, obligation_id)
+        summary = _product_summary(cur, obligation["product_id"])
+        if summary is not None and summary["shortage"] > 0:
+            raise StockError(
+                "Zaduženje se ne može označiti kao naručeno — potražnja "
+                f"nije pokrivena. Nedostaje još {summary['shortage']:g} "
+                f"(potražnja {summary['obligations']:g}, na stanju "
+                f"{summary['stock']:g}, naručeno {summary['incoming']:g}). "
+                "Dodaj porudžbinu pre označavanja."
+            )
         cur.execute(
             "UPDATE stock_obligations SET state = 'ordered', "
             "ordered_at = COALESCE(?, ordered_at) WHERE id = ?;",

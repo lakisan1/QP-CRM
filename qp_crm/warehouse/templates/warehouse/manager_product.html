@@ -16,12 +16,35 @@
     </div>
 </div>
 {{ manager_tabs() }}
-<div class="stock-grid">
-    <div class="card"><div class="stock-muted">Na stanju</div><div class="stock-number">{{ '%g'|format(summary.stock) }}</div></div>
-    <div class="card"><div class="stock-muted">Zaduženo</div><div class="stock-number">{{ '%g'|format(summary.obligations) }}</div></div>
-    <div class="card"><div class="stock-muted">U dolasku</div><div class="stock-number">{{ '%g'|format(summary.incoming) }}</div></div>
-    <div class="card"><div class="stock-muted">Nedostaje</div><div class="stock-number">{{ '%g'|format(summary.shortage) }}</div></div>
+<div class="stock-section" style="margin-top:14px;">
+    <table class="stock-table">
+        <thead>
+            <tr>
+                <th>Na stanju</th>
+                <th>Potražnja</th>
+                <th>Naručeno (u dolasku)</th>
+                <th>Nedostaje</th>
+                <th>Treba još naručiti</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><span class="stock-number">{{ '%g'|format(summary.stock) }}</span></td>
+                <td><span class="stock-number">{{ '%g'|format(summary.obligations) }}</span></td>
+                <td><span class="stock-number">{{ '%g'|format(summary.incoming) }}</span></td>
+                <td>{% if summary.shortage > 0 %}<span class="stock-pill warn">{{ '%g'|format(summary.shortage) }}</span>{% else %}0{% endif %}</td>
+                <td>{% if summary.shortage > 0 %}<span class="stock-pill warn">Da — još {{ '%g'|format(summary.shortage) }}</span>{% else %}Ne{% endif %}</td>
+            </tr>
+        </tbody>
+    </table>
 </div>
+
+{% if summary.shortage > 0 %}
+<div class="stock-alert warn">
+    <strong>Potražnja nije pokrivena.</strong> Nedostaje još {{ '%g'|format(summary.shortage) }}.
+    Dodaj porudžbinu — zaduženje se ne može označiti kao naručeno dok je manjak.
+</div>
+{% endif %}
 
 <div class="stock-split" style="margin-top:16px;">
     <div class="card">

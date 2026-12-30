@@ -375,3 +375,27 @@ def test_product_merge_moves_v2_stock_references_and_combines_balance():
                 (target,)).fetchone()[0] > 0
     finally:
         conn.close()
+
+
+def test_mark_obligation_ordered_requires_full_coverage():
+    customer = _contact("TEST ORDER COVERAGE CUSTOMER", "client")
+    product = _product("serialized")
+    ok, obligation_id = stock.create_obligation(product, 4, customer)
+    assert ok, obligation_id
+
+    ok, message = stock.mark_obligation_ordered(obligation_id)
+    assert not ok
+    assert "Nedostaje još" in message
+    assert stock.get_obligation(obligation_id)["state"] == "open"
+
+    ok, message = stock.create_order(product, 3)
+    assert ok, message
+    ok, message = stock.mark_obligation_ordered(obligation_id)
+    assert not ok
+    assert "Nedostaje još 1" in message
+
+    ok, message = stock.create_order(product, 1)
+    assert ok, message
+    ok, message = stock.mark_obligation_ordered(obligation_id)
+    assert ok, message
+    assert stock.get_obligation(obligation_id)["state"] == "ordered"

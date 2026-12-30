@@ -44,5 +44,7 @@
 .stock-pill.ok { background: rgba(46, 204, 113, .16); color: #2ecc71; }
 .stock-inline-form { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .stock-serial-hint { min-height: 18px; font-size: 12px; color: var(--text-muted); }
+.stock-alert { margin-top: 12px; padding: 10px 14px; border-radius: 8px; border-left: 4px solid var(--accent-primary); background: var(--bg-input); color: var(--text-main); font-size: 14px; }
+.stock-alert.warn { border-left-color: var(--accent-danger); background: rgba(231, 76, 60, .12); }
 .stock-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 800px) { .stock-split { grid-template-columns: 1fr; } }
