@@ -28,7 +28,7 @@
             </label>
             {% endif %}
             <label>Količina *
-                <input type="number" name="qty" step="0.01" min="0.01"
+                <input type="number" name="qty" step="1" min="1"
                        value="{{ '%g'|format(obligation.qty - obligation.delivered_qty - obligation.returned_qty) if obligation else '' }}" required>
             </label>
             <label>Izvorna lokacija *

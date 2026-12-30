@@ -96,6 +96,10 @@ def test_worker_new_stock_and_manager_product_detail():
     body = client.get(f"/warehouse/manager/product/{product}").get_data(as_text=True)
     assert "Dodaj zaduženje" in body
     assert "Dodaj porudžbinu" in body
+    assert 'class="stock-form-grid cols-3"' in body
+    assert 'class="stock-form-grid cols-2"' in body
+    assert 'name="qty" step="1" min="1"' in body
+    assert 'step="0.01"' not in body
 
     token = csrf_token_for(client)
     response = client.post(

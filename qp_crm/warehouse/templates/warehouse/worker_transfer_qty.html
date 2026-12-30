@@ -13,7 +13,7 @@
                         data-stock-products-url="{{ url_for('warehouse.api_products') }}" required></select>
             </label>
             <label>Količina *
-                <input type="number" name="qty" step="0.01" min="0.01" required>
+                <input type="number" name="qty" step="1" min="1" required>
             </label>
             <label>Sa lokacije *
                 <select name="from_location" required>

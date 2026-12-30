@@ -22,7 +22,7 @@
                 </select>
             </label>
             <label>Količina koja stiže *
-                <input type="number" name="qty" step="0.01" min="0.01" value="{{ '%g'|format(remaining) }}" required>
+                <input type="number" name="qty" step="1" min="1" value="{{ '%g'|format(remaining) }}" required>
             </label>
             {% if product.tracking_regime == 'serialized' %}
             <label class="stock-full">Serijski brojevi (jedan po liniji) *

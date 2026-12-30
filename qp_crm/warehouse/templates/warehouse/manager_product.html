@@ -28,13 +28,13 @@
         <h2>Dodaj zaduženje</h2>
         <form method="post" action="{{ url_for('warehouse.manager_add_obligation', product_id=product.id) }}">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-            <div class="stock-form-grid">
+            <div class="stock-form-grid cols-3">
                 <label>Kupac *
                     <select name="customer_contact_id" id="obligation-customer" data-stock-contacts
                             data-stock-contacts-url="{{ url_for('warehouse.api_contacts') }}" required></select>
                 </label>
                 <label>Količina *
-                    <input type="number" name="qty" step="0.01" min="0.01" required>
+                    <input type="number" name="qty" step="1" min="1" required>
                 </label>
                 <label>Plaćanje *
                     <select name="payment_status" required>
@@ -54,9 +54,9 @@
         <h2>Dodaj porudžbinu / turu</h2>
         <form method="post" action="{{ url_for('warehouse.manager_add_order', product_id=product.id) }}">
             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-            <div class="stock-form-grid">
+            <div class="stock-form-grid cols-2">
                 <label>Količina *
-                    <input type="number" name="qty" step="0.01" min="0.01" required>
+                    <input type="number" name="qty" step="1" min="1" required>
                 </label>
                 <label>Očekivano pristizanje
                     <input type="date" name="expected_at">

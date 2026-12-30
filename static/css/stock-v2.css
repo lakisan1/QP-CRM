@@ -8,15 +8,35 @@
 .stock-action-card { display: block; padding: 16px; border: 1px solid var(--border-color, #333); border-radius: 10px; text-decoration: none; color: inherit; background: var(--bg-card, var(--bg-input)); }
 .stock-action-card:hover { text-decoration: none; opacity: .9; }
 .stock-action-title { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
-.stock-section { margin-top: 20px; }
-.stock-section h2 { font-size: 18px; margin-bottom: 8px; }
-.stock-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }
-.stock-form-grid label { display: flex; flex-direction: column; gap: 5px; }
+.stock-section {
+    margin-top: 20px;
+    padding: 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-main, 10px);
+    box-shadow: var(--shadow-card, none);
+}
+.stock-section h2 { font-size: 18px; margin-top: 0; margin-bottom: 8px; }
+.stock-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.stock-form-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stock-form-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.stock-form-grid > * { min-width: 0; }
+.stock-form-grid label { display: block; margin-bottom: 0; }
+.stock-form-grid label > input,
+.stock-form-grid label > select,
+.stock-form-grid label > textarea,
+.stock-form-grid label > .ts-wrapper { margin-top: 6px; margin-bottom: 0; }
 .stock-form-grid .stock-full { grid-column: 1 / -1; }
+@media (max-width: 760px) {
+    .stock-form-grid.cols-3,
+    .stock-form-grid.cols-2 { grid-template-columns: 1fr; }
+}
 .stock-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .stock-table { width: 100%; border-collapse: collapse; }
 .stock-table th, .stock-table td { padding: 8px 6px; border-bottom: 1px solid var(--border-color, #333); text-align: left; vertical-align: middle; }
-.stock-table th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.stock-table th { color: var(--text-muted); font-size: 12px; font-weight: 600; background: var(--bg-input); }
+.stock-table th:first-child { border-top-left-radius: 6px; }
+.stock-table th:last-child { border-top-right-radius: 6px; }
 .stock-number { font-size: 20px; font-weight: 700; }
 .stock-subtabs { margin: 8px 0 14px; }
 .stock-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--bg-input); color: var(--text-muted); }

@@ -223,7 +223,7 @@
                     <input type="hidden" name="obligation_id" value="{{ o.id }}">
                     <input type="hidden" name="product_id" value="{{ o.product_id }}">
                     <input type="hidden" name="customer_contact_id" value="{{ contact.id }}">
-                    <input type="number" name="qty" step="0.01" min="0.01"
+                    <input type="number" name="qty" step="1" min="1"
                            max="{{ '%g'|format(o.delivered_qty) }}"
                            value="{{ '%g'|format(o.delivered_qty) }}" required style="width:80px;">
                     <select name="location" required style="min-width:130px;">
