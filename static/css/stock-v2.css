@@ -8,6 +8,10 @@
 .stock-action-card { display: block; padding: 16px; border: 1px solid var(--border-color, #333); border-radius: 10px; text-decoration: none; color: inherit; background: var(--bg-card, var(--bg-input)); }
 .stock-action-card:hover { text-decoration: none; opacity: .9; }
 .stock-action-title { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+.stock-action-groups { display: flex; flex-direction: column; gap: 26px; }
+.stock-action-group h2 { font-size: 18px; margin: 0 0 10px; padding-left: 10px; border-left: 4px solid var(--accent-primary); }
+.stock-action-group h3 { font-size: 16px; margin: 0 0 8px; color: var(--text-main); }
+.stock-action-list { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .stock-section {
     margin-top: 20px;
     padding: 16px;

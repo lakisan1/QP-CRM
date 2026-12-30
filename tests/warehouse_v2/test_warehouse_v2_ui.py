@@ -87,6 +87,15 @@ def test_new_tabs_and_empty_forms_render():
         response = client.get(path)
         assert response.status_code == 200, path
         assert "Magacin" in response.get_data(as_text=True), path
+        if path == "/warehouse/worker/":
+            body = response.get_data(as_text=True)
+            assert body.index(">Ulaz<") < body.index(">Izlaz<") < body.index(">Interni prenos<")
+            assert "Novo na stanje" in body
+            assert "Prijem po porudžbini" in body
+            assert "Uvezi postojeći" in body
+            assert "Povrat od kupca" in body
+            assert "Isporuka kupcu" in body
+            assert "Premeštanje" in body
 
 
 def test_worker_new_stock_and_manager_product_detail():
