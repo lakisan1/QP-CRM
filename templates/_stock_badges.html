@@ -1,0 +1,3 @@
+{% macro payment_pill(status, labels) -%}
+<span class="stock-payment-pill {{ status }}">{{ labels.get(status, status) }}</span>
+{%- endmacro %}

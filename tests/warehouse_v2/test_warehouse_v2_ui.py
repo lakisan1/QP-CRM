@@ -324,6 +324,9 @@ def test_manager_product_shows_shortage_warning_and_coverage_row():
     assert "Potražnja nije pokrivena" in html
     assert "Treba još naručiti" in html
     assert "Nedostaje još 4" in html
+    assert "stock-payment-pill unpaid" in html
+    assert '>Plaćanje</button>' not in html
+    assert 'href="/warehouse/worker/order/' not in html
     token = csrf_token_for(client)
     response = client.post(
         f"/warehouse/manager/obligation/{obligation_id}/ordered",

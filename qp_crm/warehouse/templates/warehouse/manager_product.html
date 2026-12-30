@@ -2,6 +2,7 @@
 {% block title %}{{ product.name }} — Menadžer{% endblock %}
 {% block content %}
 {% from '_stock_subnav.html' import manager_tabs with context %}
+{% from '_stock_badges.html' import payment_pill %}
 <div class="stock-head">
     <div>
         <h1>{{ product.name }}</h1>
@@ -104,7 +105,7 @@
                 <td>{{ '%g'|format(o.qty) }}</td>
                 <td>{{ '%g'|format(o.remaining) }}</td>
                 <td>{{ stock_obligation_state_labels.get(o.state, o.state) }}</td>
-                <td>{{ payment_status_labels.get(o.payment_status, o.payment_status) }}</td>
+                <td>{{ payment_pill(o.payment_status, payment_status_labels) }}</td>
                 <td>
                     {% if o.state != 'ordered' and o.remaining > 0 %}
                     <form method="post" action="{{ url_for('warehouse.manager_obligation_ordered', obligation_id=o.id) }}" class="stock-inline-form">
@@ -114,12 +115,11 @@
                     {% endif %}
                     <form method="post" action="{{ url_for('warehouse.manager_obligation_payment', obligation_id=o.id) }}" class="stock-inline-form">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                        <select name="payment_status">
+                        <select name="payment_status" onchange="this.form.submit()">
                             {% for value, label in payment_values %}
                             <option value="{{ value }}" {{ 'selected' if o.payment_status == value }}>{{ label }}</option>
                             {% endfor %}
                         </select>
-                        <button class="btn btn-secondary" type="submit">Plaćanje</button>
                     </form>
                 </td>
             </tr>
@@ -133,7 +133,7 @@
 <div class="stock-section">
     <h2>Porudžbine / ture</h2>
     <table class="stock-table">
-        <thead><tr><th>Naručeno</th><th>Očekivano</th><th>Količina</th><th>Primljeno</th><th>Preostalo</th><th></th></tr></thead>
+        <thead><tr><th>Naručeno</th><th>Očekivano</th><th>Količina</th><th>Primljeno</th><th>Preostalo</th></tr></thead>
         <tbody>
         {% for o in orders %}
             <tr>
@@ -142,14 +142,9 @@
                 <td>{{ '%g'|format(o.qty) }}</td>
                 <td>{{ '%g'|format(o.received_qty) }}</td>
                 <td>{{ '%g'|format(o.remaining) }}</td>
-                <td>
-                    {% if o.remaining > 0 and not o.cancelled_at %}
-                    <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_receive_order', order_id=o.id) }}">Prijem</a>
-                    {% endif %}
-                </td>
             </tr>
         {% else %}
-            <tr><td colspan="6" class="stock-muted">Nema porudžbina.</td></tr>
+            <tr><td colspan="5" class="stock-muted">Nema porudžbina.</td></tr>
         {% endfor %}
         </tbody>
     </table>

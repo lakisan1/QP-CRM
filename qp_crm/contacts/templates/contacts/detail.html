@@ -1,5 +1,6 @@
 {% extends "contacts/base.html" %}
 {% from "contacts/_badges.html" import role_badges, kind_badge with context %}
+{% from '_stock_badges.html' import payment_pill %}
 {% from '_pager.html' import pager %}
 {% block title %}{{ contact.display_name }}{% endblock %}
 
@@ -213,7 +214,7 @@
             <td>{{ '%g'|format(o.delivered_qty) }}</td>
             <td>{{ '%g'|format(o.remaining) }}</td>
             <td>{{ stock_obligation_state_labels.get(o.state, o.state) }}</td>
-            <td>{{ payment_status_labels.get(o.payment_status, o.payment_status) }}</td>
+            <td>{{ payment_pill(o.payment_status, payment_status_labels) }}</td>
             <td>
                 {% if o.tracking_regime == 'qty' and o.delivered_qty > 0 and stock_locations %}
                 <form method="post" action="{{ url_for('warehouse.service_return_quantity') }}"

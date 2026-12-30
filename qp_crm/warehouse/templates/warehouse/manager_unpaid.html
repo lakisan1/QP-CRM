@@ -2,6 +2,7 @@
 {% block title %}Isporučeno neplaćeno — Magacin{% endblock %}
 {% block content %}
 {% from '_stock_subnav.html' import manager_tabs with context %}
+{% from '_stock_badges.html' import payment_pill %}
 <div class="stock-head">
     <div>
         <h1>Isporučeno neplaćeno</h1>
@@ -18,17 +19,16 @@
             <td><a href="{{ url_for('warehouse.manager_product', product_id=u.product_id) }}">{{ u.serial_number }}</a></td>
             <td>{{ u.product_name or '' }}</td>
             <td>{{ u.customer_name or '' }}</td>
-            <td>{{ payment_status_labels.get(u.payment_status, u.payment_status) }}</td>
+            <td>{{ payment_pill(u.payment_status, payment_status_labels) }}</td>
             <td>
                 <form method="post" action="{{ url_for('warehouse.manager_obligation_payment', obligation_id=u.linked_obligation_id) }}" class="stock-inline-form">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="next" value="{{ request.full_path }}">
-                    <select name="payment_status">
+                    <select name="payment_status" onchange="this.form.submit()">
                         {% for value, label in payment_values %}
                         <option value="{{ value }}" {{ 'selected' if u.payment_status == value }}>{{ label }}</option>
                         {% endfor %}
                     </select>
-                    <button class="btn btn-primary" type="submit">Sačuvaj</button>
                 </form>
             </td>
         </tr>
@@ -46,17 +46,16 @@
             <td><a href="{{ url_for('warehouse.manager_product', product_id=o.product_id) }}">{{ o.product_name or '' }}</a></td>
             <td>{{ o.customer_name or '' }}</td>
             <td>{{ '%g'|format(o.delivered_qty) }}</td>
-            <td>{{ payment_status_labels.get(o.payment_status, o.payment_status) }}</td>
+            <td>{{ payment_pill(o.payment_status, payment_status_labels) }}</td>
             <td>
                 <form method="post" action="{{ url_for('warehouse.manager_obligation_payment', obligation_id=o.id) }}" class="stock-inline-form">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="next" value="{{ request.full_path }}">
-                    <select name="payment_status">
+                    <select name="payment_status" onchange="this.form.submit()">
                         {% for value, label in payment_values %}
                         <option value="{{ value }}" {{ 'selected' if o.payment_status == value }}>{{ label }}</option>
                         {% endfor %}
                     </select>
-                    <button class="btn btn-primary" type="submit">Sačuvaj</button>
                 </form>
             </td>
         </tr>
