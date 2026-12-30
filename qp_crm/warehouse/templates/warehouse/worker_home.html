@@ -10,100 +10,80 @@
 </div>
 {{ worker_tabs() }}
 
-<div class="stock-action-groups">
-    <section class="stock-action-group">
-        <h2>Ulaz</h2>
-        <div class="stock-action-list">
-            <a class="stock-action-card" href="{{ url_for('warehouse.worker_in_new') }}">
-                <div class="stock-action-title">Novo na stanje</div>
-                <div class="stock-muted">Prijem uređaja ili količine na lokaciju.</div>
-            </a>
-            <a class="stock-action-card" href="#open-orders">
-                <div class="stock-action-title">Prijem po porudžbini</div>
-                <div class="stock-muted">Otvorene ture koje još nisu stigle.</div>
-            </a>
-            <a class="stock-action-card" href="{{ url_for('warehouse.worker_import_existing') }}">
-                <div class="stock-action-title">Uvezi postojeći</div>
-                <div class="stock-muted">Uređaj koji je kupac već imao pre sistema.</div>
-            </a>
-            <div class="stock-action-card">
-                <div class="stock-action-title">Povrat od kupca</div>
-                <div class="stock-muted">
-                    <a href="{{ url_for('warehouse.worker_return_unit') }}">Uređaj (servis / trajno)</a> ·
-                    <a href="{{ url_for('warehouse.worker_return_qty') }}">Količina (trajno)</a>
-                </div>
-            </div>
-        </div>
+<div class="card">
+    <h2>Ulaz</h2>
+    <div class="stock-actions" style="margin-top:0;">
+        <a class="btn btn-success" href="{{ url_for('warehouse.worker_in_new') }}">Novo na stanje</a>
+        <a class="btn btn-secondary" href="#open-orders">Prijem po porudžbini</a>
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_import_existing') }}">Uvezi postojeći</a>
+    </div>
 
-        <div class="stock-section" id="open-orders">
-            <h3>Porudžbine u dolasku</h3>
-            <table class="stock-table">
-                <thead><tr><th>Proizvod</th><th>Još čeka</th><th>Očekivano</th><th></th></tr></thead>
-                <tbody>
-                {% for o in orders %}
-                    <tr>
-                        <td>{{ o.product_name or '' }}</td>
-                        <td>{{ '%g'|format(o.remaining) }}</td>
-                        <td>{{ o.expected_at or '—' }}</td>
-                        <td><a class="btn btn-secondary" href="{{ url_for('warehouse.worker_receive_order', order_id=o.id) }}">Prijem</a></td>
-                    </tr>
-                {% else %}
-                    <tr><td colspan="4" class="stock-muted">Nema otvorenih porudžbina.</td></tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </section>
+    <h3 style="margin-top:18px;">Povrat od kupca</h3>
+    <div class="stock-actions" style="margin-top:8px;">
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_return_unit') }}">Uređaj (servis / trajno)</a>
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_return_qty') }}">Količina (trajno)</a>
+    </div>
 
-    <section class="stock-action-group">
-        <h2>Izlaz</h2>
-        <div class="stock-action-list">
-            <div class="stock-action-card">
-                <div class="stock-action-title">Isporuka kupcu</div>
-                <div class="stock-muted">
-                    <a href="{{ url_for('warehouse.worker_deliver_unit') }}">Uređaj</a> ·
-                    <a href="{{ url_for('warehouse.worker_deliver_qty') }}">Količina</a>
-                </div>
-            </div>
-        </div>
+    <div id="open-orders" style="margin-top:18px;">
+        <h3>Porudžbine u dolasku</h3>
+        <table class="stock-table">
+            <thead><tr><th>Proizvod</th><th>Još čeka</th><th>Očekivano</th><th></th></tr></thead>
+            <tbody>
+            {% for o in orders %}
+                <tr>
+                    <td>{{ o.product_name or '' }}</td>
+                    <td>{{ '%g'|format(o.remaining) }}</td>
+                    <td>{{ o.expected_at or '—' }}</td>
+                    <td><a class="btn btn-secondary" href="{{ url_for('warehouse.worker_receive_order', order_id=o.id) }}">Prijem</a></td>
+                </tr>
+            {% else %}
+                <tr><td colspan="4" class="stock-muted">Nema otvorenih porudžbina.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
 
-        <div class="stock-section">
-            <h3>Spremno za isporuku</h3>
-            <table class="stock-table">
-                <thead><tr><th>Kupac</th><th>Proizvod</th><th>Još za isporuku</th><th></th></tr></thead>
-                <tbody>
-                {% for o in obligations %}
-                    <tr>
-                        <td>{{ o.customer_name or '' }}</td>
-                        <td>{{ o.product_name or '' }}</td>
-                        <td>{{ '%g'|format(o.remaining) }}</td>
-                        <td>
-                            {% if o.tracking_regime == 'serialized' %}
-                            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_unit', obligation_id=o.id) }}">Isporuci</a>
-                            {% else %}
-                            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_qty', obligation_id=o.id) }}">Isporuci</a>
-                            {% endif %}
-                        </td>
-                    </tr>
-                {% else %}
-                    <tr><td colspan="4" class="stock-muted">Nema otvorenih zaduženja.</td></tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </section>
+<div class="card">
+    <h2>Izlaz</h2>
+    <h3>Isporuka kupcu</h3>
+    <div class="stock-actions" style="margin-top:8px;">
+        <a class="btn btn-primary" href="{{ url_for('warehouse.worker_deliver_unit') }}">Uređaj</a>
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_qty') }}">Količina</a>
+    </div>
 
-    <section class="stock-action-group">
-        <h2>Interni prenos</h2>
-        <div class="stock-action-list">
-            <div class="stock-action-card">
-                <div class="stock-action-title">Premeštanje</div>
-                <div class="stock-muted">
-                    <a href="{{ url_for('warehouse.worker_transfer_unit') }}">Uređaj</a> ·
-                    <a href="{{ url_for('warehouse.worker_transfer_qty') }}">Količina</a>
-                </div>
-            </div>
-        </div>
-    </section>
+    <div style="margin-top:18px;">
+        <h3>Spremno za isporuku</h3>
+        <table class="stock-table">
+            <thead><tr><th>Kupac</th><th>Proizvod</th><th>Još za isporuku</th><th></th></tr></thead>
+            <tbody>
+            {% for o in obligations %}
+                <tr>
+                    <td>{{ o.customer_name or '' }}</td>
+                    <td>{{ o.product_name or '' }}</td>
+                    <td>{{ '%g'|format(o.remaining) }}</td>
+                    <td>
+                        {% if o.tracking_regime == 'serialized' %}
+                        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_unit', obligation_id=o.id) }}">Isporuci</a>
+                        {% else %}
+                        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_qty', obligation_id=o.id) }}">Isporuci</a>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="4" class="stock-muted">Nema otvorenih zaduženja.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Interni prenos</h2>
+    <h3>Premeštanje</h3>
+    <div class="stock-actions" style="margin-top:8px;">
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_transfer_unit') }}">Uređaj</a>
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_transfer_qty') }}">Količina</a>
+    </div>
 </div>
 {% endblock %}
