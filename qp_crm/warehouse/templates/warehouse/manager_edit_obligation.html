@@ -41,8 +41,25 @@
         </p>
         <div class="stock-actions">
             <button class="btn btn-success" type="submit">Sačuvaj izmene</button>
-            <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_product', product_id=product.id) }}">Otkaži</a>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_product', product_id=product.id) }}">Otkaži izmene</a>
         </div>
     </form>
 </div>
+
+{% if consumed == 0 %}
+<div class="stock-section">
+    <h2>Otkaži zaduženje</h2>
+    <p class="stock-muted">Zaduženje ostaje u istoriji sa oznakom „Otkazano“, ali izlazi iz potražnje i nedostatka.</p>
+    <form method="post" action="{{ url_for('warehouse.manager_cancel_obligation', obligation_id=obligation.id) }}"
+          onsubmit="return confirm('Otkazati ovo zaduženje?');">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-danger" type="submit">Otkaži zaduženje</button>
+    </form>
+</div>
+{% else %}
+<div class="stock-section">
+    <h2>Otkaži zaduženje</h2>
+    <p class="stock-muted">Zaduženje ima isporučenu/vraćenu robu i ne može se otkazati. Smanji količinu na već isporučeno.</p>
+</div>
+{% endif %}
 {% endblock %}

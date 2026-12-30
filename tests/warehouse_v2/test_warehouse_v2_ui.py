@@ -327,6 +327,11 @@ def test_manager_product_shows_shortage_warning_and_coverage_row():
     assert "stock-payment-pill unpaid" in html
     assert '>Plaćanje</button>' not in html
     assert 'href="/warehouse/worker/order/' not in html
+    cancel_url = f"/warehouse/manager/obligation/{obligation_id}/cancel"
+    assert cancel_url not in html
+    edit_html = client.get(
+        f"/warehouse/manager/obligation/{obligation_id}/edit").get_data(as_text=True)
+    assert cancel_url in edit_html
     token = csrf_token_for(client)
     response = client.post(
         f"/warehouse/manager/obligation/{obligation_id}/ordered",

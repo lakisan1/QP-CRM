@@ -123,13 +123,6 @@
                         </select>
                     </form>
                     <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_edit_obligation', obligation_id=o.id) }}">Izmeni</a>
-                    {% if o.delivered_qty == 0 and o.returned_qty == 0 %}
-                    <form method="post" action="{{ url_for('warehouse.manager_cancel_obligation', obligation_id=o.id) }}" class="stock-inline-form"
-                          onsubmit="return confirm('Otkazati ovo zaduženje?');">
-                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                        <button class="btn btn-danger btn-sm" type="submit">Otkaži</button>
-                    </form>
-                    {% endif %}
                     {% else %}—{% endif %}
                 </td>
             </tr>

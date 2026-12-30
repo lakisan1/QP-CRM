@@ -40,7 +40,7 @@
         <p class="stock-muted">Količina ne može biti manja od već primljene količine ({{ '%g'|format(order.received_qty) }}).</p>
         <div class="stock-actions">
             <button class="btn btn-success" type="submit">Sačuvaj izmene</button>
-            <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_product', product_id=product.id) }}">Otkaži</a>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_product', product_id=product.id) }}">Otkaži izmene</a>
         </div>
     </form>
 </div>

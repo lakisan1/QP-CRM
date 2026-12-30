@@ -478,3 +478,29 @@ def test_order_edit_and_cancel_respect_received_quantity():
     ok, message = stock.receive_order(order_id, 1, "warehouse", warehouse)
     assert not ok
     assert "otkazana" in message.lower()
+
+
+def test_cancelled_or_reduced_order_reopens_ordered_obligations():
+    customer = _contact("TEST REOPEN ORDER CUSTOMER", "client")
+    product = _product("serialized")
+    ok, obligation_id = stock.create_obligation(product, 4, customer)
+    assert ok, obligation_id
+    ok, order_id = stock.create_order(product, 4)
+    assert ok, order_id
+    ok, message = stock.mark_obligation_ordered(obligation_id)
+    assert ok, message
+    assert stock.get_obligation(obligation_id)["state"] == "ordered"
+    ok, message = stock.cancel_order(order_id)
+    assert ok, message
+    assert stock.get_obligation(obligation_id)["state"] == "open"
+
+    product2 = _product("serialized")
+    ok, obligation2 = stock.create_obligation(product2, 4, customer)
+    assert ok, obligation2
+    ok, order2 = stock.create_order(product2, 4)
+    assert ok, order2
+    ok, message = stock.mark_obligation_ordered(obligation2)
+    assert ok, message
+    ok, message = stock.update_order(order2, 2)
+    assert ok, message
+    assert stock.get_obligation(obligation2)["state"] == "open"

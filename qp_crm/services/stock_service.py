@@ -956,6 +956,19 @@ def set_obligation_payment(obligation_id, payment_status):
         conn.close()
 
 
+def _reopen_uncovered_obligations(cur, product_id):
+    """If the product is short again, no obligation may stay 'ordered'."""
+    summary = _product_summary(cur, product_id)
+    if summary is None or summary["shortage"] <= 0:
+        return 0
+    cur.execute(
+        "UPDATE stock_obligations SET state = 'open', ordered_at = NULL "
+        "WHERE product_id = ? AND state = 'ordered' "
+        "AND cancelled_at IS NULL;", (product_id,),
+    )
+    return cur.rowcount
+
+
 def update_obligation(obligation_id, qty, note=None):
     """Edit an obligation's quantity/note.
 
@@ -1069,6 +1082,7 @@ def update_order(order_id, qty, expected_at=None, note=None):
             "WHERE id = ?;",
             (new_qty, _clean(expected_at), _clean(note), order_id),
         )
+        _reopen_uncovered_obligations(cur, order["product_id"])
         conn.commit()
         return True, order_id
     except StockError as exc:
@@ -1095,6 +1109,7 @@ def cancel_order(order_id):
             "UPDATE stock_orders SET cancelled_at = ? WHERE id = ?;",
             (_now(), order_id),
         )
+        _reopen_uncovered_obligations(cur, order["product_id"])
         conn.commit()
         return True, order_id
     except StockError as exc:
