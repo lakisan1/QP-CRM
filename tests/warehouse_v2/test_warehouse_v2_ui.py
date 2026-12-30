@@ -223,3 +223,40 @@ def test_contact_stock_card_and_contact_merge_keep_stock_references():
     assert unit["location_id"] == keep
     assert unit["location_kind"] == "customer"
     assert stock.get_obligation(unit["obligation_id"])["customer_contact_id"] == keep
+
+
+def test_contact_quantity_return_reduces_obligation_and_returns_to_stock():
+    client = _client()
+    customer = _contact("TEST UI QTY RETURN CUSTOMER")
+    product = _product("qty")
+    warehouse = _warehouse()
+    ok, message = stock.add_quantity_stock(product, 3, "warehouse", warehouse)
+    assert ok, message
+    ok, obligation_id = stock.create_obligation(product, 3, customer, "paid")
+    assert ok, obligation_id
+    ok, message = stock.deliver_quantity(
+        product, 2, "warehouse", warehouse, customer, 0,
+        obligation_id=obligation_id)
+    assert ok, message
+    html = client.get(f"/contacts/contacts/{customer}").get_data(as_text=True)
+    assert "Vrati količinu" in html
+    token = csrf_token_for(client)
+    response = client.post(
+        "/warehouse/service/quantity/return",
+        data={
+            "_csrf_token": token,
+            "next": f"/contacts/contacts/{customer}",
+            "obligation_id": str(obligation_id),
+            "product_id": str(product),
+            "customer_contact_id": str(customer),
+            "qty": "1",
+            "location": f"warehouse:{warehouse}",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert response.headers["Location"] == f"/contacts/contacts/{customer}"
+    obligation = stock.get_obligation(obligation_id)
+    assert obligation["delivered_qty"] == 1
+    assert obligation["returned_qty"] == 1
+    assert stock.quantity_balance(product, "warehouse", warehouse) == 2

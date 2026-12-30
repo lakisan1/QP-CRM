@@ -570,6 +570,29 @@ def service_return(unit_id):
     return redirect(candidate)
 
 
+@bp.route("/service/quantity/return", methods=("POST",))
+def service_return_quantity():
+    kind, loc_id = _parse_location(request.form.get("location"))
+    if not kind:
+        flash("Izaberi lokaciju.", "error")
+        return redirect(request.form.get("next") or url_for("warehouse.service_home"))
+    ok, result = stock.permanent_return_quantity(
+        _parse_id(request.form.get("product_id")),
+        request.form.get("qty"),
+        _parse_id(request.form.get("customer_contact_id")),
+        kind, loc_id,
+        obligation_id=_parse_id(request.form.get("obligation_id")),
+        note=(request.form.get("note") or "").strip() or None,
+        moved_by=_user_id(),
+    )
+    flash(("Povrat količine je zabeležen." if ok else str(result)),
+          "success" if ok else "error")
+    candidate = request.form.get("next") or ""
+    if not (candidate.startswith("/") and not candidate.startswith("//")):
+        candidate = url_for("warehouse.service_home")
+    return redirect(candidate)
+
+
 @bp.route("/service/unit/<int:unit_id>/to-customer", methods=("POST",))
 def service_to_customer(unit_id):
     ok, result = stock.return_service_unit_to_customer(
