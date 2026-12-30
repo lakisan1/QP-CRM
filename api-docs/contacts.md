@@ -30,7 +30,7 @@ A contact returned by the API has these fields:
   "phone": "060/123-456",
   "job_title": "",
   "notes": "",
-  "roles": ["client", "supplier"],
+  "roles": ["client"],
   "created_at": "2026-12-26T10:00:00+00:00",
   "archived": false
 }
@@ -57,8 +57,9 @@ Valid role keys:
 - `other`
 
 On create, `roles` defaults to `[]`. On update, omit `roles` to keep the
-current set, send `[]` (or `null`) to clear it, or send a new array to replace
-it.
+current role, send `[]` (or `null`) to clear it, or send a new array to
+replace it. A contact holds **at most one role**; sending more than one role
+is rejected with `400` (the field is still an array for compatibility).
 
 ## Contact types
 
@@ -191,7 +192,7 @@ curl -X POST http://localhost:5000/api/v1/contacts \
   -d '{
     "display_name": "Example DOO",
     "kind": "company",
-    "roles": ["client", "supplier"],
+    "roles": ["client"],
     "pib": "123456789",
     "mb": "87654321",
     "account": "160-123456-78",
@@ -250,8 +251,9 @@ curl -X PATCH http://localhost:5000/api/v1/contacts/1961 \
 
 Details:
 
-- Omit `roles` to keep the current role set.
+- Omit `roles` to keep the current role.
 - Send `roles: []` (or `null`) to clear roles.
+- At most one role is allowed; more than one is rejected with `400`.
 - Sending `kind` clears fields that belong to the other type.
 - Blank `display_name` is rejected.
 - Invalid kind or role values are rejected with `400`.
@@ -385,7 +387,8 @@ Common statuses:
 
 - Use `GET /api/v1/openapi.json` for the machine-readable schema.
 - Prefer `search` + pagination instead of downloading all 2000+ contacts.
-- Always provide `roles` when a contact must appear in pickers.
+- Provide exactly one role when a contact must appear in a role-filtered
+  picker (e.g. `employee` for the offer owner picker).
 - On updates, prefer `PATCH` or partial `PUT`; do not rewrite unchanged fields.
 - Never send `user_id` expecting a write; it is managed in the Admin UI.
 - Use `archive` instead of trying to delete. There is no delete endpoint.

@@ -157,6 +157,17 @@ def test_ineligible_contact_is_rejected(offer_client, mandatory_on):
         _cleanup(cid)
 
 
+def test_offer_musterija_picker_lists_only_clients(offer_client):
+    ok, cid = contact_service.create_contact(
+        f"{PREFIX} Dobavljač", kind="company", roles=("supplier",))
+    assert ok
+    try:
+        html = offer_client.get("/offer/offers/new").get_data(as_text=True)
+        assert f'value="{cid}"' not in html
+    finally:
+        _cleanup(cid)
+
+
 def test_owner_can_be_left_empty_when_setting_is_off(offer_client):
     _set_required("false")
     number = f"{PREFIX}-{uuid.uuid4().hex[:8]}"
@@ -190,6 +201,49 @@ def test_employee_documents_list_assigned_offers(offer_client, employee):
         f"/offer/offers/{_offer_id(number)}/view").get_data(as_text=True)
     assert "Zaduženi za ponudu" in view
     assert f"{PREFIX} Zaposleni" in view
+
+
+def test_contact_documents_are_paginated(offer_client, employee):
+    conn = get_db()
+    previous = conn.execute(
+        "SELECT value FROM global_settings WHERE key = 'default_items_per_page';"
+    ).fetchone()
+    conn.execute(
+        "INSERT OR REPLACE INTO global_settings (key, value) "
+        "VALUES ('default_items_per_page', '1');")
+    numbers = [f"{PREFIX}-PAGE-{i}" for i in range(1, 4)]
+    for number in numbers:
+        conn.execute(
+            "INSERT INTO offers (offer_number, date, client_name, "
+            "responsible_contact_id) VALUES (?, '2026-12-30', ?, ?);",
+            (number, f"{PREFIX} Kupac", employee),
+        )
+    conn.commit()
+    conn.close()
+    try:
+        page1 = offer_client.get(
+            f"/contacts/contacts/{employee}").get_data(as_text=True)
+        assert "Strana 1 od 3" in page1
+        assert numbers[0] in page1
+        assert numbers[1] not in page1
+        page2 = offer_client.get(
+            f"/contacts/contacts/{employee}?page=2").get_data(as_text=True)
+        assert "Strana 2 od 3" in page2
+        assert numbers[1] in page2
+        assert numbers[0] not in page2
+    finally:
+        conn = get_db()
+        if previous is None:
+            conn.execute(
+                "DELETE FROM global_settings "
+                "WHERE key = 'default_items_per_page';")
+        else:
+            conn.execute(
+                "INSERT OR REPLACE INTO global_settings (key, value) "
+                "VALUES ('default_items_per_page', ?);",
+                (previous["value"],))
+        conn.commit()
+        conn.close()
 
 
 def _offer_id(number):

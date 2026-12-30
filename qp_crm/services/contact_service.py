@@ -10,8 +10,8 @@ Business logic for the contacts app; route modules keep HTTP concerns
   * Names resolve at read time: callers store contact ids, views join for
     the display name. Renaming a contact = editing one master row.
   * Roles are rows in contact_roles (fixed CONTACT_ROLES list); a contact
-    may hold several roles at once. Role filtering is the AND-able
-    `role IN (...)` read below, not a boolean column.
+    holds at most ONE role (single-role invariant, 2026-12-30 user request).
+    Role filtering is the `role IN (...)` read below, not a boolean column.
   * KIND is exactly one of CONTACT_KINDS: 'company' (legal entity: PIB/MB/
     account) or 'person' (first/last name, JMBG, job_title). The service
     rejects an empty display_name and normalizes kind/role values so the
@@ -28,7 +28,7 @@ import unicodedata
 
 from qp_crm.shared.db import get_db
 
-from qp_crm.shared.schema import CONTACT_KINDS, CONTACT_ROLES
+from qp_crm.shared.schema import CONTACT_KINDS, CONTACT_ROLES, CONTACT_ROLE_LABELS
 
 _VALID_KINDS = frozenset(CONTACT_KINDS)
 _VALID_ROLES = frozenset(CONTACT_ROLES)
@@ -302,6 +302,8 @@ def create_contact(display_name, kind="company", roles=(), fields=None):
     display_name is mandatory for both kinds (a person without a name is
     not an entry). roles outside the fixed list are ignored silently --
     same closed-list discipline as set_user_modules.
+    A contact holds at most ONE role (2026-12-30 user request: a person
+    cannot be both a client and an employee).
     """
     display_name = (display_name or "").strip()
     if not display_name:
@@ -310,6 +312,8 @@ def create_contact(display_name, kind="company", roles=(), fields=None):
         kind = "company"
     fields = fields or {}
     clean_roles = sorted({r for r in (roles or []) if r in _VALID_ROLES})
+    if len(clean_roles) > 1:
+        return False, "Kontakt može imati samo jednu ulogu."
 
     conn = get_db()
     cur = conn.cursor()
@@ -381,6 +385,12 @@ def update_contact(contact_id, display_name, kind=None, roles=None, fields=None)
         conn.close()
         return False, "Kontakt nije pronađen."
     new_kind = kind if kind in _VALID_KINDS else row["kind"]
+    clean_roles = None
+    if roles is not None:
+        clean_roles = sorted({r for r in roles if r in _VALID_ROLES})
+        if len(clean_roles) > 1:
+            conn.close()
+            return False, "Kontakt može imati samo jednu ulogu."
 
     # T4 (user request 2026-10-02): PIB/MB jedinstveni — izmena ne sme
     # pokupiti tuđi registarski broj (svoj id se isključuje).
@@ -409,8 +419,7 @@ def update_contact(contact_id, display_name, kind=None, roles=None, fields=None)
     cur.execute(
         f"UPDATE contacts SET {', '.join(assignments)} WHERE id = ?;", params)
 
-    if roles is not None:
-        clean_roles = sorted({r for r in roles if r in _VALID_ROLES})
+    if clean_roles is not None:
         cur.execute("DELETE FROM contact_roles WHERE contact_id = ?;", (contact_id,))
         for role in clean_roles:
             cur.execute(
@@ -464,19 +473,29 @@ def contacts_by_role(role, include_archived=False):
 # cross-module lookup feeds (read-only views over the directory)
 # ---------------------------------------------------------------------------
 
-def directory_choices(roles=None, include_archived=False):
+def _directory_choice_label(row):
+    badge = row["pib"] or row["jmbg"] or ""
+    return row["display_name"] + (f" ({badge})" if badge else "")
+
+
+def directory_choices(roles=None, include_archived=False,
+                      include_contact_id=None):
     """(id, label) feed for shared pickers in rent/ponude/poslovi.
 
     Label shape: display name + role hint + distinguishing document number
     (PIB for companies, JMBG for persons) so same-named entries stay
-    tellable apart in a dropdown.
+    tellable apart in a dropdown. ``include_contact_id`` keeps an already
+    linked (possibly non-client / archived) party visible on an old
+    document so a role-filtered picker never silently drops it.
     """
     rows = list_contacts(include_archived=include_archived, roles=roles)
-    choices = []
-    for row in rows:
-        badge = row["pib"] or row["jmbg"] or ""
-        label = row["display_name"] + (f" ({badge})" if badge else "")
-        choices.append((row["id"], label))
+    choices = [(row["id"], _directory_choice_label(row)) for row in rows]
+    if include_contact_id and all(
+            choice_id != include_contact_id for choice_id, _ in choices):
+        current = get_contact(include_contact_id)
+        if current is not None:
+            choices.append((
+                current["id"], _directory_choice_label(current)))
     return choices
 
 
@@ -485,8 +504,7 @@ def directory_choices(roles=None, include_archived=False):
 # external collaborator), never a company and never an anonymous text.
 OFFER_RESPONSIBLE_ROLES = ("employee", "external_collaborator")
 OFFER_RESPONSIBLE_ROLE_LABELS = {
-    "employee": "Zaposleni",
-    "external_collaborator": "Spoljni saradnik",
+    role: CONTACT_ROLE_LABELS[role] for role in OFFER_RESPONSIBLE_ROLES
 }
 
 
@@ -808,17 +826,7 @@ def delete_contact_location(location_id, contact_id=None):
         conn.close()
 
 
-def linked_documents(contact_id):
-    """Everything across modules that references one directory entry.
-
-    Read-time joins over the consumers' id links (offers.contact_id,
-    rent_contracts.contact_id); issued documents stay frozen snapshots, so
-    this list is WHO the party did business with, resolved live.
-    """
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute(
-        """
+_LINKED_DOCUMENTS_SQL = """
         SELECT 'offer' AS doc_type, id, offer_number AS doc_number,
                date AS doc_date, client_name AS title_hint, NULL AS url_id,
                CASE WHEN contact_id = ? THEN 1 ELSE 0 END AS as_client,
@@ -830,10 +838,27 @@ def linked_documents(contact_id):
                contract_date AS doc_date, client_name AS title_hint, NULL AS url_id,
                1 AS as_client, 0 AS as_responsible
         FROM rent_contracts WHERE contact_id = ?
-        ORDER BY doc_date, doc_type;
-        """,
-        (contact_id, contact_id, contact_id, contact_id, contact_id),
-    )
+"""
+
+
+def _linked_documents_page_rows(contact_id, limit=None, offset=0):
+    """Raw linked-document rows, optionally LIMIT/OFFSET (for the detail
+    page; without limit the API/tests still get the full list)."""
+    params = (contact_id, contact_id, contact_id, contact_id, contact_id)
+    conn = get_db()
+    cur = conn.cursor()
+    total = None
+    if limit is not None:
+        total = cur.execute(
+            "SELECT COUNT(*) FROM (" + _LINKED_DOCUMENTS_SQL + ");",
+            params,
+        ).fetchone()[0]
+    sql = _LINKED_DOCUMENTS_SQL + " ORDER BY doc_date, doc_type"
+    query_params = params
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        query_params = params + (limit, offset)
+    cur.execute(sql, query_params)
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     # Klikabilni linkovi (user request 2026-10-02): naziv dokumenta u
@@ -856,7 +881,40 @@ def linked_documents(contact_id):
         else:
             r["url"] = None
             r["doc_role"] = ""
+    return rows, total
+
+
+def linked_documents(contact_id):
+    """Everything across modules that references one directory entry.
+
+    Read-time joins over the consumers' id links (offers.contact_id,
+    offers.responsible_contact_id, rent_contracts.contact_id); issued
+    documents stay frozen snapshots, so this list is WHO the party did
+    business with, resolved live.
+    """
+    rows, _ = _linked_documents_page_rows(contact_id)
     return rows
+
+
+def linked_documents_page(contact_id, page=1, per_page=25):
+    """Paginated linked documents for the contact detail page.
+
+    A directory entry with thousands of offers must not render every row
+    in one HTML table (2026-12-30 user request). Returns the page rows plus
+    total/page counts; ``linked_documents`` keeps its full-list contract for
+    the API.
+    """
+    page = max(int(page or 1), 1)
+    per_page = max(int(per_page or 25), 1)
+    rows, total = _linked_documents_page_rows(
+        contact_id, limit=per_page, offset=(page - 1) * per_page)
+    total_pages = (total + per_page - 1) // per_page if total else 1
+    return {
+        "documents": rows,
+        "total_count": total or 0,
+        "page": page,
+        "total_pages": total_pages,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -1235,8 +1293,10 @@ def merge_contacts(keep_id, drop_id, field_choices=None,
     explicitly approved deletion of duplicates ('za brisanje duplikata'),
     overriding the no-delete convention for this exact flow only.
 
-    Moves to keep: roles (union), locations (re-parented), document links
-    (offers.contact_id / rent_contracts.contact_id), user link when keep
+    Moves to keep: locations (re-parented), document links
+    (offers.contact_id / offers.responsible_contact_id /
+    rent_contracts.contact_id), user link when keep has none. Roles stay
+    single: keep's role is preserved; drop's role is adopted only when keep
     has none. Snapshot fields on issued documents are NOT touched.
     Returns (ok, message).
     """
@@ -1332,13 +1392,21 @@ def merge_contacts(keep_id, drop_id, field_choices=None,
                  (other_source.get("country") or "").strip()),
             )
 
-    # roles: union into keep
-    cur.execute("SELECT role FROM contact_roles WHERE contact_id = ?;", (drop_id,))
-    for r in cur.fetchall():
-        cur.execute(
-            "INSERT OR IGNORE INTO contact_roles (contact_id, role) VALUES (?, ?);",
-            (keep_id, r["role"]),
-        )
+    # Roles are single-valued (2026-12-30): keep's role wins; adopt the
+    # dropped contact's role only when the keeper has none.
+    keep_has_role = cur.execute(
+        "SELECT 1 FROM contact_roles WHERE contact_id = ? LIMIT 1;",
+        (keep_id,)).fetchone()
+    if keep_has_role is None:
+        drop_role = cur.execute(
+            "SELECT role FROM contact_roles WHERE contact_id = ? ORDER BY role LIMIT 1;",
+            (drop_id,)).fetchone()
+        if drop_role is not None:
+            cur.execute(
+                "INSERT OR IGNORE INTO contact_roles (contact_id, role) "
+                "VALUES (?, ?);",
+                (keep_id, drop_role["role"]),
+            )
     # locations: re-parent extras to keep (main address lives on the row)
     cur.execute(
         "UPDATE contact_locations SET contact_id = ? WHERE contact_id = ?;",

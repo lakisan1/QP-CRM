@@ -4,9 +4,10 @@ Characterization discipline: these pin the NEW module's intended behavior
 (the module is new, so these are spec tests, not quirk capture):
 
 * create requires a display name; kind/roles normalize to the fixed lists;
-* roles are rows: several roles per contact, replaced wholesale on update;
+* roles are rows, but a contact holds at most ONE role (2026-12-30);
+  roles are replaced wholesale on update;
 * no delete: contacts archive only, rows survive;
-* role filter matches ANY of the requested roles;
+* role filter matches the role;
 * person vs company rows coexist in one table (fizičko/pravno lice);
 * locations: a contact's sites live in contact_locations (the directory is
   the ONLY party registry -- the deals-spine customers tables are gone);
@@ -84,12 +85,19 @@ def test_person_and_company_in_one_table():
     assert person["last_name"] == "Petrović"
 
 
-def test_multiple_roles_and_role_filter_any_match():
-    cid = _company("Duo Role d.o.o.", roles=("supplier", "client"))
-    got = contact_service.contacts_by_role("supplier")
-    assert [r["id"] for r in got] == [cid]
-    got = contact_service.contacts_by_role("client")
-    assert [r["id"] for r in got] == [cid]
+def test_single_role_is_enforced_and_role_filter_matches():
+    ok, message = contact_service.create_contact(
+        "Duo Role d.o.o.", kind="company", roles=("supplier", "client"))
+    assert not ok
+    assert "samo jednu ulogu" in message.lower()
+    cid = _company("Jedna Rola d.o.o.", roles=("supplier",))
+    assert [r["id"] for r in contact_service.contacts_by_role("supplier")] == [cid]
+    assert contact_service.contacts_by_role("client") == []
+    ok, message = contact_service.update_contact(
+        cid, "Jedna Rola d.o.o.", roles=("supplier", "client"))
+    assert not ok
+    assert "samo jednu ulogu" in message.lower()
+    assert contact_service.get_contact(cid)["roles"] == ["supplier"]
     # unknown role never matches
     assert contact_service.contacts_by_role("bogus") == []
 
@@ -104,6 +112,16 @@ def test_update_replaces_roles_and_clears_links():
     assert contact["display_name"] == "Firma C preimenovana"
     assert contact["roles"] == ["employee"]
     assert contact["pib"] == "999"
+
+
+def test_merge_keeps_the_single_role_of_the_surviving_contact():
+    keep = _company("Keep Rola d.o.o.", roles=("supplier",))
+    ok, drop = contact_service.create_contact(
+        "Drop Rola d.o.o.", kind="company", roles=("client",))
+    assert ok
+    ok, _ = contact_service.merge_contacts(keep, drop)
+    assert ok
+    assert contact_service.get_contact(keep)["roles"] == ["supplier"]
 
 
 def test_update_empty_name_rejected():

@@ -41,7 +41,7 @@
             <select name="role" style="margin-bottom:0;">
                 <option value="">Sve</option>
                 {% for r in all_roles %}
-                <option value="{{ r }}" {{ 'selected' if role == r }}>{{ r }}</option>
+                <option value="{{ r }}" {{ 'selected' if role == r }}>{{ contact_role_labels[r] if r in contact_role_labels else r }}</option>
                 {% endfor %}
             </select>
         </label>

@@ -3146,6 +3146,8 @@ def openapi_spec():
                         "notes": {"type": "string"},
                         "roles": {
                             "type": "array",
+                            "maxItems": 1,
+                            "description": "At most one role per contact.",
                             "items": {
                                 "type": "string",
                                 "enum": [
@@ -3219,6 +3221,7 @@ def openapi_spec():
                         },
                         "roles": {
                             "type": "array",
+                            "maxItems": 1,
                             "items": {
                                 "type": "string",
                                 "enum": [
@@ -3226,7 +3229,7 @@ def openapi_spec():
                                     "external_collaborator", "partner", "other",
                                 ],
                             },
-                            "description": "Role set. Omit on update to keep the current roles; send [] to clear.",
+                            "description": "At most one role. Omit on update to keep the current role; send [] to clear. More than one role is rejected with 400.",
                         },
                         "first_name": {"type": "string"},
                         "last_name": {"type": "string"},

@@ -1,6 +1,6 @@
 {% macro role_badges(roles) -%}
 {% for r in roles %}
-<span class="role-badge {{ 'role-muted' if r in ('other', 'partner') }}">{{ r }}</span>
+<span class="role-badge {{ 'role-muted' if r in ('other', 'partner') }}">{{ contact_role_labels[r] if r in contact_role_labels else r }}</span>
 {% endfor %}
 {%- endmacro %}
 

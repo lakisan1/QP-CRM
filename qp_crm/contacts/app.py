@@ -49,7 +49,7 @@ def init_db():
 def inject_helpers():
     """Template helpers every contacts page expects (same set the other
     business modules inject)."""
-    from qp_crm.shared.schema import CONTACT_ROLES
+    from qp_crm.shared.schema import CONTACT_ROLES, CONTACT_ROLE_LABELS
     from qp_crm.shared.web import get_date_format, get_theme
     from qp_crm.shared.utils import format_amount, format_date
 
@@ -59,6 +59,7 @@ def inject_helpers():
         format_date=lambda d: format_date(d, fmt),
         theme=get_theme(),
         contact_roles=CONTACT_ROLES,
+        contact_role_labels=CONTACT_ROLE_LABELS,
     )
 
 

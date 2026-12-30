@@ -172,7 +172,14 @@ def view_contact(contact_id):
     if contact is None:
         return "Kontakt nije pronađen.", 404
     locations = contact_service.list_contact_locations(contact_id)
-    documents = contact_service.linked_documents(contact_id)
+    documents_page = max(request.args.get("page", 1, type=int), 1)
+    documents_result = contact_service.linked_documents_page(
+        contact_id, page=documents_page, per_page=_items_per_page())
+    if documents_page > documents_result["total_pages"]:
+        return redirect(url_for(
+            "contacts.view_contact", contact_id=contact_id,
+            page=documents_result["total_pages"]))
+    documents = documents_result["documents"]
     delete_blockers = contact_service.contact_delete_blockers(contact_id)
     # display label for the account link (read-only display here; the link
     # itself is managed in Admin -> Users -> 'Kontakt u imeniku'). Falls back
@@ -188,6 +195,9 @@ def view_contact(contact_id):
         contact=contact,
         locations=locations,
         documents=documents,
+        documents_page=documents_result["page"],
+        documents_total_pages=documents_result["total_pages"],
+        documents_total_count=documents_result["total_count"],
         linked_username=linked_username,
         countries=get_country_list(),
         can_delete=not any(delete_blockers.values()),

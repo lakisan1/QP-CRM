@@ -1029,9 +1029,10 @@ def migrate_rent_tables(cur):
 # organization; legal-entity fields are simply empty for a person.
 CONTACT_KINDS = ("company", "person")
 
-# Fixed ROLE list: what the entry IS to the business. A contact may hold
-# several roles at once (a company can be a supplier AND a client; an
-# external collaborator is a person who is also a supplier).
+# Fixed ROLE list: what the entry IS to the business. A contact holds at
+# most ONE role (2026-12-30 user request: a person cannot be both a client
+# and an employee). Legacy rows may still carry several; service writes
+# enforce the single-role invariant.
 CONTACT_ROLES = (
     "client",                # kupac / klijent
     "supplier",              # dobavljač
@@ -1040,6 +1041,17 @@ CONTACT_ROLES = (
     "partner",               # partner
     "other",                 # ostalo
 )
+
+# Human labels shared by the directory form/list/badges and the offer owner
+# picker (single source for UI wording; role keys stay stable in the DB/API).
+CONTACT_ROLE_LABELS = {
+    "client": "Klijent",
+    "supplier": "Dobavljač",
+    "employee": "Zaposleni",
+    "external_collaborator": "Spoljni saradnik",
+    "partner": "Partner",
+    "other": "Ostalo",
+}
 
 
 def create_contacts_tables(cur):

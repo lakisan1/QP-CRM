@@ -106,9 +106,9 @@
 <div class="card" id="section-responsible">
     <h2 style="margin-top: 0;">2. Zaduženi za ponudu</h2>
     <p>
-        <label>Zaduženi za ponudu{% if responsible_required %} <span style="color: red;">*</span>{% endif %}<br>
+        <label{% if responsible_required %} class="is-required"{% endif %}>Zaduženi za ponudu:<br>
             <select form="offer-header-form" name="responsible_contact_id" id="responsible-contact-select"
-                class="long-input"{% if responsible_required %} required{% endif %}>
+                class="searchable-select long-input"{% if responsible_required %} aria-required="true"{% endif %}>
                 <option value="">-- izaberi zaduženog --</option>
                 {% for responsible_id, label in responsible_choices %}
                 <option value="{{ responsible_id }}"{% if offer and offer.responsible_contact_id == responsible_id %} selected{% endif %}>{{ label }}</option>
@@ -130,9 +130,6 @@
         Ova ponuda nema zaduženog. Izaberi ga da bi mogao da sačuvaš izmene.
     </div>
     {% endif %}
-    <small style="color: var(--text-muted); display: block; margin-top: 6px;">
-        Interno polje — vidi se u imeniku i pomaže da se zna koga pitati o ponudi.
-    </small>
 </div>
 
 <div class="card" id="section-info">

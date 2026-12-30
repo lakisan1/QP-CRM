@@ -51,12 +51,12 @@
                         </label>
                     </p>
                     <p>
-                        <label>Uloge:<br>
-                            <select name="roles" id="roles-select" class="searchable-select long-input" multiple>
+                        <label>Uloga:<br>
+                            <select name="roles" id="roles-select" class="searchable-select long-input">
                                 {% for r in contact_roles %}
                                 <option value="{{ r }}"
                                     {{ 'selected' if (contact and r in (contact.roles if contact.roles is defined else [])) or (not contact and r == 'client') }}>
-                                    {{ r.replace('_', ' ')|capitalize }}
+                                    {{ contact_role_labels[r] if r in contact_role_labels else r }}
                                 </option>
                                 {% endfor %}
                             </select>

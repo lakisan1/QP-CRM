@@ -99,7 +99,7 @@ def _locations(client, key, contact_id):
 
 
 def test_list_search_filter_and_pagination(admin_key):
-    c1 = _contact("Alpha", roles=("client", "supplier"), city="Beograd",
+    c1 = _contact("Alpha", roles=("supplier",), city="Beograd",
                   pib="ZZAPI-1001", mb="ZZAPI-MB-1")
     c2 = _contact("Beta", kind="person", roles=("supplier",),
                   first_name="Beta", last_name="Osoba")
@@ -147,7 +147,7 @@ def test_create_get_and_duplicate_pib(admin_key):
     resp = _post(client, admin_key, "/api/v1/contacts", {
         "display_name": PREFIX + " Created",
         "kind": "company",
-        "roles": ["client", "supplier"],
+        "roles": ["client"],
         "pib": "ZZAPI-2001",
         "mb": "ZZAPI-MB-2",
         "city": "Novi Sad",
@@ -158,7 +158,7 @@ def test_create_get_and_duplicate_pib(admin_key):
     data = resp.get_json()["data"]
     contact_id = data["id"]
     assert data["display_name"] == PREFIX + " Created"
-    assert data["roles"] == ["client", "supplier"]
+    assert data["roles"] == ["client"]
     assert data["city"] == "Novi Sad"
     assert data["locations"] == []
     assert data["documents"] == []
@@ -177,11 +177,14 @@ def test_create_get_and_duplicate_pib(admin_key):
     assert _post(client, admin_key, "/api/v1/contacts", {
         "display_name": PREFIX + " Bad Role", "roles": ["spaceship"],
     }).status_code == 400
+    assert _post(client, admin_key, "/api/v1/contacts", {
+        "display_name": PREFIX + " Two Roles", "roles": ["client", "supplier"],
+    }).status_code == 400
 
 
 def test_update_is_partial_and_can_change_kind(admin_key):
     contact_id = _contact(
-        "Update", roles=("client", "supplier"), pib="ZZAPI-3001",
+        "Update", roles=("client",), pib="ZZAPI-3001",
         mb="ZZAPI-MB-3", city="Beograd", email="old@example.test")
     client = app.test_client()
 
@@ -192,7 +195,7 @@ def test_update_is_partial_and_can_change_kind(admin_key):
     assert resp.status_code == 200
     data = resp.get_json()["data"]
     assert data["display_name"] == PREFIX + "Update"
-    assert data["roles"] == ["client", "supplier"]
+    assert data["roles"] == ["client"]
     assert data["pib"] == "ZZAPI-3001"
     assert data["phone"] == "060/111-222"
     assert data["notes"] == ""

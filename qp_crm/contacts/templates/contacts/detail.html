@@ -1,5 +1,6 @@
 {% extends "contacts/base.html" %}
-{% from "contacts/_badges.html" import role_badges, kind_badge %}
+{% from "contacts/_badges.html" import role_badges, kind_badge with context %}
+{% from '_pager.html' import pager %}
 {% block title %}{{ contact.display_name }}{% endblock %}
 
 {% block content %}
@@ -15,7 +16,7 @@
 </div>
 
 <div class="card">
-    <h2>Uloge</h2>
+    <h2>Uloga</h2>
     {{ role_badges(contact.roles) }}
     {% if contact.job_title %}<p style="margin-top: 8px;">Radno mesto: <strong>{{ contact.job_title }}</strong></p>{% endif %}
     {% if contact.user_id %}<p>Nalog: <strong>{{ linked_username or contact.user_id }}</strong></p>{% endif %}
@@ -147,6 +148,11 @@
         <tr><td colspan="5" style="color: var(--text-muted);">Nema povezanih dokumenata.</td></tr>
         {% endfor %}
     </table>
+    {{ pager(documents_page, documents_total_pages,
+             url_for('contacts.view_contact', contact_id=contact.id, page=documents_page - 1),
+             url_for('contacts.view_contact', contact_id=contact.id, page=documents_page + 1),
+             info='Strana ' ~ documents_page ~ ' od ' ~ documents_total_pages ~ ' (' ~ documents_total_count ~ ' dokumenata)',
+             prev_label='« Prethodna', next_label='Sledeća »') }}
 </div>
 
 {# Archive NA DNU stranice (user request 2026-09-24): opasan/dvostruki

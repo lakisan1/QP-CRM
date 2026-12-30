@@ -17,14 +17,16 @@ from qp_crm.shared.schema import PRODUCT_STATUS_ACTIVE, TRACKING_BY_ITEM_TYPE
 from qp_crm.shared.web import fetch_offer_responsible_required
 
 
-def _directory_party_choices():
+def _directory_party_choices(include_contact_id=None):
     """(id, label) for the offer-form party picker (P5-unification).
 
-    Every active directory contact -- companies AND persons -- regardless of
-    role (a supplier can be a musterija tomorrow; the directory IS the
-    single base now). Label: name + PIB/JMBG badge.
+    Only active directory contacts with the client role (2026-12-30:
+    roles are single-valued, so an employee/supplier must not also appear
+    as a musterija). An already linked party stays visible on an old offer
+    even if its role later changed. Label: name + PIB/JMBG badge.
     """
-    return contact_service.directory_choices()
+    return contact_service.directory_choices(
+        roles=["client"], include_contact_id=include_contact_id)
 
 
 def _contact_prefill(contact):
@@ -161,7 +163,7 @@ def api_products():
         conn.close()
 
 
-def _offer_form_settings(cur):
+def _offer_form_settings(cur, selected_contact_id=None):
     """Everything the offer form needs from the DB/global settings.
 
     ONE source for the GET render and for the two re-renders after a failed
@@ -205,7 +207,7 @@ def _offer_form_settings(cur):
         responsible_required=fetch_offer_responsible_required(cur),
         responsible_choices=contact_service.offer_responsible_choices(),
         countries=get_country_list(),
-        party_choices=_directory_party_choices(),
+        party_choices=_directory_party_choices(selected_contact_id),
     )
 
 
@@ -529,7 +531,7 @@ def new_offer():
         }
 
         if errors:
-            form_ctx = _offer_form_settings(cur)
+            form_ctx = _offer_form_settings(cur, selected_contact_id=contact_id)
             conn.close()
             return render_template("offer/offer_form.html", offer=preserved_offer,
                                    today=date.today().isoformat(),
@@ -556,7 +558,8 @@ def new_offer():
                     # bound and to omit presets_by_cat/mandatory_fields, which
                     # made this path answer HTTP 500 instead of explaining why
                     # the save did not happen.
-                    form_ctx = _offer_form_settings(cur)
+                    form_ctx = _offer_form_settings(
+                        cur, selected_contact_id=contact_id)
                     conn.close()
                     return render_template("offer/offer_form.html", offer=preserved_offer,
                                            today=date.today().isoformat(),
@@ -597,7 +600,7 @@ def new_offer():
     # GET
     conn = get_db()
     cur = conn.cursor()
-    form_ctx = _offer_form_settings(cur)
+    form_ctx = _offer_form_settings(cur, selected_contact_id=selected_contact_id)
     defaults = form_ctx.pop("defaults")
     conn.close()
 
@@ -1115,7 +1118,7 @@ def edit_offer(offer_id):
         auto_offer_numbering=auto_offer_numbering,
         responsible_required=responsible_required,
         responsible_choices=responsible_choices,
-        party_choices=_directory_party_choices(),
+        party_choices=_directory_party_choices(selected_contact_id),
         selected_contact_id=selected_contact_id,
         prefill={}
     )

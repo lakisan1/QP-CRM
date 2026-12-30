@@ -102,7 +102,7 @@ def test_create_company_supplier_and_person_collaborator():
     resp = _post(client, "/contacts/contacts/new", {
         "display_name": "Test Dobavljač d.o.o.",
         "kind": "company",
-        "roles": ["supplier", "client"],
+        "roles": ["supplier"],
         "pib": "123456789",
         "city": "Novi Sad",
     })
@@ -112,7 +112,7 @@ def test_create_company_supplier_and_person_collaborator():
     resp = _post(client, "/contacts/contacts/new", {
         "display_name": "Marko Marković",
         "kind": "person",
-        "roles": ["external_collaborator", "employee"],
+        "roles": ["external_collaborator"],
         "first_name": "Marko",
         "last_name": "Marković",
         "jmbg": "0101990123456",
@@ -244,8 +244,9 @@ def test_new_contact_form_requires_kind_first_and_roles_dropdown():
     assert '<label id="display-name-label">Naziv / Ime i prezime:<br>' in html
     assert '<span id="display-name-label">' not in html
 
-    # Roles are a multi-select dropdown (Client preselected), not checkboxes.
-    assert re.search(r'<select name="roles"[^>]*\bmultiple\b', html)
+    # One role per contact: a single-select dropdown (Client preselected).
+    assert re.search(r'<select name="roles"', html)
+    assert not re.search(r'<select name="roles"[^>]*\bmultiple\b', html)
     assert re.search(r'<option value="client"[^>]*\bselected\b', html)
     assert 'type="checkbox" name="roles"' not in html
 
@@ -275,14 +276,14 @@ def test_edit_contact_form_shows_saved_kind_and_roles():
     resp = _post(client, "/contacts/contacts/new", {
         "display_name": "Osoba Edit",
         "kind": "person",
-        "roles": ["client", "supplier"],
+        "roles": ["supplier"],
     })
     contact_id = resp.headers["Location"].rstrip("/").rsplit("/", 1)[-1]
 
     html = client.get(f"/contacts/contacts/{contact_id}/edit").data.decode()
     assert re.search(r'<option value="person"[^>]*\bselected\b', html)
-    assert re.search(r'<option value="client"[^>]*\bselected\b', html)
     assert re.search(r'<option value="supplier"[^>]*\bselected\b', html)
+    assert not re.search(r'<option value="client"[^>]*\bselected\b', html)
 
 
 def test_contact_detail_keeps_locations_and_add_location_in_same_card():
