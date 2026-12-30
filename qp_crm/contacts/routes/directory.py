@@ -4,12 +4,16 @@ Contacts archive normally. A contact may be hard-deleted only when it has
 no linked documents/goods anywhere and the user types the confirmation
 word "delete". Documents keep resolving archived contacts by id.
 """
-from flask import flash, jsonify, redirect, render_template, request, url_for
+from flask import flash, jsonify, redirect, render_template, request, session, url_for
 
 from ..app import bp
-from qp_crm.services import contact_service
+from qp_crm.services import contact_service, stock_service
+from qp_crm.shared.auth import get_user_by_id, get_user_modules
 from qp_crm.shared.countries import get_country_list
-from qp_crm.shared.schema import CONTACT_KINDS, CONTACT_ROLES
+from qp_crm.shared.schema import (
+    CONTACT_KINDS, CONTACT_ROLES, PAYMENT_STATUS_LABELS,
+    STOCK_OBLIGATION_STATE_LABELS, STOCK_UNIT_STATUS_LABELS,
+)
 
 
 def _form_fields():
@@ -186,10 +190,45 @@ def view_contact(contact_id):
     # to the stable login username when no display name is set.
     linked_username = None
     if contact["user_id"]:
-        from qp_crm.shared.auth import get_user_by_id
         linked_user = get_user_by_id(contact["user_id"])
         if linked_user:
             linked_username = linked_user["display_name"] or linked_user["username"]
+    # Warehouse stock/obligations tab: only for users who may open Magacin.
+    # Customers see what is with them (and their obligations); employees and
+    # external collaborators see what is currently held by them.
+    current_user = get_user_by_id(session.get("user_id"))
+    can_warehouse = bool(
+        current_user and (
+            current_user["role"] == "admin"
+            or "warehouse" in get_user_modules(current_user["id"])
+        )
+    )
+    roles = set(contact.get("roles") or [])
+    stock_units_at_customer = []
+    stock_units_service = []
+    stock_obligations = []
+    stock_employee_units = []
+    stock_employee_balances = []
+    stock_locations = []
+    if can_warehouse:
+        stock_locations = stock_service.list_internal_locations()
+        if "client" in roles:
+            stock_units_at_customer = stock_service.list_units(
+                location_kind="customer", location_id=contact_id, limit=500)
+            stock_units_service = [
+                u for u in stock_service.list_units(
+                    owner_contact_id=contact_id, limit=500)
+                if u["status"] == "in_service"
+            ]
+            stock_obligations = [
+                o for o in stock_service.list_obligations(customer_id=contact_id)
+                if o["remaining"] > 0 or o["delivered_qty"] > 0
+            ]
+        if roles & {"employee", "external_collaborator"}:
+            stock_employee_units = stock_service.list_units(
+                location_kind="employee", location_id=contact_id, limit=500)
+            stock_employee_balances = stock_service.list_balances(
+                location_kind="employee", location_id=contact_id)
     return render_template(
         "contacts/detail.html",
         contact=contact,
@@ -201,6 +240,16 @@ def view_contact(contact_id):
         linked_username=linked_username,
         countries=get_country_list(),
         can_delete=not any(delete_blockers.values()),
+        can_warehouse=can_warehouse,
+        stock_locations=stock_locations,
+        stock_units_at_customer=stock_units_at_customer,
+        stock_units_service=stock_units_service,
+        stock_obligations=stock_obligations,
+        stock_employee_units=stock_employee_units,
+        stock_employee_balances=stock_employee_balances,
+        payment_status_labels=PAYMENT_STATUS_LABELS,
+        stock_unit_status_labels=STOCK_UNIT_STATUS_LABELS,
+        stock_obligation_state_labels=STOCK_OBLIGATION_STATE_LABELS,
     )
 
 

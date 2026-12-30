@@ -30,6 +30,14 @@ def _stock_cleanup(temp_db):
         for table in ("stock_ledger", "stock_units", "stock_balances",
                       "stock_obligations", "stock_orders"):
             cur.execute(f"DELETE FROM {table};")
+        cur.execute("DELETE FROM product_aliases WHERE product_id > ?;",
+                    (product_mark,))
+        cur.execute("UPDATE products SET merged_into = NULL WHERE id > ?;",
+                    (product_mark,))
+        if any(row[1] == "replaced_by" for row in cur.execute(
+                "PRAGMA table_info(products);").fetchall()):
+            cur.execute("UPDATE products SET replaced_by = NULL WHERE id > ?;",
+                        (product_mark,))
         cur.execute("DELETE FROM contact_roles WHERE contact_id > ?;", (contact_mark,))
         cur.execute("DELETE FROM contact_locations WHERE contact_id > ?;", (contact_mark,))
         cur.execute("DELETE FROM contacts WHERE id > ?;", (contact_mark,))

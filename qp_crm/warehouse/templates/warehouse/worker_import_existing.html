@@ -1,0 +1,60 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Uvezi postojeći uređaj — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Uvezi postojeći uređaj</h1>
+        <div class="stock-muted">Uređaj koji je kupac već imao pre sistema. Uvodi se kao isporučen, sa plaćanjem „Plaćeno“ po defaultu i datumom uvođenja danas.</div>
+    </div>
+</div>
+{{ worker_tabs() }}
+<div class="card">
+    <form method="post" action="{{ url_for('warehouse.worker_import_existing') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="stock-form-grid">
+            <label class="stock-full">Proizvod *
+                <select name="product_id" data-stock-products
+                        data-stock-products-url="{{ url_for('warehouse.api_products') }}" required></select>
+            </label>
+            <label>Serijski broj *
+                <input type="text" name="serial_number" value="{{ serial }}" required
+                       data-stock-serial data-stock-serial-url="{{ url_for('warehouse.api_stock_unit') }}"
+                       data-stock-serial-target="#import-serial-hint">
+                <div id="import-serial-hint" class="stock-serial-hint"></div>
+            </label>
+            <label>Datum uvođenja *
+                <input type="date" name="imported_at" value="{{ today }}" required>
+            </label>
+            <label>Kupac *
+                <select name="customer_contact_id" data-stock-contacts
+                        data-stock-sites="contact_location_id"
+                        data-stock-sites-url="{{ url_for('warehouse.api_contact_locations') }}"
+                        data-stock-contacts-url="{{ url_for('warehouse.api_contacts') }}" required></select>
+            </label>
+            <label>Lokacija kupca *
+                <select name="contact_location_id" id="contact_location_id" required>
+                    <option value="">— izaberi lokaciju —</option>
+                    {% for site in sites %}
+                    <option value="{{ site.id }}">{{ site.label }}{% if site.city %} — {{ site.city }}{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>Plaćanje
+                <select name="payment_status">
+                    {% for value, label in payment_values %}
+                    <option value="{{ value }}" {{ 'selected' if value == 'paid' }}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="stock-full">Napomena
+                <input type="text" name="note" placeholder="Postojeće stanje">
+            </label>
+        </div>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Uvezi postojeći</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Otkaži</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

@@ -32,7 +32,7 @@ def test_logout_asks_for_confirmation():
 
 def test_viewport_is_injected_exactly_once_on_app_pages():
     client = login_client(app.test_client(), "admin")
-    for path in ("/sale/pricelist", "/settings/", "/warehouse/intake",
+    for path in ("/sale/pricelist", "/settings/", "/warehouse/worker/in/new",
                  "/pricing/products"):
         html = client.get(path).get_data(as_text=True)
         assert html.count('name="viewport"') == 1, path
@@ -45,6 +45,6 @@ def test_login_viewport_is_not_duplicated():
 
 def test_sticky_header_script_is_injected_app_wide():
     client = login_client(app.test_client(), "admin")
-    for path in ("/pricing/products", "/settings/", "/warehouse/intake"):
+    for path in ("/pricing/products", "/settings/", "/warehouse/worker/in/new"):
         html = client.get(path).get_data(as_text=True)
         assert "sticky-header.js" in html, path

@@ -27,7 +27,7 @@ def _safe_return_to():
 
 def _with_product(return_to, product_id):
     if not return_to:
-        return url_for("warehouse.index")
+        return url_for("warehouse.manager")
     parts = urlsplit(return_to)
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
              if k != "product_id"]

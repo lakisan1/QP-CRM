@@ -16,6 +16,7 @@
             <label class="stock-full">Proizvod *
                 <span class="stock-muted">
                     <a href="{{ url_for('warehouse.quick_product', return_to=url_for('warehouse.worker_in_new')) }}">+ privremeni artikal ako ga nema u katalogu</a>
+                    · <a href="{{ url_for('warehouse.worker_import_existing') }}">uvezi postojeći uređaj</a>
                 </span>
                 <select name="product_id" id="product_id" data-stock-products
                         data-stock-products-url="{{ url_for('warehouse.api_products') }}" required>

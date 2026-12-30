@@ -146,6 +146,8 @@ def test_delete_blocked_by_any_linked_data():
     assert blockers == {
         "offers": 1, "rent_contracts": 1, "equipment": 1,
         "stock_movements": 1, "rent_clients": 1,
+        "stock_units": 0, "stock_obligations": 0,
+        "stock_balances": 0, "stock_ledger": 0,
     }
     client = login_client(app.test_client(), "admin")
     html = client.get(f"/contacts/contacts/{contact_id}").data.decode()

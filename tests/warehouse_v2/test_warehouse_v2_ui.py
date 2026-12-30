@@ -4,7 +4,7 @@ import itertools
 from conftest import csrf_token_for, login_client
 
 from qp_crm.main import app
-from qp_crm.services import stock_service as stock
+from qp_crm.services import contact_service, stock_service as stock
 from qp_crm.shared.auth import DEFAULT_PASSWORDS
 from qp_crm.shared.db import get_db
 
@@ -60,9 +60,9 @@ def _warehouse():
 def test_new_tabs_and_empty_forms_render():
     client = _client()
     for path in (
-        "/warehouse/manager/", "/warehouse/manager/unpaid",
+        "/warehouse/", "/warehouse/manager/unpaid",
         "/warehouse/worker/", "/warehouse/worker/stock",
-        "/warehouse/worker/in/new",
+        "/warehouse/worker/in/new", "/warehouse/worker/import/existing",
         "/warehouse/worker/return/unit", "/warehouse/worker/return/qty",
         "/warehouse/worker/deliver/unit", "/warehouse/worker/deliver/qty",
         "/warehouse/worker/transfer/unit", "/warehouse/worker/transfer/qty",
@@ -172,3 +172,54 @@ def test_worker_delivery_service_and_return_routes():
     )
     assert response.status_code == 302
     assert stock.find_unit_by_serial("UI-DELIVER-1")["status"] == "delivered"
+
+
+def test_import_existing_device_is_delivered_and_paid_by_default():
+    client = _client()
+    customer = _contact("TEST UI LEGACY CUSTOMER")
+    product = _product("serialized")
+    token = csrf_token_for(client)
+    response = client.post(
+        "/warehouse/worker/import/existing",
+        data={
+            "_csrf_token": token,
+            "product_id": product,
+            "serial_number": "UI-LEGACY-1",
+            "customer_contact_id": customer,
+            "contact_location_id": "0",
+            "payment_status": "paid",
+            "imported_at": "2026-12-30",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    unit = stock.find_unit_by_serial("UI-LEGACY-1")
+    assert unit["status"] == "delivered"
+    assert unit["owner_contact_id"] == customer
+    obligation = stock.get_obligation(unit["obligation_id"])
+    assert obligation["payment_status"] == "paid"
+    assert obligation["delivered_qty"] == 1
+
+
+def test_contact_stock_card_and_contact_merge_keep_stock_references():
+    client = _client()
+    keep = _contact("TEST UI KEEP CUSTOMER")
+    drop = _contact("TEST UI DROP CUSTOMER")
+    product = _product("serialized")
+    warehouse = _warehouse()
+    ok, unit_id = stock.create_unit(
+        product, "UI-CONTACT-MERGE-1", "warehouse", warehouse)
+    assert ok, unit_id
+    ok, _ = stock.deliver_unit(unit_id, drop, 0)
+    assert ok
+    html = client.get(f"/contacts/contacts/{drop}").get_data(as_text=True)
+    assert "Vrati nama" in html
+    assert "UI-CONTACT-MERGE-1" in html
+
+    ok, _ = contact_service.merge_contacts(keep, drop)
+    assert ok
+    unit = stock.find_unit_by_serial("UI-CONTACT-MERGE-1")
+    assert unit["owner_contact_id"] == keep
+    assert unit["location_id"] == keep
+    assert unit["location_kind"] == "customer"
+    assert stock.get_obligation(unit["obligation_id"])["customer_contact_id"] == keep

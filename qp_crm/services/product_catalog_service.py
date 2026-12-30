@@ -39,6 +39,11 @@ USAGE_REFERENCES = (
     ("stock_movements", "product_id", "promet magacina"),
     ("reservations", "product_id", "rezervacije"),
     ("equipment_shortfalls", "part_product_id", "manjkovi opreme"),
+    ("stock_units", "product_id", "uređaji (novi magacin)"),
+    ("stock_balances", "product_id", "zalihe (novi magacin)"),
+    ("stock_obligations", "product_id", "zaduženja"),
+    ("stock_orders", "product_id", "porudžbine"),
+    ("stock_ledger", "product_id", "kretanja (novi magacin)"),
 )
 
 TRACKABLE_ITEM_TYPES = tuple(
@@ -720,7 +725,7 @@ def find_suggestions(product_id, limit=5):
         # A serial already seen on another product is strong context even when
         # the descriptions differ (operator may have typed a generic name).
         serials = [r["serial_number"] for r in cur.execute(
-            "SELECT DISTINCT serial_number FROM equipment "
+            "SELECT DISTINCT serial_number FROM stock_units "
             "WHERE product_id = ? AND TRIM(COALESCE(serial_number, '')) <> '';",
             (product_id,),
         ).fetchall()]
@@ -729,7 +734,7 @@ def find_suggestions(product_id, limit=5):
             serial_rows = cur.execute(
                 f"SELECT DISTINCT p.id, p.name, p.brand, p.category, "
                 f"p.product_code, p.item_type, p.tracking_regime, p.status "
-                f"FROM equipment e JOIN products p ON p.id = e.product_id "
+                f"FROM stock_units e JOIN products p ON p.id = e.product_id "
                 f"WHERE e.product_id IS NOT NULL AND e.product_id <> ? "
                 f"AND e.serial_number IN ({marks}) AND p.merged_into IS NULL "
                 f"AND p.status = ? LIMIT ?;",
@@ -740,11 +745,13 @@ def find_suggestions(product_id, limit=5):
 
         # Same warehouse + same brand/category is weaker than the name/serial
         # signals but still useful when the operator typed a generic name.
-        warehouse_ids = [r["warehouse_id"] for r in cur.execute(
-            "SELECT DISTINCT warehouse_id FROM equipment "
-            "WHERE product_id = ? AND warehouse_id IS NOT NULL "
-            "UNION SELECT DISTINCT warehouse_id FROM stock_movements "
-            "WHERE product_id = ? AND warehouse_id IS NOT NULL;",
+        warehouse_ids = [r["location_id"] for r in cur.execute(
+            "SELECT DISTINCT location_id FROM stock_units "
+            "WHERE product_id = ? AND location_kind = 'warehouse' "
+            "AND location_id IS NOT NULL "
+            "UNION SELECT DISTINCT location_id FROM stock_balances "
+            "WHERE product_id = ? AND location_kind = 'warehouse' "
+            "AND location_id IS NOT NULL;",
             (product_id, product_id),
         ).fetchall()]
         if warehouse_ids and (row["brand"] or row["category"]):
@@ -761,10 +768,10 @@ def find_suggestions(product_id, limit=5):
                 params.append(row["category"])
             marks = ",".join("?" for _ in warehouse_ids)
             clauses.append(
-                "(EXISTS (SELECT 1 FROM equipment e WHERE e.product_id = p.id "
-                "AND e.warehouse_id IN (" + marks + ")) OR "
-                "EXISTS (SELECT 1 FROM stock_movements m WHERE m.product_id = p.id "
-                "AND m.warehouse_id IN (" + marks + ")))"
+                "(EXISTS (SELECT 1 FROM stock_units e WHERE e.product_id = p.id "
+                "AND e.location_kind = 'warehouse' AND e.location_id IN (" + marks + ")) OR "
+                "EXISTS (SELECT 1 FROM stock_balances m WHERE m.product_id = p.id "
+                "AND m.location_kind = 'warehouse' AND m.location_id IN (" + marks + ")))"
             )
             params.extend(warehouse_ids)
             params.extend(warehouse_ids)
@@ -791,31 +798,40 @@ def temp_context(product_id):
         cur = conn.cursor()
         equipment = [dict(r) for r in cur.execute(
             """
-            SELECT e.id, e.name_snapshot, e.serial_number, e.status, e.custodian_type,
-                   e.warehouse_id, w.name AS warehouse_name,
+            SELECT e.id, p.name AS name_snapshot, e.serial_number, e.status,
+                   e.location_kind, e.location_id,
+                   CASE e.location_kind
+                     WHEN 'warehouse' THEN (SELECT name FROM warehouses WHERE id = e.location_id)
+                     WHEN 'employee' THEN (SELECT display_name FROM contacts WHERE id = e.location_id)
+                     WHEN 'customer' THEN (SELECT display_name FROM contacts WHERE id = e.location_id)
+                     ELSE NULL END AS warehouse_name,
                    c.display_name AS customer_name
-            FROM equipment e
-            LEFT JOIN warehouses w ON w.id = e.warehouse_id
-            LEFT JOIN contacts c ON c.id = e.customer_contact_id
+            FROM stock_units e
+            LEFT JOIN products p ON p.id = e.product_id
+            LEFT JOIN contacts c ON c.id = e.owner_contact_id
             WHERE e.product_id = ? ORDER BY e.id;
             """, (product_id,)
         ).fetchall()]
         stock = [dict(r) for r in cur.execute(
             """
-            SELECT m.warehouse_id, COALESCE(w.name, m.warehouse_name_snapshot, '—') AS warehouse_name,
-                   SUM(CASE m.direction WHEN 'in' THEN COALESCE(m.qty, 0)
-                                        ELSE -COALESCE(m.qty, 0) END) AS on_hand
-            FROM stock_movements m
-            LEFT JOIN warehouses w ON w.id = m.warehouse_id
-            WHERE m.product_id = ? AND m.equipment_id IS NULL
-            GROUP BY m.warehouse_id, warehouse_name
+            SELECT b.location_kind, b.location_id,
+                   CASE b.location_kind
+                     WHEN 'warehouse' THEN (SELECT name FROM warehouses WHERE id = b.location_id)
+                     WHEN 'employee' THEN (SELECT display_name FROM contacts WHERE id = b.location_id)
+                     ELSE NULL END AS warehouse_name,
+                   SUM(b.qty) AS on_hand
+            FROM stock_balances b
+            WHERE b.product_id = ?
+            GROUP BY b.location_kind, b.location_id, warehouse_name
             HAVING ABS(on_hand) > 0
             ORDER BY warehouse_name;
             """, (product_id,)
         ).fetchall()]
         reservations = cur.execute(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(qty), 0) AS qty "
-            "FROM reservations WHERE product_id = ? AND released_at IS NULL;",
+            "SELECT COUNT(*) AS n, "
+            "COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS qty "
+            "FROM stock_obligations WHERE product_id = ? "
+            "AND (qty - delivered_qty - returned_qty) > 0;",
             (product_id,),
         ).fetchone()
         return {

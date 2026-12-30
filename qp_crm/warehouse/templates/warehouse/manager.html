@@ -18,6 +18,22 @@
 <div class="card">
     <form method="get" action="{{ url_for('warehouse.manager') }}" class="filter-row">
         <input type="text" name="q" value="{{ query }}" placeholder="Proizvod, brend, kategorija ili šifra" style="min-width:260px;">
+        <label>Brend
+            <select name="brand">
+                <option value="">Svi</option>
+                {% for b in filter_options['brands'] %}
+                <option value="{{ b }}" {{ 'selected' if selected_brand == b }}>{{ b }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Kategorija
+            <select name="category">
+                <option value="">Sve</option>
+                {% for c in filter_options['categories'] %}
+                <option value="{{ c }}" {{ 'selected' if selected_category == c }}>{{ c }}</option>
+                {% endfor %}
+            </select>
+        </label>
         {% if shortage %}<input type="hidden" name="shortage" value="1">{% endif %}
         <button type="submit" class="btn btn-primary">Traži</button>
         {% if query or shortage %}<a class="btn btn-secondary" href="{{ url_for('warehouse.manager') }}">Reset</a>{% endif %}

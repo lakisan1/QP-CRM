@@ -1,4 +1,4 @@
-{% extends "warehouse/base.html" %}
+{% extends "warehouse/stock_base.html" %}
 {% block title %}Brzi unos artikla — Magacin{% endblock %}
 {% block content %}
 <h1>Brzi unos artikla</h1>
@@ -67,7 +67,7 @@
         {% if return_to %}
         <a href="{{ return_to }}" class="btn btn-secondary">Otkaži</a>
         {% else %}
-        <a href="{{ url_for('warehouse.index') }}" class="btn btn-secondary">Otkaži</a>
+        <a href="{{ url_for('warehouse.manager') }}" class="btn btn-secondary">Otkaži</a>
         {% endif %}
     </div>
 </form>

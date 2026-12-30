@@ -7,9 +7,10 @@ The new model separates three things the legacy module mixed together:
 * customer obligations ("zaduženja") at product level, with payment,
 * our supply tours ("porudžbine / ture") with partial receipt.
 
-The old ``warehouse_service`` / ``device_service`` tables stay untouched
-until the UI switch. Nothing here deletes a row: corrections are reversing
-movements or explicit state changes.
+The v2 tabs now use only this model. The legacy ``warehouse_service`` /
+``device_service`` tables remain in the schema for migration/audit tests but
+are no longer used by the Magacin UI. Nothing here deletes a row: corrections
+are reversing movements or explicit state changes.
 """
 
 import re
@@ -530,8 +531,8 @@ def product_summary(product_id):
         conn.close()
 
 
-def list_stock_products(search="", only_shortage=False, include_empty=False,
-                        limit=300):
+def list_stock_products(search="", brand=None, category=None,
+                        only_shortage=False, include_empty=False, limit=300):
     """Manager's product cards: stock / obligations / incoming per product."""
     conn = get_db()
     try:
@@ -541,6 +542,12 @@ def list_stock_products(search="", only_shortage=False, include_empty=False,
             "p.tracking_regime IN ('serialized', 'qty')",
         ]
         params = []
+        if brand:
+            clauses.append("p.brand = ?")
+            params.append(brand)
+        if category:
+            clauses.append("p.category = ?")
+            params.append(category)
         term = (search or "").strip()
         if term:
             pattern = f"%{_sql_norm(term)}%"
@@ -965,6 +972,67 @@ def receive_order(order_id, qty, location_kind, location_id, serials=None,
     except sqlite3.IntegrityError:
         conn.rollback()
         return False, "Serijski broj već postoji."
+    finally:
+        conn.close()
+
+
+def import_existing_unit(product_id, serial_number, customer_id,
+                         contact_location_id=0, payment_status="paid",
+                         imported_at=None, note=None, moved_by=None):
+    """Record a pre-system device already delivered to a customer.
+
+    It is not physical internal stock: the unit is created directly as
+    delivered to the customer, with a paid obligation by default and an
+    ``initial`` ledger movement (the date introduced = today unless given).
+    """
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        product = _product(cur, product_id, regime="serialized")
+        _customer(cur, customer_id)
+        site = _site_id(cur, customer_id, contact_location_id)
+        serial = _clean(serial_number)
+        if not serial:
+            raise StockError("Serijski broj je obavezan.")
+        norm = normalize_serial(serial)
+        if cur.execute(
+            "SELECT 1 FROM stock_units WHERE serial_norm = ?;", (norm,)
+        ).fetchone():
+            raise StockError("Serijski broj već postoji.")
+        day = (imported_at or "").strip() or _today()
+        note_text = _clean(note) or "Postojeće stanje"
+        obligation_id = _create_obligation(
+            cur, product["id"], 1, customer_id, payment_status or "paid",
+            "open", note_text, moved_by,
+        )
+        cur.execute(
+            "UPDATE stock_obligations SET delivered_qty = 1 WHERE id = ?;",
+            (obligation_id,),
+        )
+        cur.execute(
+            """
+            INSERT INTO stock_units (product_id, serial_number, serial_norm,
+                                     status, location_kind, location_id,
+                                     contact_location_id, owner_contact_id,
+                                     obligation_id, created_at, created_by,
+                                     arrived_at, delivered_at, note)
+            VALUES (?, ?, ?, 'delivered', 'customer', ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            """,
+            (product["id"], serial, norm, customer_id, site, customer_id,
+             obligation_id, _now(), moved_by, day, day, note_text),
+        )
+        unit_id = cur.lastrowid
+        _ledger(
+            cur, product_id=product["id"], unit_id=unit_id, qty=1,
+            to_kind="customer", to_id=customer_id, reason="initial",
+            obligation_id=obligation_id, note=note_text, moved_by=moved_by,
+            moved_at=day,
+        )
+        conn.commit()
+        return True, unit_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
     finally:
         conn.close()
 

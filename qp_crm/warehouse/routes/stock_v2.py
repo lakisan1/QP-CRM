@@ -5,12 +5,14 @@ these routes are the new model's UI and use ``stock_service`` only.
 """
 
 import re
+from datetime import date
 
 from flask import (abort, flash, jsonify, redirect, render_template, request,
                    session, url_for)
 
 from ..app import bp
-from qp_crm.services import contact_service, stock_service as stock
+from qp_crm.services import contact_service, device_service as legacy_devices
+from qp_crm.services import stock_service as stock
 from qp_crm.services import warehouse_service as catalog
 from qp_crm.shared.auth import get_user_by_id, get_user_modules
 from qp_crm.shared.db import get_db
@@ -79,26 +81,37 @@ def _sites(customer_id):
 # Menadžer
 # ---------------------------------------------------------------------------
 
-@bp.route("/manager/")
+@bp.route("/")
 def manager():
     query = (request.args.get("q") or "").strip()
+    brand = (request.args.get("brand") or "").strip()
+    category = (request.args.get("category") or "").strip()
     shortage = request.args.get("shortage") == "1"
     include_empty = request.args.get("empty") == "1" or bool(query)
     products = stock.list_stock_products(
-        search=query, only_shortage=shortage,
+        search=query, brand=brand, category=category, only_shortage=shortage,
         include_empty=include_empty, limit=300,
     )
+    filters = legacy_devices.filter_options(brand, category)
     unpaid = stock.list_unpaid_delivered()
     return render_template(
         "warehouse/manager.html",
         products=products,
         query=query,
+        selected_brand=brand,
+        selected_category=category,
+        filter_options=filters,
         shortage=shortage,
         include_empty=include_empty,
         temp_count=_temp_count(),
         unpaid_count=len(unpaid["units"]) + len(unpaid["quantities"]),
         pricing_available=_pricing_allowed(),
     )
+
+
+@bp.route("/manager/")
+def manager_redirect():
+    return redirect(url_for("warehouse.manager"))
 
 
 @bp.route("/manager/unpaid")
@@ -264,6 +277,33 @@ def worker_in_new():
         "warehouse/worker_in_new.html", product=product,
         locations=stock.list_internal_locations(),
         preset=product_id,
+    )
+
+
+@bp.route("/worker/import/existing", methods=("GET", "POST"))
+def worker_import_existing():
+    customer_id = _parse_id(request.values.get("customer_contact_id"))
+    if request.method == "POST":
+        site = _parse_id(request.form.get("contact_location_id"))
+        ok, result = stock.import_existing_unit(
+            _parse_id(request.form.get("product_id")),
+            request.form.get("serial_number"), customer_id, site,
+            payment_status=request.form.get("payment_status") or "paid",
+            imported_at=(request.form.get("imported_at") or "").strip() or None,
+            note=(request.form.get("note") or "").strip() or None,
+            moved_by=_user_id(),
+        )
+        flash(("Postojeći uređaj je uvezen." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.service_home"))
+        return redirect(url_for("warehouse.worker_import_existing"))
+    return render_template(
+        "warehouse/worker_import_existing.html",
+        customer_id=customer_id, sites=_sites(customer_id),
+        payment_values=PAYMENT_STATUSES,
+        today=date.today().isoformat(),
+        serial=request.args.get("serial") or "",
     )
 
 
@@ -524,7 +564,10 @@ def service_return(unit_id):
             moved_by=_user_id())
     flash(("Povrat je zabeležen." if ok else str(result)),
           "success" if ok else "error")
-    return redirect(url_for("warehouse.service_home"))
+    candidate = request.form.get("next") or ""
+    if not (candidate.startswith("/") and not candidate.startswith("//")):
+        candidate = url_for("warehouse.service_home")
+    return redirect(candidate)
 
 
 @bp.route("/service/unit/<int:unit_id>/to-customer", methods=("POST",))
@@ -555,3 +598,25 @@ def api_stock_obligations():
         customer_id=_parse_id(request.args.get("customer_id")),
         open_only=True,
     )})
+
+
+@bp.route("/api/products")
+def api_products():
+    return jsonify({"items": legacy_devices.search_products(
+        request.args.get("q"), request.args.get("limit", 30),
+        trackable_only=request.args.get("trackable") == "1",
+        include_inactive=request.args.get("include_inactive") == "1")})
+
+
+@bp.route("/api/contacts")
+def api_contacts():
+    return jsonify({"items": legacy_devices.search_contacts(
+        request.args.get("q"), request.args.get("limit", 30))})
+
+
+@bp.route("/api/contact-locations")
+def api_contact_locations():
+    contact_id = _parse_id(request.args.get("contact_id"))
+    if not contact_id:
+        return jsonify({"items": []})
+    return jsonify({"items": legacy_devices.contact_location_choices(contact_id)})

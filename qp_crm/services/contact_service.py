@@ -33,6 +33,13 @@ from qp_crm.shared.schema import CONTACT_KINDS, CONTACT_ROLES, CONTACT_ROLE_LABE
 _VALID_KINDS = frozenset(CONTACT_KINDS)
 _VALID_ROLES = frozenset(CONTACT_ROLES)
 
+
+def _table_exists(conn, table):
+    return conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?;",
+        (table,),
+    ).fetchone() is not None
+
 # Fields every caller may pass; update_contact whitelists on this set so a
 # form can never write a column this module does not own.
 _CONTACT_FIELDS = (
@@ -843,6 +850,10 @@ def delete_contact_location(location_id, contact_id=None):
         refs = conn.execute(
             "SELECT COUNT(*) FROM equipment WHERE contact_location_id = ?;",
             (location_id,)).fetchone()[0]
+        if _table_exists(conn, "stock_units"):
+            refs += conn.execute(
+                "SELECT COUNT(*) FROM stock_units WHERE contact_location_id = ?;",
+                (location_id,)).fetchone()[0]
         if refs:
             return False, (f"Lokacija je povezana sa robom/opremom "
                            f"({refs}) i ne može se obrisati.")
@@ -1449,6 +1460,72 @@ def merge_contacts(keep_id, drop_id, field_choices=None,
         (keep_id, drop_id))
     cur.execute("UPDATE rent_contracts SET contact_id = ? WHERE contact_id = ?;",
                 (keep_id, drop_id))
+    # Warehouse-v2 references: owner, customer/employee location, obligations,
+    # quantity balances and movement history. Old equipment/movements are
+    # kept in step too while the legacy tables still exist.
+    if _table_exists(conn, "stock_units"):
+        cur.execute(
+            "UPDATE stock_units SET owner_contact_id = ? "
+            "WHERE owner_contact_id = ?;", (keep_id, drop_id))
+        cur.execute(
+            "UPDATE stock_units SET location_id = ? "
+            "WHERE location_kind IN ('customer', 'employee') AND location_id = ?;",
+            (keep_id, drop_id))
+    if _table_exists(conn, "stock_obligations"):
+        cur.execute(
+            "UPDATE stock_obligations SET customer_contact_id = ? "
+            "WHERE customer_contact_id = ?;", (keep_id, drop_id))
+    if _table_exists(conn, "stock_ledger"):
+        cur.execute(
+            "UPDATE stock_ledger SET from_id = ? "
+            "WHERE from_kind IN ('customer', 'employee') AND from_id = ?;",
+            (keep_id, drop_id))
+        cur.execute(
+            "UPDATE stock_ledger SET to_id = ? "
+            "WHERE to_kind IN ('customer', 'employee') AND to_id = ?;",
+            (keep_id, drop_id))
+    if _table_exists(conn, "stock_balances"):
+        rows = cur.execute(
+            "SELECT product_id, location_kind, location_id, qty "
+            "FROM stock_balances WHERE location_kind = 'employee' "
+            "AND location_id = ?;", (drop_id,),
+        ).fetchall()
+        for row in rows:
+            same = cur.execute(
+                "SELECT 1 FROM stock_balances WHERE product_id = ? "
+                "AND location_kind = 'employee' AND location_id = ?;",
+                (row["product_id"], keep_id),
+            ).fetchone()
+            if same:
+                cur.execute(
+                    "UPDATE stock_balances SET qty = qty + ? "
+                    "WHERE product_id = ? AND location_kind = 'employee' "
+                    "AND location_id = ?;",
+                    (row["qty"], row["product_id"], keep_id),
+                )
+                cur.execute(
+                    "DELETE FROM stock_balances WHERE product_id = ? "
+                    "AND location_kind = 'employee' AND location_id = ?;",
+                    (row["product_id"], drop_id),
+                )
+            else:
+                cur.execute(
+                    "UPDATE stock_balances SET location_id = ? "
+                    "WHERE product_id = ? AND location_kind = 'employee' "
+                    "AND location_id = ?;",
+                    (keep_id, row["product_id"], drop_id),
+                )
+    if _table_exists(conn, "equipment"):
+        cur.execute(
+            "UPDATE equipment SET customer_contact_id = ? "
+            "WHERE customer_contact_id = ?;", (keep_id, drop_id))
+        cur.execute(
+            "UPDATE equipment SET custodian_contact_id = ? "
+            "WHERE custodian_contact_id = ?;", (keep_id, drop_id))
+    if _table_exists(conn, "stock_movements"):
+        cur.execute(
+            "UPDATE stock_movements SET contact_id = ? WHERE contact_id = ?;",
+            (keep_id, drop_id))
     # account link only when target has none (1 account <-> 1 contact)
     cur.execute(
         """
@@ -1506,6 +1583,25 @@ def _contact_delete_blockers(conn, contact_id):
         "rent_clients": conn.execute(
             "SELECT COUNT(*) FROM rent_clients "
             "WHERE migrated_contact_id = ?;", (contact_id,)).fetchone()[0],
+        "stock_units": conn.execute(
+            "SELECT COUNT(*) FROM stock_units "
+            "WHERE owner_contact_id = ? "
+            "OR (location_kind IN ('customer', 'employee') AND location_id = ?) "
+            "OR contact_location_id IN "
+            "(SELECT id FROM contact_locations WHERE contact_id = ?);",
+            (contact_id, contact_id, contact_id)).fetchone()[0],
+        "stock_obligations": conn.execute(
+            "SELECT COUNT(*) FROM stock_obligations "
+            "WHERE customer_contact_id = ?;", (contact_id,)).fetchone()[0],
+        "stock_balances": conn.execute(
+            "SELECT COUNT(*) FROM stock_balances "
+            "WHERE location_kind = 'employee' AND location_id = ?;",
+            (contact_id,)).fetchone()[0],
+        "stock_ledger": conn.execute(
+            "SELECT COUNT(*) FROM stock_ledger "
+            "WHERE (from_kind IN ('customer', 'employee') AND from_id = ?) "
+            "OR (to_kind IN ('customer', 'employee') AND to_id = ?);",
+            (contact_id, contact_id)).fetchone()[0],
     }
 
 
@@ -1539,6 +1635,10 @@ def delete_contact(contact_id):
                 ("equipment", "roba"),
                 ("stock_movements", "kretanja robe"),
                 ("rent_clients", "legacy klijenata"),
+                ("stock_units", "roba (novi magacin)"),
+                ("stock_obligations", "zaduženja"),
+                ("stock_balances", "zalihe"),
+                ("stock_ledger", "kretanja (novi magacin)"),
             )
             for key, label in labels:
                 if blockers[key]:
@@ -1568,18 +1668,11 @@ def delete_duplicate(contact_id):
     """
     conn = get_db()
     cur = conn.cursor()
-    n_offers = cur.execute(
-        "SELECT COUNT(*) FROM offers "
-        "WHERE contact_id = ? OR responsible_contact_id = ?",
-        (contact_id, contact_id),
-    ).fetchone()[0]
-    n_rent = cur.execute(
-        "SELECT COUNT(*) FROM rent_contracts WHERE contact_id = ?", (contact_id,)
-    ).fetchone()[0]
-    if n_offers or n_rent:
+    blockers = _contact_delete_blockers(conn, contact_id)
+    if any(blockers.values()):
         conn.close()
-        return False, ("Kontakt ima povezane dokumente — koristi SPOJI "
-                       "da dokumenti pređu na preostali kontakt.")
+        return False, ("Kontakt ima povezane dokumente/robu — koristi SPOJI "
+                       "da sve pređe na preostali kontakt.")
     row_ = cur.execute(
         "SELECT display_name FROM contacts WHERE id = ?", (contact_id,)
     ).fetchone()

@@ -8,6 +8,7 @@ import itertools
 
 import pytest
 
+from qp_crm.services import product_alias_service as aliases
 from qp_crm.services import stock_service as stock
 from qp_crm.shared.db import get_db
 
@@ -310,3 +311,67 @@ def test_customer_site_is_required_for_delivery():
     ok, message = stock.deliver_unit(unit_id, customer, 0, payment_status="paid")
     assert not ok
     assert "Lokacija kupca" in message
+
+
+def test_import_existing_unit_is_customer_owned_paid_history():
+    customer = _contact("TEST LEGACY UNIT CUSTOMER", "client")
+    product = _product("serialized")
+    ok, unit_id = stock.import_existing_unit(
+        product, "LEGACY-IMPORT-1", customer, 0,
+        imported_at="2026-12-30", note="Postojeće stanje",
+    )
+    assert ok, unit_id
+    unit = stock.find_unit_by_serial("LEGACY-IMPORT-1")
+    assert unit["status"] == "delivered"
+    assert unit["owner_contact_id"] == customer
+    assert unit["location_kind"] == "customer"
+    obligation = stock.get_obligation(unit["obligation_id"])
+    assert obligation["payment_status"] == "paid"
+    assert obligation["delivered_qty"] == 1
+    assert stock.product_summary(product)["stock"] == 0
+    history = stock.unit_history(unit_id)
+    assert any(row["reason"] == "initial" for row in history)
+
+
+def test_product_merge_moves_v2_stock_references_and_combines_balance():
+    source = _product("qty")
+    target = _product("qty")
+    customer = _contact("TEST MERGE STOCK CUSTOMER", "client")
+    warehouse = _warehouse()
+    conn = get_db()
+    try:
+        conn.execute("UPDATE products SET status = 'privremen' WHERE id = ?;",
+                     (source,))
+        conn.commit()
+    finally:
+        conn.close()
+    ok, message = stock.add_quantity_stock(source, 3, "warehouse", warehouse)
+    assert ok, message
+    ok, message = stock.add_quantity_stock(target, 2, "warehouse", warehouse)
+    assert ok, message
+    ok, message = stock.create_obligation(source, 1, customer)
+    assert ok, message
+    ok, message = stock.create_order(source, 1)
+    assert ok, message
+
+    ok, summary = aliases.merge_products(source, target)
+    assert ok, summary
+    assert summary["stock_repointed"]["stock_balances.product_id"] == 1
+    conn = get_db()
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM stock_balances WHERE product_id = ?;",
+            (source,)).fetchone()[0] == 0
+        assert conn.execute(
+            "SELECT qty FROM stock_balances WHERE product_id = ? "
+            "AND location_kind = 'warehouse' AND location_id = ?;",
+            (target, warehouse)).fetchone()["qty"] == 5
+        for table in ("stock_obligations", "stock_orders", "stock_ledger"):
+            assert conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE product_id = ?;",
+                (source,)).fetchone()[0] == 0
+            assert conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE product_id = ?;",
+                (target,)).fetchone()[0] > 0
+    finally:
+        conn.close()

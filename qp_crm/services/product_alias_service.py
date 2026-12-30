@@ -47,6 +47,49 @@ PRODUCT_REFERENCE_COLUMNS = (
     ("equipment_shortfalls", "part_product_id"),
 )
 
+# Warehouse-v2 references. Listed separately so the legacy merge contract
+# (PRODUCT_REFERENCE_COLUMNS) stays stable for old tests/consumers.
+STOCK_REFERENCE_COLUMNS = (
+    ("stock_units", "product_id"),
+    ("stock_obligations", "product_id"),
+    ("stock_orders", "product_id"),
+    ("stock_ledger", "product_id"),
+)
+
+
+def _merge_stock_balances(cur, source_id, target_id):
+    """Re-point/combine quantity balances (their PK contains product_id)."""
+    rows = cur.execute(
+        "SELECT location_kind, location_id, qty FROM stock_balances "
+        "WHERE product_id = ?;", (source_id,),
+    ).fetchall()
+    moved = 0
+    for row in rows:
+        same = cur.execute(
+            "SELECT 1 FROM stock_balances WHERE product_id = ? "
+            "AND location_kind = ? AND location_id = ?;",
+            (target_id, row["location_kind"], row["location_id"]),
+        ).fetchone()
+        if same:
+            cur.execute(
+                "UPDATE stock_balances SET qty = qty + ? WHERE product_id = ? "
+                "AND location_kind = ? AND location_id = ?;",
+                (row["qty"], target_id, row["location_kind"], row["location_id"]),
+            )
+            cur.execute(
+                "DELETE FROM stock_balances WHERE product_id = ? "
+                "AND location_kind = ? AND location_id = ?;",
+                (source_id, row["location_kind"], row["location_id"]),
+            )
+        else:
+            cur.execute(
+                "UPDATE stock_balances SET product_id = ? WHERE product_id = ? "
+                "AND location_kind = ? AND location_id = ?;",
+                (target_id, source_id, row["location_kind"], row["location_id"]),
+            )
+        moved += 1
+    return moved
+
 # Product-ish names that LOOK like references but are deliberately NOT
 # re-pointed by a merge. Reported in the merge summary so nothing is skipped
 # silently.
@@ -212,6 +255,18 @@ def merge_preview(source_id, target_id):
                 continue
             counts[f"{table}.{column}"] = cur.execute(
                 f"SELECT COUNT(*) AS n FROM {table} WHERE {column} = ?;",
+                (source_id,),
+            ).fetchone()["n"]
+        for table, column in STOCK_REFERENCE_COLUMNS:
+            if not _column_exists(cur, table, column):
+                continue
+            counts[f"{table}.{column}"] = cur.execute(
+                f"SELECT COUNT(*) AS n FROM {table} WHERE {column} = ?;",
+                (source_id,),
+            ).fetchone()["n"]
+        if _column_exists(cur, "stock_balances", "product_id"):
+            counts["stock_balances.product_id"] = cur.execute(
+                "SELECT COUNT(*) AS n FROM stock_balances WHERE product_id = ?;",
                 (source_id,),
             ).fetchone()["n"]
         if _column_exists(cur, "products", "replaced_by"):
@@ -432,6 +487,20 @@ def merge_products(source_id, target_id):
             )
             repointed[label] = cur.rowcount
 
+        stock_repointed = {}
+        for table, column in STOCK_REFERENCE_COLUMNS:
+            label = f"{table}.{column}"
+            if not _column_exists(cur, table, column):
+                continue
+            cur.execute(
+                f"UPDATE {table} SET {column} = ? WHERE {column} = ?;",
+                (target_id, source_id),
+            )
+            stock_repointed[label] = cur.rowcount
+        if _column_exists(cur, "stock_balances", "product_id"):
+            stock_repointed["stock_balances.product_id"] = _merge_stock_balances(
+                cur, source_id, target_id)
+
         # (4) any alias that used to resolve to the source now resolves to
         # the canonical target (the just-inserted name alias already does).
         cur.execute(
@@ -515,6 +584,7 @@ def merge_products(source_id, target_id):
             "alias": key,
             "alias_id": alias_id,
             "repointed": repointed,
+            "stock_repointed": stock_repointed,
             "aliases_repointed": aliases_repointed,
             "replaced_by_repointed": replaced_by_repointed,
             "site_link_moved": site_link_moved,

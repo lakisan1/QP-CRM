@@ -213,11 +213,11 @@ def test_warehouse_only_user_can_create_temporary_without_pricing():
                 "item_type": "deo",
                 "brand": "TestBrand",
                 "category": "TestCat",
-                "return_to": "/warehouse/intake",
+                "return_to": "/warehouse/worker/in/new",
             },
         )
         assert resp.status_code == 302
-        assert "/warehouse/intake" in resp.headers["Location"]
+        assert "/warehouse/worker/in/new" in resp.headers["Location"]
         conn = _db()
         try:
             row = conn.execute(
@@ -684,9 +684,9 @@ def test_suggestion_uses_shared_warehouse_context():
         ).fetchone()["id"]
         for pid in (temp, candidate):
             conn.execute(
-                "INSERT INTO stock_movements (product_id, qty, direction, reason, "
-                "moved_at, warehouse_id) VALUES (?, 1, 'in', 'purchase_in', "
-                "'2026-01-01', ?);", (pid, warehouse_id),
+                "INSERT INTO stock_balances (product_id, location_kind, "
+                "location_id, qty) VALUES (?, 'warehouse', ?, 1);",
+                (pid, warehouse_id),
             )
         conn.commit()
     finally:

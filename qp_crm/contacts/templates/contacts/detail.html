@@ -155,6 +155,88 @@
              prev_label='« Prethodna', next_label='Sledeća »') }}
 </div>
 
+{% if can_warehouse %}
+<div class="card" id="magacin">
+    <h2>Magacin</h2>
+    {% if stock_units_at_customer or stock_obligations or stock_units_service or stock_employee_units or stock_employee_balances %}
+    {% if stock_units_at_customer %}
+    <h3>Uređaji kod kupca</h3>
+    <table class="larg-table">
+        <tr><th>Serijski broj</th><th>Proizvod</th><th>Status</th><th>Vrati nama</th></tr>
+        {% for u in stock_units_at_customer %}
+        <tr>
+            <td>{{ u.serial_number }}</td>
+            <td>{{ u.product_name or '' }}</td>
+            <td>{{ stock_unit_status_labels.get(u.status, u.status) }}</td>
+            <td>
+                {% if stock_locations %}
+                <form method="post" action="{{ url_for('warehouse.service_return', unit_id=u.id) }}"
+                      style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="permanent">
+                    <input type="hidden" name="next" value="{{ url_for('contacts.view_contact', contact_id=contact.id) }}">
+                    <select name="location" required style="min-width:130px;">
+                        {% for loc in stock_locations %}
+                        <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button class="btn btn-sm btn-warning" type="submit">Vrati nama</button>
+                </form>
+                {% else %}—{% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+    {% if stock_units_service %}
+    <h3>Kod nas na servisu</h3>
+    <table class="larg-table">
+        <tr><th>Serijski broj</th><th>Proizvod</th><th>Status</th><th>Lokacija</th></tr>
+        {% for u in stock_units_service %}
+        <tr>
+            <td>{{ u.serial_number }}</td>
+            <td>{{ u.product_name or '' }}</td>
+            <td>{{ stock_unit_status_labels.get(u.status, u.status) }}</td>
+            <td>{{ u.location_name or '—' }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+    {% if stock_obligations %}
+    <h3>Zaduženja i količinske isporuke</h3>
+    <table class="larg-table">
+        <tr><th>Proizvod</th><th>Količina</th><th>Isporučeno</th><th>Preostalo</th><th>Stanje</th><th>Plaćanje</th></tr>
+        {% for o in stock_obligations %}
+        <tr>
+            <td>{{ o.product_name or '' }}</td>
+            <td>{{ '%g'|format(o.qty) }}</td>
+            <td>{{ '%g'|format(o.delivered_qty) }}</td>
+            <td>{{ '%g'|format(o.remaining) }}</td>
+            <td>{{ stock_obligation_state_labels.get(o.state, o.state) }}</td>
+            <td>{{ payment_status_labels.get(o.payment_status, o.payment_status) }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+    {% if stock_employee_units or stock_employee_balances %}
+    <h3>Kod zaposlenog / spoljnog saradnika</h3>
+    <table class="larg-table">
+        <tr><th>Serijski broj / proizvod</th><th>Vrsta</th><th>Količina</th><th>Lokacija</th></tr>
+        {% for u in stock_employee_units %}
+        <tr><td>{{ u.serial_number }}</td><td>{{ u.product_name or '' }}</td><td>1</td><td>{{ u.location_name or '—' }}</td></tr>
+        {% endfor %}
+        {% for b in stock_employee_balances %}
+        <tr><td>{{ b.product_name or '' }}</td><td>količinski</td><td>{{ '%g'|format(b.qty) }}</td><td>{{ b.location_name or '—' }}</td></tr>
+        {% endfor %}
+    </table>
+    {% endif %}
+    {% else %}
+    <p style="color:var(--text-muted);">Nema robe ni zaduženja vezanih za ovaj kontakt.</p>
+    {% endif %}
+    <p style="margin-top:8px;"><a href="{{ url_for('warehouse.service_home') }}">Otvori Servis u Magacinu →</a></p>
+</div>
+{% endif %}
+
 {# Archive NA DNU stranice (user request 2026-09-24): opasan/dvostruki
    klik dalje od gornjih akcija — manje greškom kliktanje. #}
 <div style="margin-top: 24px; border-top: 1px solid var(--border-color); padding-top: 16px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">

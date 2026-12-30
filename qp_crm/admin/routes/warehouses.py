@@ -18,30 +18,40 @@ def list_warehouses():
     conn = get_db()
     rows = conn.execute(
         "SELECT * FROM warehouses ORDER BY is_active DESC, name;").fetchall()
-    # How many devices currently sit at each warehouse -- shown as a hint
-    # before deactivating one. Keyed by warehouse_id (the live link); the
-    # name fallback keeps legacy rows visible before the one-time backfill.
-    counts = {row["warehouse_id"]: row["n"] for row in conn.execute(
+    # New-model counts: physical units + quantity balances at each internal
+    # warehouse. Old equipment rows are also included while the legacy table
+    # still exists, so nothing on the admin screen disappears during migration.
+    units = {row["location_id"]: row["n"] for row in conn.execute(
+        "SELECT location_id, COUNT(*) AS n FROM stock_units "
+        "WHERE location_kind = 'warehouse' GROUP BY location_id;")}
+    quantities = {row["location_id"]: row["q"] for row in conn.execute(
+        "SELECT location_id, COALESCE(SUM(qty), 0) AS q FROM stock_balances "
+        "WHERE location_kind = 'warehouse' GROUP BY location_id;")}
+    legacy = {row["warehouse_id"]: row["n"] for row in conn.execute(
         "SELECT COALESCE(e.warehouse_id, w.id) AS warehouse_id, COUNT(*) AS n "
         "FROM equipment e LEFT JOIN warehouses w ON w.name = e.location "
         "WHERE e.location IS NOT NULL AND TRIM(e.location) <> '' "
         "GROUP BY COALESCE(e.warehouse_id, w.id);")}
     conn.close()
     return render_template("admin/warehouses.html", warehouses=rows,
-                           device_counts=counts)
+                           stock_units=units, stock_quantities=quantities,
+                           device_counts=legacy)
 
 
 @bp.route("/warehouses/add", methods=["POST"])
 def add_warehouse():
     name = " ".join((request.form.get("name") or "").split())
+    kind = (request.form.get("kind") or "warehouse").strip()
+    if kind not in ("warehouse", "vehicle"):
+        kind = "warehouse"
     if not name:
         flash("Naziv magacina je obavezan.", "error")
         return redirect(url_for("admin.list_warehouses"))
     conn = get_db()
     try:
         conn.execute(
-            "INSERT INTO warehouses (name, is_active, created_at) "
-            "VALUES (?, 1, datetime('now'));", (name,))
+            "INSERT INTO warehouses (name, kind, is_active, created_at) "
+            "VALUES (?, ?, 1, datetime('now'));", (name, kind))
         conn.commit()
         flash(f"Magacin „{name}“ je dodat.", "success")
     except sqlite3.IntegrityError:

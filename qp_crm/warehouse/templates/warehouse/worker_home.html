@@ -18,6 +18,10 @@
         <div class="stock-action-title">Prijem po porudžbini</div>
         <div class="stock-muted">Otvorene ture koje još nisu stigle.</div>
     </a>
+    <a class="stock-action-card" href="{{ url_for('warehouse.worker_import_existing') }}">
+        <div class="stock-action-title">Uvezi postojeći</div>
+        <div class="stock-muted">Uređaj koji je kupac već imao pre sistema.</div>
+    </a>
     <div class="stock-action-card">
         <div class="stock-action-title">Povrat od kupca</div>
         <div class="stock-muted">
