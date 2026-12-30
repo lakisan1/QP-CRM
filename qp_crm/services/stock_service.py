@@ -17,7 +17,8 @@ import re
 import sqlite3
 from datetime import date, datetime, timezone
 
-from qp_crm.shared.db import _sql_norm, get_db
+from qp_crm.services import product_catalog_service as catalog
+from qp_crm.shared.db import get_db
 from qp_crm.shared.schema import (
     PAYMENT_STATUS_VALUES,
     STOCK_INTERNAL_LOCATION_KINDS,
@@ -27,6 +28,10 @@ from qp_crm.shared.schema import (
 )
 
 _SERIAL_SEPARATORS = re.compile(r"[\W_]+", re.UNICODE)
+
+# Only physical, trackable item types are warehouse catalogue entries. Services
+# and software have regime 'untracked' and never appear here.
+STOCKABLE_ITEM_TYPES = ("proizvod", "deo", "dodatna_oprema")
 
 
 class StockError(ValueError):
@@ -532,41 +537,47 @@ def product_summary(product_id):
 
 
 def list_stock_products(search="", brand=None, category=None,
-                        only_shortage=False, include_empty=False, limit=300):
-    """Manager's product cards: stock / obligations / incoming per product."""
+                        item_types=None, temp_only=False, only_shortage=False,
+                        include_empty=False, limit=300, offset=0,
+                        with_total=False):
+    """Manager's product cards: stock / obligations / incoming per product.
+
+    Search and page filtering mirror the price-app product list: name, alias,
+    code and numeric id through ``catalog.name_or_alias_condition``. Services,
+    software, merged rows and archived (``neaktivan``) rows are never listed.
+    """
     conn = get_db()
     try:
         cur = conn.cursor()
         clauses = [
             "p.merged_into IS NULL",
-            "p.tracking_regime IN ('serialized', 'qty')",
+            "p.status <> 'neaktivan'",
+            "p.item_type IN (" + ",".join("?" * len(STOCKABLE_ITEM_TYPES)) + ")",
         ]
-        params = []
+        params = list(STOCKABLE_ITEM_TYPES)
         if brand:
             clauses.append("p.brand = ?")
             params.append(brand)
         if category:
             clauses.append("p.category = ?")
             params.append(category)
+        if item_types:
+            selected = [t for t in STOCKABLE_ITEM_TYPES if t in item_types]
+            if selected:
+                clauses.append(
+                    "p.item_type IN (" + ",".join("?" * len(selected)) + ")")
+                params.extend(selected)
+        if temp_only:
+            clauses.append("p.status = 'privremen'")
         term = (search or "").strip()
         if term:
-            pattern = f"%{_sql_norm(term)}%"
-            clauses.append(
-                "(norm(p.name) LIKE ? OR norm(COALESCE(p.brand, '')) LIKE ? "
-                "OR norm(COALESCE(p.category, '')) LIKE ? "
-                "OR norm(COALESCE(p.product_code, '')) LIKE ? "
-                "OR EXISTS (SELECT 1 FROM product_aliases pa "
-                "WHERE pa.product_id = p.id AND norm(pa.alias) LIKE ?))"
-            )
-            params.extend([pattern, pattern, pattern, pattern, pattern])
-            if term.isdigit():
-                clauses.append("p.id = ?")
-                params.append(int(term))
+            condition = catalog.name_or_alias_condition("p", term, params)
+            if condition:
+                clauses.append(condition)
         rows = cur.execute(
             "SELECT p.id, p.name, p.brand, p.category, p.product_code, "
-            "p.tracking_regime, p.status FROM products p WHERE " +
-            " AND ".join(clauses) + " ORDER BY COALESCE(p.brand, ''), "
-            "COALESCE(p.category, ''), p.name;",
+            "p.item_type, p.tracking_regime, p.status FROM products p WHERE " +
+            " AND ".join(clauses) + " ORDER BY p.name ASC;",
             params,
         ).fetchall()
 
@@ -615,6 +626,7 @@ def list_stock_products(search="", brand=None, category=None,
                 "brand": row["brand"],
                 "category": row["category"],
                 "product_code": row["product_code"],
+                "item_type": row["item_type"],
                 "tracking_regime": row["tracking_regime"],
                 "status": row["status"],
                 "stock": current,
@@ -623,7 +635,36 @@ def list_stock_products(search="", brand=None, category=None,
                 "shortage": shortage,
                 "free": current - owed,
             })
-        return out[:int(limit)]
+        total = len(out)
+        rows_page = out[int(offset): int(offset) + int(limit)]
+        if with_total:
+            return rows_page, total
+        return rows_page
+    finally:
+        conn.close()
+
+
+def list_stock_product_filter_options(brand="", category="", item_types=None):
+    """Cascading brand/category options for the manager search.
+
+    Scoped to the same catalogue rows the list shows: active/temporary
+    physical products only, no services/software, no archived rows.
+    """
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        selected = [t for t in STOCKABLE_ITEM_TYPES if t in (item_types or [])]
+        if not selected:
+            selected = list(STOCKABLE_ITEM_TYPES)
+        scope_clauses = [
+            "p.merged_into IS NULL",
+            "p.status <> 'neaktivan'",
+            "p.item_type IN (" + ",".join("?" * len(selected)) + ")",
+        ]
+        return catalog.brand_category_filter_options(
+            cur, brand, category, scope_clauses=scope_clauses,
+            scope_params=selected,
+        )
     finally:
         conn.close()
 

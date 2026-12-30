@@ -9,6 +9,7 @@ Grana: `magacin-v2` (od `main`). `main` i `Dev` nisu dirani.
 - `qp_crm/services/stock_service.py`: fizičko stanje po internim lokacijama, zaduženja za kupca (količina/plaćanje), porudžbine/ture sa delimičnim prijemom, servis, trajni povrat, normalizovan S/N, istorija kretanja, bez negativnog stanja.
 - Nove rute pod `/warehouse/`:
   - `/warehouse/` — Menadžer (proizvodi, zaduženja, porudžbine, neplaćeno, treba poručiti);
+  - Menadžer pretraga radi kao Cenovnik: live pretraga posle 3 znaka (naziv/alias/šifra/ID), brend → kategorija kaskada, filteri vrste stavke (bez usluga i softvera), TEMP, „Treba poručiti“, bez arhiviranih proizvoda, uz paginaciju.
   - `/warehouse/worker/` — Magacioner (ulaz, prijem ture, isporuka, povrat, premeštanje, postojeće stanje);
   - `/warehouse/service/` — Servis (kod kupca, kod nas, vraćanje na servis / kupcu / trajno).
 - Tabovi su vidljivi svima sa pristupom Magacinu; nema role-gatinga po tabu.

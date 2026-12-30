@@ -5,7 +5,7 @@
 <div class="stock-head">
     <div>
         <h1>Menadžer</h1>
-        <div class="stock-muted">Pregled proizvoda, zaduženja i porudžbina. Klik na proizvod otvara detalj.</div>
+        <div class="stock-muted">Pretraga proizvoda i pregled stanja, zaduženja i porudžbina. Klik na proizvod otvara detalj.</div>
     </div>
     <div class="stock-actions" style="margin-top:0;">
         <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_unpaid') }}">Isporučeno neplaćeno ({{ unpaid_count }})</a>
@@ -15,60 +15,111 @@
     </div>
 </div>
 {{ manager_tabs() }}
-<div class="card">
-    <form method="get" action="{{ url_for('warehouse.manager') }}" class="filter-row">
-        <input type="text" name="q" value="{{ query }}" placeholder="Proizvod, brend, kategorija ili šifra" style="min-width:260px;">
-        <label>Brend
-            <select name="brand">
-                <option value="">Svi</option>
-                {% for b in filter_options['brands'] %}
-                <option value="{{ b }}" {{ 'selected' if selected_brand == b }}>{{ b }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label>Kategorija
-            <select name="category">
-                <option value="">Sve</option>
-                {% for c in filter_options['categories'] %}
-                <option value="{{ c }}" {{ 'selected' if selected_category == c }}>{{ c }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        {% if shortage %}<input type="hidden" name="shortage" value="1">{% endif %}
-        <button type="submit" class="btn btn-primary">Traži</button>
-        {% if query or shortage %}<a class="btn btn-secondary" href="{{ url_for('warehouse.manager') }}">Reset</a>{% endif %}
-        {% if not include_empty and not query %}
-        <a class="btn btn-secondary" href="{{ url_for('warehouse.manager', empty=1) }}">Prikaži i prazne</a>
+<div class="card products-filter-card">
+    <form method="get" action="{{ url_for('warehouse.manager') }}">
+        {% set active_filter_count = (1 if brand_filter else 0) + (1 if category_filter else 0) %}
+        <div class="product-filter-menu-row">
+            <details class="filter-popover">
+                <summary class="btn btn-secondary btn-sm">
+                    Filteri{% if active_filter_count %} ({{ active_filter_count }}){% endif %} ▾
+                </summary>
+                <div class="filter-popover-items">
+                    <label>Brend
+                        <select name="brand" class="searchable-select" onchange="this.form.submit()">
+                            <option value="">-- svi brendovi --</option>
+                            {% for b in brand_options %}
+                            <option value="{{ b }}" {% if brand_filter == b %}selected{% endif %}>{{ b }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label>Kategorija
+                        <select name="category" class="searchable-select" onchange="this.form.submit()">
+                            <option value="">-- sve kategorije --</option>
+                            {% for c in category_options %}
+                            <option value="{{ c }}" {% if category_filter == c %}selected{% endif %}>{{ c }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+            </details>
+        </div>
+
+        {% if brand_filter or category_filter %}
+        <div class="filter-chips">
+            {% if brand_filter %}
+            <a class="filter-chip" href="{{ url_for('warehouse.manager', brand='', category=category_filter or None, search=search_term or None, item_type=item_type_selected, temp=('1' if temp_filter else None), shortage=('1' if shortage else None)) }}">Brend: {{ brand_filter }} <span>✕</span></a>
+            {% endif %}
+            {% if category_filter %}
+            <a class="filter-chip" href="{{ url_for('warehouse.manager', category='', brand=brand_filter or None, search=search_term or None, item_type=item_type_selected, temp=('1' if temp_filter else None), shortage=('1' if shortage else None)) }}">Kategorija: {{ category_filter }} <span>✕</span></a>
+            {% endif %}
+        </div>
         {% endif %}
+
+        <div class="filter-row" style="gap: 20px;">
+            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
+                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Naziv / ID / šifra:</span>
+                <input type="text" name="search" value="{{ search_term or '' }}"
+                    aria-label="Pretraga po nazivu, ID-u ili šifri"
+                    onchange="this.form.submit()"
+                    data-live-search="1"
+                    data-live-results="#live-results"
+                    data-live-count="#product-total-count"
+                    autocomplete="off"
+                    style="margin-bottom: 0; width: 240px;">
+            </label>
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <span style="background: var(--accent-primary, #3498db); color: white; padding: 4px 12px; border-radius: 20px; font-weight: bold; font-size: 14px;">
+                    <span id="product-total-count">{{ total_count }}</span> proizvoda
+                </span>
+            </div>
+        </div>
+
+        <div class="itemtype-row">
+            <span class="itemtype-row-label">Vrsta stavke:</span>
+            <div class="itemtype-chips">
+                {% for value, label in item_types %}
+                <label class="type-chip">
+                    <input type="checkbox" name="item_type" value="{{ value }}"
+                           {% if value in item_type_selected %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>{{ label }}</span>
+                </label>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="itemtype-row">
+            <span class="itemtype-row-label">Ostalo:</span>
+            <div class="itemtype-chips">
+                <label class="type-chip">
+                    <input type="checkbox" name="temp" value="1"
+                           {% if temp_filter %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>Privremeni <span class="temp-count{% if temp_count > 0 %} has-items{% endif %}">{{ temp_count }}</span></span>
+                </label>
+                <label class="type-chip">
+                    <input type="checkbox" name="shortage" value="1"
+                           {% if shortage %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>Treba poručiti</span>
+                </label>
+            </div>
+        </div>
+
+        <div class="products-reset-row">
+            <a href="{{ url_for('warehouse.manager') }}" class="btn btn-secondary" style="font-size:14px;">Reset pretrage</a>
+        </div>
     </form>
 </div>
-<table class="stock-table" style="margin-top:14px;">
-    <thead>
-        <tr>
-            <th>Proizvod</th>
-            <th>Na stanju</th>
-            <th>Zaduženo</th>
-            <th>U dolasku</th>
-            <th>Nedostaje</th>
-        </tr>
-    </thead>
-    <tbody>
-    {% for p in products %}
-        <tr>
-            <td>
-                <a href="{{ url_for('warehouse.manager_product', product_id=p.id) }}"><strong>{{ p.name }}</strong></a>
-                <div class="stock-muted">{{ p.brand or '' }}{% if p.category %} · {{ p.category }}{% endif %}{% if p.product_code %} · {{ p.product_code }}{% endif %}
-                    {% if p.status == 'privremen' %} <span class="stock-pill">privremen</span>{% elif p.status == 'neaktivan' %} <span class="stock-pill">neaktivan</span>{% endif %}
-                </div>
-            </td>
-            <td><span class="stock-number">{{ '%g'|format(p.stock) }}</span></td>
-            <td>{{ '%g'|format(p.obligations) }}</td>
-            <td>{{ '%g'|format(p.incoming) }}</td>
-            <td>{% if p.shortage > 0 %}<span class="stock-pill warn">{{ '%g'|format(p.shortage) }}</span>{% else %}—{% endif %}</td>
-        </tr>
-    {% else %}
-        <tr><td colspan="5" class="stock-muted">Nema proizvoda za prikaz. Pretraži katalog ili uključi prikaz praznih proizvoda.</td></tr>
-    {% endfor %}
-    </tbody>
-</table>
+
+{% include 'warehouse/_manager_results.html' %}
+
+<script>
+    document.addEventListener('click', function (event) {
+        const popover = document.querySelector('.products-filter-card .filter-popover');
+        if (popover && popover.open && !event.target.closest('.filter-popover')) {
+            popover.open = false;
+        }
+    });
+</script>
 {% endblock %}

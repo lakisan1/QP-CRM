@@ -31,6 +31,7 @@
         {% block content %}{% endblock %}
     </div>
 
+    <script src="{{ url_for('static', filename='js/live_search.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/stock-v2.js') }}"></script>
     {% block scripts %}{% endblock %}
 </body>

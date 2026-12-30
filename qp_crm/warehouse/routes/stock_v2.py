@@ -4,6 +4,7 @@ The old device-table routes stay in place until the final cleanup phase;
 these routes are the new model's UI and use ``stock_service`` only.
 """
 
+import math
 import re
 from datetime import date
 
@@ -66,6 +67,28 @@ def _temp_count():
         conn.close()
 
 
+def _items_per_page():
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT value FROM global_settings "
+            "WHERE key = 'default_items_per_page';"
+        ).fetchone()
+        try:
+            return max(1, int(row["value"])) if row else 25
+        except (TypeError, ValueError):
+            return 25
+    finally:
+        conn.close()
+
+
+MANAGER_ITEM_TYPE_LABELS = {
+    "proizvod": "Proizvod",
+    "deo": "Deo",
+    "dodatna_oprema": "Dodatna oprema",
+}
+
+
 def _pricing_allowed():
     user = get_user_by_id(_user_id())
     if user is None:
@@ -83,30 +106,66 @@ def _sites(customer_id):
 
 @bp.route("/")
 def manager():
-    query = (request.args.get("q") or "").strip()
+    raw_search = request.args.get("search")
+    if raw_search is None:
+        raw_search = request.args.get("q") or ""
+    search_term = raw_search.strip()
     brand = (request.args.get("brand") or "").strip()
     category = (request.args.get("category") or "").strip()
     shortage = request.args.get("shortage") == "1"
-    include_empty = request.args.get("empty") == "1" or bool(query)
-    products = stock.list_stock_products(
-        search=query, brand=brand, category=category, only_shortage=shortage,
-        include_empty=include_empty, limit=300,
+    temp_filter = request.args.get("temp") == "1"
+    requested_types = [
+        t for t in request.args.getlist("item_type")
+        if t in stock.STOCKABLE_ITEM_TYPES
+    ]
+    item_type_selected = requested_types or list(stock.STOCKABLE_ITEM_TYPES)
+    brand_options, category_options, brand, category = (
+        stock.list_stock_product_filter_options(
+            brand, category, item_type_selected)
     )
-    filters = legacy_devices.filter_options(brand, category)
+    per_page = _items_per_page()
+    page = max(1, request.args.get("page", 1, type=int))
+    products, total_count = stock.list_stock_products(
+        search=search_term, brand=brand, category=category,
+        item_types=item_type_selected, temp_only=temp_filter,
+        only_shortage=shortage, include_empty=True,
+        limit=per_page, offset=(page - 1) * per_page, with_total=True,
+    )
+    total_pages = math.ceil(total_count / per_page) if total_count else 1
+    if page > total_pages:
+        page = total_pages
+        products, total_count = stock.list_stock_products(
+            search=search_term, brand=brand, category=category,
+            item_types=item_type_selected, temp_only=temp_filter,
+            only_shortage=shortage, include_empty=True,
+            limit=per_page, offset=(page - 1) * per_page, with_total=True,
+        )
     unpaid = stock.list_unpaid_delivered()
-    return render_template(
-        "warehouse/manager.html",
-        products=products,
-        query=query,
-        selected_brand=brand,
-        selected_category=category,
-        filter_options=filters,
-        shortage=shortage,
-        include_empty=include_empty,
-        temp_count=_temp_count(),
-        unpaid_count=len(unpaid["units"]) + len(unpaid["quantities"]),
-        pricing_available=_pricing_allowed(),
-    )
+    context = {
+        "products": products,
+        "search_term": search_term,
+        "brand_filter": brand,
+        "category_filter": category,
+        "brand_options": brand_options,
+        "category_options": category_options,
+        "item_types": [
+            (value, MANAGER_ITEM_TYPE_LABELS[value])
+            for value in stock.STOCKABLE_ITEM_TYPES
+        ],
+        "item_type_selected": item_type_selected,
+        "item_type_labels": MANAGER_ITEM_TYPE_LABELS,
+        "shortage": shortage,
+        "temp_filter": temp_filter,
+        "temp_count": _temp_count(),
+        "unpaid_count": len(unpaid["units"]) + len(unpaid["quantities"]),
+        "pricing_available": _pricing_allowed(),
+        "current_page": page,
+        "total_pages": total_pages,
+        "total_count": total_count,
+    }
+    if request.args.get("partial") == "1":
+        return render_template("warehouse/_manager_results.html", **context)
+    return render_template("warehouse/manager.html", **context)
 
 
 @bp.route("/manager/")

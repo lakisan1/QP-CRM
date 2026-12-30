@@ -1,0 +1,53 @@
+{% from '_pager.html' import pager %}
+<div id="live-results" data-total-count="{{ total_count }}">
+<table class="stock-table">
+    <thead>
+        <tr>
+            <th>Proizvod</th>
+            <th>Na stanju</th>
+            <th>Zaduženo</th>
+            <th>U dolasku</th>
+            <th>Nedostaje</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for p in products %}
+        <tr>
+            <td>
+                <a href="{{ url_for('warehouse.manager_product', product_id=p.id) }}"><strong>{{ p.name }}</strong></a>
+                <div class="stock-muted">{{ p.brand or '' }}{% if p.category %} · {{ p.category }}{% endif %}{% if p.product_code %} · {{ p.product_code }}{% endif %}</div>
+                {% if p.status == 'privremen' or (p.item_type and p.item_type != 'proizvod') %}
+                <div style="margin-top:3px;">
+                    {% if p.status == 'privremen' %}<span class="stock-pill">privremen</span>{% endif %}
+                    {% if p.item_type and p.item_type != 'proizvod' %}<span class="stock-pill">{{ item_type_labels.get(p.item_type, p.item_type) }}</span>{% endif %}
+                </div>
+                {% endif %}
+            </td>
+            <td><span class="stock-number">{{ '%g'|format(p.stock) }}</span></td>
+            <td>{{ '%g'|format(p.obligations) }}</td>
+            <td>{{ '%g'|format(p.incoming) }}</td>
+            <td>{% if p.shortage > 0 %}<span class="stock-pill warn">{{ '%g'|format(p.shortage) }}</span>{% else %}—{% endif %}</td>
+        </tr>
+    {% else %}
+        <tr><td colspan="5" class="stock-muted">Nema proizvoda za izabrane filtere.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{{ pager(current_page, total_pages,
+         url_for('warehouse.manager', page=current_page - 1,
+                 search=search_term or None,
+                 brand=brand_filter or None,
+                 category=category_filter or None,
+                 item_type=item_type_selected,
+                 temp=('1' if temp_filter else None),
+                 shortage=('1' if shortage else None)),
+         url_for('warehouse.manager', page=current_page + 1,
+                 search=search_term or None,
+                 brand=brand_filter or None,
+                 category=category_filter or None,
+                 item_type=item_type_selected,
+                 temp=('1' if temp_filter else None),
+                 shortage=('1' if shortage else None)),
+         prev_label='« Prethodna', next_label='Sledeća »',
+         info='Strana ' ~ current_page ~ ' od ' ~ total_pages) }}
+</div>

@@ -31,6 +31,22 @@ def _product(regime):
         conn.close()
 
 
+def _catalog_product(name, item_type, status, tracking_regime):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO products (name, item_type, brand, category, "
+            "tracking_regime, status) VALUES (?, ?, 'TestBrand', 'TestCat', ?, ?);",
+            (name, item_type, tracking_regime, status),
+        )
+        pid = cur.lastrowid
+        conn.commit()
+        return pid
+    finally:
+        conn.close()
+
+
 def _contact(name, role="client"):
     conn = get_db()
     try:
@@ -260,3 +276,35 @@ def test_contact_quantity_return_reduces_obligation_and_returns_to_stock():
     assert obligation["delivered_qty"] == 1
     assert obligation["returned_qty"] == 1
     assert stock.quantity_balance(product, "warehouse", warehouse) == 2
+
+
+def test_manager_live_search_filters_and_excludes_non_warehouse_products():
+    client = _client()
+    prefix = "ZZMGRSEARCH"
+    _catalog_product(f"{prefix} Active", "proizvod", "aktivan", "serialized")
+    _catalog_product(f"{prefix} Part", "deo", "aktivan", "qty")
+    _catalog_product(f"{prefix} Service", "usluga", "aktivan", "untracked")
+    _catalog_product(f"{prefix} Software", "softver", "aktivan", "untracked")
+    _catalog_product(f"{prefix} Archived", "proizvod", "neaktivan", "serialized")
+
+    full = client.get(f"/warehouse/?search={prefix}").get_data(as_text=True)
+    assert 'data-live-search="1"' in full
+    assert "live_search.js" in full
+    assert f"{prefix} Active" in full
+    assert f"{prefix} Part" in full
+    assert f"{prefix} Service" not in full
+    assert f"{prefix} Software" not in full
+    assert f"{prefix} Archived" not in full
+
+    partial = client.get(f"/warehouse/?search={prefix}&partial=1")
+    assert partial.status_code == 200
+    fragment = partial.get_data(as_text=True)
+    assert "<html" not in fragment
+    assert "Filteri" not in fragment
+    assert f"{prefix} Active" in fragment
+
+    only_products = client.get(
+        f"/warehouse/?search={prefix}&item_type=proizvod&partial=1")
+    body = only_products.get_data(as_text=True)
+    assert f"{prefix} Active" in body
+    assert f"{prefix} Part" not in body

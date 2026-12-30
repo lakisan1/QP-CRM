@@ -255,6 +255,7 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 ## 9. Stanje koda (30.12.2026)
 
 - **Novi model je implementiran na grani `magacin-v2`**: fizičko stanje (S/N po jedinici + količina po internoj lokaciji), zaduženja za kupca (količina/plaćanje, bez S/N i bez ture), porudžbine/ture sa delimičnim prijemom i istorija kretanja.
+- Menadžer pretraga je usklađena sa Cenovnikom: auto-pretraga posle 3 znaka i kaskadni filteri (brend, kategorija, vrsta stavke, TEMP, nedostaci) — bez usluga, softvera i arhiviranih proizvoda.
 - Tabovi su u kodu: **Menadžer** (`/warehouse/`), **Magacioner** (`/warehouse/worker/`) i **Servis** (`/warehouse/service/`). Svi sa pristupom Magacinu vide sve tabove.
 - „U magacinu“ obuhvata magacine, vozila, zaposlene i spoljne saradnike; roba kod kupca se vidi u Servisu i u kartici kontakta u Imeniku.
 - U Imeniku postoji kartica **Magacin**: stanje kod kupca/zaposlenog, zaduženja, „Vrati nama“, „Na servis“ i količinski povrat.
