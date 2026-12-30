@@ -1354,6 +1354,47 @@ PAYMENT_STATUSES = (
 PAYMENT_STATUS_VALUES = tuple(value for value, _label in PAYMENT_STATUSES)
 PAYMENT_STATUS_LABELS = dict(PAYMENT_STATUSES)
 
+# Warehouse v2 (2026-12-30): the physical unit / obligation / order split.
+# The legacy equipment/stock_movements tables stay untouched until the UI
+# switch; the new model uses its own tables so old pages keep working.
+STOCK_UNIT_STATUSES = (
+    ("in_stock",   "U magacinu"),
+    ("delivered",  "Isporučen"),
+    ("loaned",     "Posuđen"),
+    ("test_demo",  "Test/Demo"),
+    ("in_service", "Na servisu"),
+    ("scrapped",   "Rashodovan"),
+)
+STOCK_UNIT_STATUS_VALUES = tuple(value for value, _label in STOCK_UNIT_STATUSES)
+STOCK_UNIT_STATUS_LABELS = dict(STOCK_UNIT_STATUSES)
+
+STOCK_OBLIGATION_STATES = (
+    ("open",    "Otvoreno"),
+    ("ordered", "Naručeno"),
+)
+STOCK_OBLIGATION_STATE_VALUES = tuple(value for value, _label in STOCK_OBLIGATION_STATES)
+STOCK_OBLIGATION_STATE_LABELS = dict(STOCK_OBLIGATION_STATES)
+
+STOCK_LEDGER_REASONS = (
+    ("initial",              "Početno stanje"),
+    ("purchase_in",          "Nabavka"),
+    ("transfer",             "Premeštanje"),
+    ("sale",                 "Prodaja / isporuka"),
+    ("loan",                 "Pozajmica"),
+    ("test_demo",            "Test / demo"),
+    ("return",               "Povraćaj od kupca"),
+    ("permanent_return",     "Trajni povrat od kupca"),
+    ("service_in",           "Prihvat na servis"),
+    ("service_out",          "Vraćanje sa servisa"),
+    ("scrap",                "Rashod"),
+    ("stocktake_adjustment", "Popis / korekcija"),
+)
+STOCK_LEDGER_REASON_VALUES = tuple(value for value, _label in STOCK_LEDGER_REASONS)
+STOCK_LEDGER_REASON_LABELS = dict(STOCK_LEDGER_REASONS)
+
+STOCK_LOCATION_KINDS = ("warehouse", "employee", "customer")
+STOCK_INTERNAL_LOCATION_KINDS = ("warehouse", "employee")
+
 
 def create_warehouse_tables(cur):
     """equipment, stock_movements, reservations, equipment_shortfalls (P5).
@@ -1664,6 +1705,132 @@ def migrate_warehouse(cur):
                 "UPDATE products SET tracking_regime = ? "
                 "WHERE item_type = ? AND tracking_regime <> ?;",
                 (regime, item_type_value, regime))
+
+
+def create_stock_v2_tables(cur):
+    """New warehouse model (2026-12-30), alongside the legacy tables."""
+    # Warehouses gain a kind so vans can live in the same managed list.
+    cols = {
+        row[1] for row in cur.execute("PRAGMA table_info(warehouses);").fetchall()
+    }
+    if "kind" not in cols:
+        cur.execute(
+            "ALTER TABLE warehouses ADD COLUMN kind TEXT NOT NULL DEFAULT 'warehouse';")
+        cur.execute("UPDATE warehouses SET kind = 'vehicle' WHERE name = 'Kombi';")
+
+    # A customer obligation ("zaduženje") is product-level; it does not point
+    # at an S/N and is not tied to a purchase tour.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS stock_obligations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id),
+            qty REAL NOT NULL,
+            delivered_qty REAL NOT NULL DEFAULT 0,
+            returned_qty REAL NOT NULL DEFAULT 0,
+            customer_contact_id INTEGER NOT NULL REFERENCES contacts(id),
+            payment_status TEXT NOT NULL DEFAULT 'unpaid',
+            state TEXT NOT NULL DEFAULT 'open',
+            ordered_at TEXT,
+            note TEXT,
+            created_at TEXT,
+            created_by INTEGER REFERENCES users(id)
+        );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_obligations_product "
+                "ON stock_obligations(product_id);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_obligations_customer "
+                "ON stock_obligations(customer_contact_id);")
+
+    # Our own supply tours ("porudžbina / tura"): one raw record per order,
+    # even when the same product is ordered again in a later batch.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS stock_orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id),
+            qty REAL NOT NULL,
+            received_qty REAL NOT NULL DEFAULT 0,
+            ordered_at TEXT,
+            expected_at TEXT,
+            note TEXT,
+            created_at TEXT,
+            created_by INTEGER REFERENCES users(id),
+            cancelled_at TEXT
+        );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_orders_product "
+                "ON stock_orders(product_id);")
+
+    # Serialized physical units. A serial is mandatory here; it is created
+    # only when the unit arrives. Customer/payment live on the obligation
+    # until delivery, then the unit points at that obligation.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS stock_units (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id),
+            serial_number TEXT NOT NULL,
+            serial_norm TEXT NOT NULL UNIQUE,
+            status TEXT NOT NULL DEFAULT 'in_stock',
+            location_kind TEXT,
+            location_id INTEGER,
+            contact_location_id INTEGER,
+            owner_contact_id INTEGER REFERENCES contacts(id),
+            obligation_id INTEGER REFERENCES stock_obligations(id),
+            created_at TEXT,
+            created_by INTEGER REFERENCES users(id),
+            arrived_at TEXT,
+            delivered_at TEXT,
+            scrapped_at TEXT,
+            note TEXT
+        );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_units_product "
+                "ON stock_units(product_id);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_units_status "
+                "ON stock_units(status);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_units_location "
+                "ON stock_units(location_kind, location_id);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_units_owner "
+                "ON stock_units(owner_contact_id);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_units_obligation "
+                "ON stock_units(obligation_id);")
+
+    # Quantity stock per internal location. Only internal locations have a
+    # balance; goods at a customer are outside our stock.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS stock_balances (
+            product_id INTEGER NOT NULL REFERENCES products(id),
+            location_kind TEXT NOT NULL,
+            location_id INTEGER NOT NULL,
+            qty REAL NOT NULL DEFAULT 0,
+            PRIMARY KEY (product_id, location_kind, location_id)
+        );
+    """)
+
+    # Movement/audit trail for both serialized and quantity stock.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS stock_ledger (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product_id INTEGER NOT NULL REFERENCES products(id),
+            unit_id INTEGER REFERENCES stock_units(id),
+            qty REAL,
+            from_kind TEXT,
+            from_id INTEGER,
+            to_kind TEXT,
+            to_id INTEGER,
+            reason TEXT NOT NULL,
+            note TEXT,
+            obligation_id INTEGER REFERENCES stock_obligations(id),
+            order_id INTEGER REFERENCES stock_orders(id),
+            moved_at TEXT NOT NULL,
+            moved_by INTEGER REFERENCES users(id)
+        );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_ledger_product "
+                "ON stock_ledger(product_id);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_ledger_unit "
+                "ON stock_ledger(unit_id);")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_ledger_moved "
+                "ON stock_ledger(moved_at);")
 
 
 # ---------------------------------------------------------------------------

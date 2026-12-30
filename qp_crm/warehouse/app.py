@@ -47,12 +47,17 @@ def init_db():
     migrate step drops the retired rent_equipment orphan table on legacy
     DBs (R-T8 cleanup, user answer 2026-09-25).
     """
-    from qp_crm.shared.schema import create_warehouse_tables, migrate_warehouse
+    from qp_crm.shared.schema import (
+        create_stock_v2_tables,
+        create_warehouse_tables,
+        migrate_warehouse,
+    )
 
     conn = get_db()
     cur = conn.cursor()
     create_warehouse_tables(cur)
     migrate_warehouse(cur)
+    create_stock_v2_tables(cur)
     conn.commit()
     conn.close()
 

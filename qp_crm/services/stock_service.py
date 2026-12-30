@@ -1,0 +1,1072 @@
+"""Warehouse v2 core service (2026-12-30).
+
+The new model separates three things the legacy module mixed together:
+
+* physical stock (one row per serialized unit; a quantity balance per
+  internal location),
+* customer obligations ("zaduženja") at product level, with payment,
+* our supply tours ("porudžbine / ture") with partial receipt.
+
+The old ``warehouse_service`` / ``device_service`` tables stay untouched
+until the UI switch. Nothing here deletes a row: corrections are reversing
+movements or explicit state changes.
+"""
+
+import re
+import sqlite3
+from datetime import date, datetime, timezone
+
+from qp_crm.shared.db import get_db
+from qp_crm.shared.schema import (
+    PAYMENT_STATUS_VALUES,
+    STOCK_INTERNAL_LOCATION_KINDS,
+    STOCK_LEDGER_REASON_VALUES,
+    STOCK_OBLIGATION_STATE_VALUES,
+    STOCK_UNIT_STATUS_VALUES,
+)
+
+_SERIAL_SEPARATORS = re.compile(r"[\W_]+", re.UNICODE)
+
+
+class StockError(ValueError):
+    """A rule-level failure the user should see; never a traceback."""
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _today():
+    return date.today().isoformat()
+
+
+def _clean(value):
+    return (value or "").strip() or None
+
+
+def _number(value, field="Količina", *, allow_zero=False):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise StockError(f"{field} mora biti broj.")
+    if number < 0 or (number == 0 and not allow_zero):
+        raise StockError(f"{field} mora biti veća od nule.")
+    return number
+
+
+def normalize_serial(value):
+    """Case-fold and strip separators; digits/letters stay significant.
+
+    ``UHSD52-252-2552-5`` and ``uhsd5225225525`` are the same serial, while
+    one differing digit is a different unit (the user's serials are that
+    close to each other).
+    """
+    return _SERIAL_SEPARATORS.sub("", (value or "").casefold())
+
+
+def _product(cur, product_id, regime=None):
+    if product_id in (None, "", 0):
+        raise StockError("Proizvod je obavezan.")
+    row = cur.execute(
+        "SELECT id, name, item_type, tracking_regime, status, merged_into "
+        "FROM products WHERE id = ?;", (product_id,),
+    ).fetchone()
+    if row is None:
+        raise StockError("Proizvod ne postoji.")
+    if row["merged_into"] is not None:
+        raise StockError("Spojen proizvod se ne može koristiti.")
+    if regime == "serialized" and row["tracking_regime"] != "serialized":
+        raise StockError("Proizvod se ne prati po serijskom broju.")
+    if regime == "qty" and row["tracking_regime"] != "qty":
+        raise StockError("Proizvod se ne prati po količini.")
+    if regime == "tracked" and row["tracking_regime"] not in ("serialized", "qty"):
+        raise StockError("Proizvod se ne prati u magacinu.")
+    return row
+
+
+def _internal_location(cur, kind, loc_id, *, active_only=True):
+    kind = (kind or "").strip()
+    if kind not in STOCK_INTERNAL_LOCATION_KINDS:
+        raise StockError("Lokacija mora biti magacin, vozilo ili zaposleni.")
+    if loc_id in (None, "", 0):
+        raise StockError("Lokacija je obavezna.")
+    if kind == "warehouse":
+        row = cur.execute(
+            "SELECT id, name, kind, is_active FROM warehouses WHERE id = ?;",
+            (loc_id,),
+        ).fetchone()
+        if row is None or (active_only and not row["is_active"]):
+            raise StockError("Izabrani magacin/vozilo ne postoji ili nije aktivan.")
+        return row
+    row = cur.execute(
+        """
+        SELECT c.id, c.display_name, r.role
+        FROM contacts c
+        JOIN contact_roles r ON r.contact_id = c.id
+        WHERE c.id = ? AND c.archived = 0
+          AND r.role IN ('employee', 'external_collaborator')
+        LIMIT 1;
+        """,
+        (loc_id,),
+    ).fetchone()
+    if row is None:
+        raise StockError("Izabrani zaposleni/spoljni saradnik ne postoji.")
+    return row
+
+
+def _customer(cur, customer_id):
+    if customer_id in (None, "", 0):
+        raise StockError("Kupac je obavezan.")
+    row = cur.execute(
+        "SELECT id, display_name, billing_address, city, archived "
+        "FROM contacts WHERE id = ?;", (customer_id,),
+    ).fetchone()
+    if row is None or row["archived"]:
+        raise StockError("Kupac ne postoji.")
+    return row
+
+
+def _site_id(cur, customer_id, site_id):
+    site = 0 if site_id in (None, "", 0) else site_id
+    main = cur.execute(
+        "SELECT billing_address FROM contacts WHERE id = ?;", (customer_id,),
+    ).fetchone()
+    ids = {0} if main is not None and (main["billing_address"] or "").strip() else set()
+    ids.update(
+        row["id"]
+        for row in cur.execute(
+            "SELECT id FROM contact_locations WHERE contact_id = ?;",
+            (customer_id,),
+        ).fetchall()
+    )
+    if site not in ids:
+        raise StockError("Lokacija kupca ne postoji — prvo je dodaj u Imeniku.")
+    return site
+
+
+def _payment(value):
+    if value is None:
+        return None
+    if value not in PAYMENT_STATUS_VALUES:
+        raise StockError("Nepoznat status plaćanja.")
+    return value
+
+
+def _state(value):
+    if value not in STOCK_OBLIGATION_STATE_VALUES:
+        raise StockError("Nepoznato stanje zaduženja.")
+    return value
+
+
+def _ledger(cur, *, product_id, reason, qty, from_kind=None, from_id=None,
+            to_kind=None, to_id=None, unit_id=None, obligation_id=None,
+            order_id=None, note=None, moved_by=None, moved_at=None):
+    if reason not in STOCK_LEDGER_REASON_VALUES:
+        raise StockError("Nepoznat razlog kretanja.")
+    cur.execute(
+        """
+        INSERT INTO stock_ledger (product_id, unit_id, qty,
+                                  from_kind, from_id, to_kind, to_id,
+                                  reason, note, obligation_id, order_id,
+                                  moved_at, moved_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """,
+        (product_id, unit_id, qty, from_kind, from_id, to_kind, to_id,
+         reason, note, obligation_id, order_id, moved_at or _now(), moved_by),
+    )
+
+
+def _balance(cur, product_id, kind, loc_id):
+    row = cur.execute(
+        "SELECT qty FROM stock_balances WHERE product_id = ? "
+        "AND location_kind = ? AND location_id = ?;",
+        (product_id, kind, loc_id),
+    ).fetchone()
+    return float(row["qty"]) if row is not None else 0.0
+
+
+def _change_balance(cur, product_id, kind, loc_id, delta):
+    current = _balance(cur, product_id, kind, loc_id)
+    new = current + delta
+    if new < -1e-9:
+        raise StockError("Nema dovoljno na stanju na izabranoj lokaciji.")
+    if abs(new) < 1e-9:
+        new = 0.0
+    cur.execute(
+        "INSERT INTO stock_balances (product_id, location_kind, location_id, qty) "
+        "VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(product_id, location_kind, location_id) "
+        "DO UPDATE SET qty = excluded.qty;",
+        (product_id, kind, loc_id, new),
+    )
+    return new
+
+
+def _unit_by_id(cur, unit_id):
+    row = cur.execute("SELECT * FROM stock_units WHERE id = ?;", (unit_id,)).fetchone()
+    if row is None:
+        raise StockError("Uređaj ne postoji.")
+    return row
+
+
+def _obligation_by_id(cur, obligation_id):
+    row = cur.execute(
+        "SELECT * FROM stock_obligations WHERE id = ?;", (obligation_id,),
+    ).fetchone()
+    if row is None:
+        raise StockError("Zaduženje ne postoji.")
+    return row
+
+
+def _open_qty(obligation):
+    return float(obligation["qty"]) - float(obligation["delivered_qty"]) - float(
+        obligation["returned_qty"]
+    )
+
+
+def _create_obligation(cur, product_id, qty, customer_id, payment_status,
+                       state, note, created_by, ordered_at=None):
+    product = _product(cur, product_id, regime="tracked")
+    qty = _number(qty)
+    _customer(cur, customer_id)
+    payment_status = payment_status or "unpaid"
+    _payment(payment_status)
+    _state(state)
+    if state == "ordered" and not ordered_at:
+        ordered_at = _today()
+    cur.execute(
+        """
+        INSERT INTO stock_obligations (product_id, qty, customer_contact_id,
+                                       payment_status, state, ordered_at, note,
+                                       created_at, created_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """,
+        (product["id"], qty, customer_id, payment_status, state, ordered_at,
+         note, _now(), created_by),
+    )
+    return cur.lastrowid
+
+
+def _insert_unit(cur, *, product_id, serial_number, location_kind, location_id,
+                 reason, order_id=None, moved_by=None, arrived_at=None,
+                 note=None, moved_at=None):
+    serial = _clean(serial_number)
+    if not serial:
+        raise StockError("Serijski broj je obavezan.")
+    norm = normalize_serial(serial)
+    if cur.execute("SELECT 1 FROM stock_units WHERE serial_norm = ?;", (norm,)).fetchone():
+        raise StockError("Serijski broj već postoji.")
+    _internal_location(cur, location_kind, location_id)
+    cur.execute(
+        """
+        INSERT INTO stock_units (product_id, serial_number, serial_norm,
+                                 status, location_kind, location_id,
+                                 created_at, created_by, arrived_at, note)
+        VALUES (?, ?, ?, 'in_stock', ?, ?, ?, ?, ?, ?);
+        """,
+        (product_id, serial, norm, location_kind, location_id, _now(),
+         moved_by, arrived_at or _now(), note),
+    )
+    unit_id = cur.lastrowid
+    _ledger(cur, product_id=product_id, unit_id=unit_id, qty=1,
+            to_kind=location_kind, to_id=location_id, reason=reason,
+            order_id=order_id, note=note, moved_by=moved_by, moved_at=moved_at)
+    return unit_id
+
+
+# ---------------------------------------------------------------------------
+# queries
+# ---------------------------------------------------------------------------
+
+def list_internal_locations():
+    """Active warehouses/vans + employees/external associates."""
+    conn = get_db()
+    try:
+        out = []
+        for row in conn.execute(
+            "SELECT id, name, kind FROM warehouses WHERE is_active = 1 ORDER BY name;"
+        ):
+            out.append({
+                "kind": "warehouse",
+                "id": row["id"],
+                "name": row["name"],
+                "label": row["name"],
+                "warehouse_kind": row["kind"] or "warehouse",
+            })
+        seen = set()
+        for row in conn.execute(
+            """
+            SELECT c.id, c.display_name, r.role
+            FROM contacts c
+            JOIN contact_roles r ON r.contact_id = c.id
+            WHERE c.archived = 0
+              AND r.role IN ('employee', 'external_collaborator')
+            ORDER BY c.display_name;
+            """
+        ):
+            if row["id"] in seen:
+                continue
+            seen.add(row["id"])
+            out.append({
+                "kind": "employee",
+                "id": row["id"],
+                "name": row["display_name"],
+                "label": row["display_name"],
+                "role": row["role"],
+            })
+        return out
+    finally:
+        conn.close()
+
+
+def find_unit_by_serial(serial_number):
+    norm = normalize_serial(serial_number)
+    if not norm:
+        return None
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT * FROM stock_units WHERE serial_norm = ?;", (norm,),
+        ).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+def quantity_balance(product_id, location_kind, location_id):
+    conn = get_db()
+    try:
+        return _balance(conn.cursor(), product_id, location_kind, location_id)
+    finally:
+        conn.close()
+
+
+def list_units(product_id=None, status=None, location_kind=None,
+               location_id=None, owner_contact_id=None, limit=500):
+    conn = get_db()
+    try:
+        clauses, params = [], []
+        if product_id:
+            clauses.append("u.product_id = ?")
+            params.append(product_id)
+        if status:
+            clauses.append("u.status = ?")
+            params.append(status)
+        if location_kind:
+            clauses.append("u.location_kind = ?")
+            params.append(location_kind)
+        if location_id:
+            clauses.append("u.location_id = ?")
+            params.append(location_id)
+        if owner_contact_id:
+            clauses.append("u.owner_contact_id = ?")
+            params.append(owner_contact_id)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = conn.execute(
+            "SELECT u.*, p.name AS product_name, c.display_name AS owner_name, "
+            "CASE u.location_kind "
+            " WHEN 'warehouse' THEN (SELECT name FROM warehouses WHERE id = u.location_id) "
+            " WHEN 'employee' THEN (SELECT display_name FROM contacts WHERE id = u.location_id) "
+            " WHEN 'customer' THEN (SELECT display_name FROM contacts WHERE id = u.location_id) "
+            " ELSE NULL END AS location_name "
+            "FROM stock_units u "
+            "LEFT JOIN products p ON p.id = u.product_id "
+            "LEFT JOIN contacts c ON c.id = u.owner_contact_id" + where +
+            " ORDER BY u.id DESC LIMIT ?;",
+            (*params, int(limit)),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def list_orders(product_id=None, open_only=False):
+    conn = get_db()
+    try:
+        clauses, params = [], []
+        if product_id:
+            clauses.append("o.product_id = ?")
+            params.append(product_id)
+        if open_only:
+            clauses.append("o.cancelled_at IS NULL AND o.received_qty < o.qty")
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = conn.execute(
+            "SELECT o.*, p.name AS product_name, "
+            "(o.qty - o.received_qty) AS remaining "
+            "FROM stock_orders o LEFT JOIN products p ON p.id = o.product_id" +
+            where + " ORDER BY o.id DESC;",
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def list_obligations(product_id=None, customer_id=None, open_only=False):
+    conn = get_db()
+    try:
+        clauses, params = [], []
+        if product_id:
+            clauses.append("o.product_id = ?")
+            params.append(product_id)
+        if customer_id:
+            clauses.append("o.customer_contact_id = ?")
+            params.append(customer_id)
+        if open_only:
+            clauses.append("(o.qty - o.delivered_qty - o.returned_qty) > 0")
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = conn.execute(
+            "SELECT o.*, p.name AS product_name, c.display_name AS customer_name "
+            "FROM stock_obligations o "
+            "LEFT JOIN products p ON p.id = o.product_id "
+            "LEFT JOIN contacts c ON c.id = o.customer_contact_id" + where +
+            " ORDER BY o.id DESC;",
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def unit_history(unit_id):
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM stock_ledger WHERE unit_id = ? ORDER BY id DESC;",
+            (unit_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def product_history(product_id, limit=500):
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM stock_ledger WHERE product_id = ? "
+            "ORDER BY id DESC LIMIT ?;", (product_id, int(limit)),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def product_summary(product_id):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        product = cur.execute(
+            "SELECT id, name, tracking_regime FROM products WHERE id = ?;",
+            (product_id,),
+        ).fetchone()
+        if product is None:
+            return None
+        if product["tracking_regime"] == "serialized":
+            stock = cur.execute(
+                "SELECT COUNT(*) AS n FROM stock_units WHERE product_id = ? "
+                "AND status = 'in_stock' AND location_kind IN ('warehouse','employee');",
+                (product_id,),
+            ).fetchone()["n"]
+        elif product["tracking_regime"] == "qty":
+            stock = cur.execute(
+                "SELECT COALESCE(SUM(qty), 0) AS n FROM stock_balances "
+                "WHERE product_id = ?;", (product_id,),
+            ).fetchone()["n"]
+        else:
+            stock = 0
+        obligations = cur.execute(
+            "SELECT COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS n "
+            "FROM stock_obligations WHERE product_id = ? "
+            "AND (qty - delivered_qty - returned_qty) > 0;",
+            (product_id,),
+        ).fetchone()["n"]
+        incoming = cur.execute(
+            "SELECT COALESCE(SUM(qty - received_qty), 0) AS n FROM stock_orders "
+            "WHERE product_id = ? AND cancelled_at IS NULL "
+            "AND received_qty < qty;", (product_id,),
+        ).fetchone()["n"]
+        stock = float(stock)
+        obligations = float(obligations)
+        incoming = float(incoming)
+        return {
+            "product_id": product_id,
+            "name": product["name"],
+            "tracking_regime": product["tracking_regime"],
+            "stock": stock,
+            "obligations": obligations,
+            "incoming": incoming,
+            "shortage": max(0.0, obligations - stock - incoming),
+            "free": stock - obligations,
+        }
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# commands
+# ---------------------------------------------------------------------------
+
+def create_unit(product_id, serial_number, location_kind, location_id,
+                note=None, moved_by=None, arrived_at=None, reason="initial"):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        _product(cur, product_id, regime="serialized")
+        unit_id = _insert_unit(
+            cur, product_id=product_id, serial_number=serial_number,
+            location_kind=location_kind, location_id=location_id,
+            reason=reason, moved_by=moved_by, arrived_at=arrived_at, note=note,
+        )
+        conn.commit()
+        return True, unit_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return False, "Serijski broj već postoji."
+    finally:
+        conn.close()
+
+
+def transfer_unit(unit_id, to_kind, to_id, note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        unit = _unit_by_id(cur, unit_id)
+        if unit["status"] != "in_stock":
+            raise StockError("Samo uređaj na stanju može da se premešta.")
+        source_kind, source_id = unit["location_kind"], unit["location_id"]
+        if source_kind not in STOCK_INTERNAL_LOCATION_KINDS:
+            raise StockError("Uređaj nije na internoj lokaciji.")
+        _internal_location(cur, to_kind, to_id)
+        if (source_kind, source_id) == (to_kind, to_id):
+            raise StockError("Uređaj je već na toj lokaciji.")
+        cur.execute(
+            "UPDATE stock_units SET location_kind = ?, location_id = ? "
+            "WHERE id = ?;", (to_kind, to_id, unit_id),
+        )
+        _ledger(cur, product_id=unit["product_id"], unit_id=unit_id, qty=1,
+                from_kind=source_kind, from_id=source_id,
+                to_kind=to_kind, to_id=to_id, reason="transfer",
+                note=note, moved_by=moved_by)
+        conn.commit()
+        return True, unit_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def transfer_quantity(product_id, qty, from_kind, from_id, to_kind, to_id,
+                      note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        _product(cur, product_id, regime="qty")
+        qty = _number(qty)
+        _internal_location(cur, from_kind, from_id, active_only=False)
+        _internal_location(cur, to_kind, to_id)
+        if (from_kind, from_id) == (to_kind, to_id):
+            raise StockError("Izaberi drugu lokaciju.")
+        _change_balance(cur, product_id, from_kind, from_id, -qty)
+        _change_balance(cur, product_id, to_kind, to_id, qty)
+        _ledger(cur, product_id=product_id, qty=qty,
+                from_kind=from_kind, from_id=from_id,
+                to_kind=to_kind, to_id=to_id, reason="transfer",
+                note=note, moved_by=moved_by)
+        conn.commit()
+        return True, True
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def add_quantity_stock(product_id, qty, location_kind, location_id,
+                       note=None, moved_by=None, reason="initial"):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        _product(cur, product_id, regime="qty")
+        qty = _number(qty)
+        if reason not in ("initial", "purchase_in", "stocktake_adjustment"):
+            raise StockError("Nepoznat razlog ulaza.")
+        _internal_location(cur, location_kind, location_id)
+        _change_balance(cur, product_id, location_kind, location_id, qty)
+        _ledger(cur, product_id=product_id, qty=qty,
+                to_kind=location_kind, to_id=location_id, reason=reason,
+                note=note, moved_by=moved_by)
+        conn.commit()
+        return True, True
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def create_obligation(product_id, qty, customer_id, payment_status="unpaid",
+                      state="open", note=None, created_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        obligation_id = _create_obligation(
+            cur, product_id, qty, customer_id, payment_status, state, note,
+            created_by,
+        )
+        conn.commit()
+        return True, obligation_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def mark_obligation_ordered(obligation_id, ordered_at=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        _obligation_by_id(cur, obligation_id)
+        cur.execute(
+            "UPDATE stock_obligations SET state = 'ordered', "
+            "ordered_at = COALESCE(?, ordered_at) WHERE id = ?;",
+            (ordered_at or _today(), obligation_id),
+        )
+        conn.commit()
+        return True, obligation_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def set_obligation_payment(obligation_id, payment_status):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        _obligation_by_id(cur, obligation_id)
+        status = _payment(payment_status)
+        if status is None:
+            raise StockError("Status plaćanja je obavezan.")
+        cur.execute(
+            "UPDATE stock_obligations SET payment_status = ? WHERE id = ?;",
+            (status, obligation_id),
+        )
+        conn.commit()
+        return True, obligation_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def create_order(product_id, qty, expected_at=None, ordered_at=None,
+                 note=None, created_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        _product(cur, product_id, regime="tracked")
+        qty = _number(qty)
+        cur.execute(
+            """
+            INSERT INTO stock_orders (product_id, qty, ordered_at,
+                                      expected_at, note, created_at, created_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?);
+            """,
+            (product_id, qty, ordered_at or _today(), expected_at, note,
+             _now(), created_by),
+        )
+        order_id = cur.lastrowid
+        conn.commit()
+        return True, order_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def receive_order(order_id, qty, location_kind, location_id, serials=None,
+                  note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        order = cur.execute(
+            "SELECT * FROM stock_orders WHERE id = ?;", (order_id,),
+        ).fetchone()
+        if order is None:
+            raise StockError("Porudžbina ne postoji.")
+        if order["cancelled_at"]:
+            raise StockError("Porudžbina je otkazana.")
+        qty = _number(qty)
+        remaining = float(order["qty"]) - float(order["received_qty"])
+        if qty > remaining + 1e-9:
+            raise StockError("Količina prelazi ono što još nije stiglo.")
+        product = _product(cur, order["product_id"], regime="tracked")
+        _internal_location(cur, location_kind, location_id)
+        if product["tracking_regime"] == "serialized":
+            if abs(qty - round(qty)) > 1e-9:
+                raise StockError("Serijska roba se prima u celim komadima.")
+            qty = int(round(qty))
+            serials = serials or []
+            if len(serials) != qty:
+                raise StockError("Broj serijskih brojeva mora da odgovara količini.")
+            norms = []
+            for serial in serials:
+                if not _clean(serial):
+                    raise StockError("Serijski broj je obavezan.")
+                norm = normalize_serial(serial)
+                if norm in norms:
+                    raise StockError("Isti serijski broj je unet više puta.")
+                norms.append(norm)
+                if cur.execute(
+                    "SELECT 1 FROM stock_units WHERE serial_norm = ?;", (norm,),
+                ).fetchone():
+                    raise StockError("Serijski broj već postoji.")
+            for serial in serials:
+                _insert_unit(
+                    cur, product_id=product["id"], serial_number=serial,
+                    location_kind=location_kind, location_id=location_id,
+                    reason="purchase_in", order_id=order_id, moved_by=moved_by,
+                    note=note,
+                )
+        else:
+            _change_balance(cur, product["id"], location_kind, location_id, qty)
+            _ledger(cur, product_id=product["id"], qty=qty,
+                    to_kind=location_kind, to_id=location_id,
+                    reason="purchase_in", order_id=order_id, note=note,
+                    moved_by=moved_by)
+        cur.execute(
+            "UPDATE stock_orders SET received_qty = received_qty + ? WHERE id = ?;",
+            (qty, order_id),
+        )
+        conn.commit()
+        return True, order_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return False, "Serijski broj već postoji."
+    finally:
+        conn.close()
+
+
+def deliver_unit(unit_id, customer_id, contact_location_id=0,
+                 payment_status=None, obligation_id=None, note=None,
+                 moved_by=None, delivered_at=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        unit = _unit_by_id(cur, unit_id)
+        if unit["status"] != "in_stock":
+            raise StockError("Isporučiti se može samo uređaj na stanju.")
+        if unit["location_kind"] not in STOCK_INTERNAL_LOCATION_KINDS:
+            raise StockError("Uređaj nije na internoj lokaciji.")
+        _customer(cur, customer_id)
+        site = _site_id(cur, customer_id, contact_location_id)
+        if obligation_id is None:
+            payment = _payment(payment_status or "unpaid")
+            obligation_id = _create_obligation(
+                cur, unit["product_id"], 1, customer_id, payment, "open",
+                note, moved_by,
+            )
+        else:
+            obligation = _obligation_by_id(cur, obligation_id)
+            if obligation["product_id"] != unit["product_id"]:
+                raise StockError("Zaduženje je za drugi proizvod.")
+            if obligation["customer_contact_id"] != customer_id:
+                raise StockError("Zaduženje je za drugog kupca.")
+            if _open_qty(obligation) < 1 - 1e-9:
+                raise StockError("Ovo zaduženje je već ispunjeno.")
+            if payment_status is not None:
+                _payment(payment_status)
+                cur.execute(
+                    "UPDATE stock_obligations SET payment_status = ? WHERE id = ?;",
+                    (payment_status, obligation_id),
+                )
+        source_kind, source_id = unit["location_kind"], unit["location_id"]
+        cur.execute(
+            """
+            UPDATE stock_units
+            SET status = 'delivered', owner_contact_id = ?,
+                location_kind = 'customer', location_id = ?,
+                contact_location_id = ?, obligation_id = ?,
+                delivered_at = ?
+            WHERE id = ?;
+            """,
+            (customer_id, customer_id, site, obligation_id,
+             delivered_at or _now(), unit_id),
+        )
+        _ledger(cur, product_id=unit["product_id"], unit_id=unit_id, qty=1,
+                from_kind=source_kind, from_id=source_id,
+                to_kind="customer", to_id=customer_id, reason="sale",
+                obligation_id=obligation_id, note=note, moved_by=moved_by)
+        cur.execute(
+            "UPDATE stock_obligations SET delivered_qty = delivered_qty + 1 "
+            "WHERE id = ?;", (obligation_id,),
+        )
+        conn.commit()
+        return True, unit_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def deliver_quantity(product_id, qty, from_kind, from_id, customer_id,
+                     contact_location_id=0, payment_status=None,
+                     obligation_id=None, note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        product = _product(cur, product_id, regime="qty")
+        qty = _number(qty)
+        _internal_location(cur, from_kind, from_id, active_only=False)
+        _customer(cur, customer_id)
+        _site_id(cur, customer_id, contact_location_id)
+        if obligation_id is None:
+            payment = _payment(payment_status or "unpaid")
+            obligation_id = _create_obligation(
+                cur, product["id"], qty, customer_id, payment, "open",
+                note, moved_by,
+            )
+        else:
+            obligation = _obligation_by_id(cur, obligation_id)
+            if obligation["product_id"] != product["id"]:
+                raise StockError("Zaduženje je za drugi proizvod.")
+            if obligation["customer_contact_id"] != customer_id:
+                raise StockError("Zaduženje je za drugog kupca.")
+            if _open_qty(obligation) + 1e-9 < qty:
+                raise StockError("Zaduženje je manje od količine koja se isporučuje.")
+            if payment_status is not None:
+                _payment(payment_status)
+                cur.execute(
+                    "UPDATE stock_obligations SET payment_status = ? WHERE id = ?;",
+                    (payment_status, obligation_id),
+                )
+        _change_balance(cur, product["id"], from_kind, from_id, -qty)
+        _ledger(cur, product_id=product["id"], qty=qty,
+                from_kind=from_kind, from_id=from_id,
+                to_kind="customer", to_id=customer_id, reason="sale",
+                obligation_id=obligation_id, note=note, moved_by=moved_by)
+        cur.execute(
+            "UPDATE stock_obligations SET delivered_qty = delivered_qty + ? "
+            "WHERE id = ?;", (qty, obligation_id),
+        )
+        conn.commit()
+        return True, obligation_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def issue_unit_to_customer(unit_id, customer_id, status="loaned",
+                           contact_location_id=0, note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        if status not in ("loaned", "test_demo"):
+            raise StockError("Status mora biti pozajmica ili test/demo.")
+        unit = _unit_by_id(cur, unit_id)
+        if unit["status"] != "in_stock":
+            raise StockError("Izdati se može samo uređaj na stanju.")
+        if unit["location_kind"] not in STOCK_INTERNAL_LOCATION_KINDS:
+            raise StockError("Uređaj nije na internoj lokaciji.")
+        _customer(cur, customer_id)
+        site = _site_id(cur, customer_id, contact_location_id)
+        source_kind, source_id = unit["location_kind"], unit["location_id"]
+        cur.execute(
+            "UPDATE stock_units SET status = ?, location_kind = 'customer', "
+            "location_id = ?, contact_location_id = ?, delivered_at = ? "
+            "WHERE id = ?;",
+            (status, customer_id, site, _now(), unit_id),
+        )
+        reason = "loan" if status == "loaned" else "test_demo"
+        _ledger(cur, product_id=unit["product_id"], unit_id=unit_id, qty=1,
+                from_kind=source_kind, from_id=source_id,
+                to_kind="customer", to_id=customer_id, reason=reason,
+                note=note, moved_by=moved_by)
+        conn.commit()
+        return True, unit_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def return_unit_to_service(unit_id, to_kind, to_id, note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        unit = _unit_by_id(cur, unit_id)
+        if unit["status"] != "delivered":
+            raise StockError("Na servis se vraća isporučen uređaj.")
+        if not unit["owner_contact_id"]:
+            raise StockError("Servisni uređaj mora imati vlasnika (kupca).")
+        if unit["location_kind"] != "customer":
+            raise StockError("Uređaj nije kod kupca.")
+        _internal_location(cur, to_kind, to_id)
+        cur.execute(
+            "UPDATE stock_units SET status = 'in_service', location_kind = ?, "
+            "location_id = ?, contact_location_id = NULL WHERE id = ?;",
+            (to_kind, to_id, unit_id),
+        )
+        _ledger(cur, product_id=unit["product_id"], unit_id=unit_id, qty=1,
+                from_kind="customer", from_id=unit["location_id"],
+                to_kind=to_kind, to_id=to_id, reason="service_in",
+                note=note, moved_by=moved_by)
+        conn.commit()
+        return True, unit_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def return_service_unit_to_customer(unit_id, contact_location_id=0,
+                                    note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        unit = _unit_by_id(cur, unit_id)
+        if unit["status"] != "in_service":
+            raise StockError("Uređaj nije na servisu.")
+        customer_id = unit["owner_contact_id"]
+        if not customer_id:
+            raise StockError("Uređaj nema vlasnika (kupca).")
+        _customer(cur, customer_id)
+        site = _site_id(cur, customer_id, contact_location_id)
+        cur.execute(
+            "UPDATE stock_units SET status = 'delivered', location_kind = 'customer', "
+            "location_id = ?, contact_location_id = ? WHERE id = ?;",
+            (customer_id, site, unit_id),
+        )
+        _ledger(cur, product_id=unit["product_id"], unit_id=unit_id, qty=1,
+                from_kind=unit["location_kind"], from_id=unit["location_id"],
+                to_kind="customer", to_id=customer_id, reason="service_out",
+                note=note, moved_by=moved_by)
+        conn.commit()
+        return True, unit_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def permanent_return_unit(unit_id, to_kind, to_id, note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        unit = _unit_by_id(cur, unit_id)
+        if unit["status"] not in ("delivered", "loaned", "test_demo"):
+            raise StockError("Trajno se vraća uređaj kod kupca.")
+        if unit["location_kind"] != "customer":
+            raise StockError("Uređaj nije kod kupca.")
+        _internal_location(cur, to_kind, to_id)
+        obligation_id = unit["obligation_id"]
+        if obligation_id:
+            obligation = _obligation_by_id(cur, obligation_id)
+            if float(obligation["delivered_qty"]) >= 1 - 1e-9:
+                cur.execute(
+                    "UPDATE stock_obligations "
+                    "SET delivered_qty = delivered_qty - 1, "
+                    "returned_qty = returned_qty + 1 WHERE id = ?;",
+                    (obligation_id,),
+                )
+        old_status = unit["status"]
+        source_id = unit["location_id"]
+        cur.execute(
+            "UPDATE stock_units SET status = 'in_stock', owner_contact_id = NULL, "
+            "location_kind = ?, location_id = ?, contact_location_id = NULL, "
+            "obligation_id = NULL WHERE id = ?;",
+            (to_kind, to_id, unit_id),
+        )
+        _ledger(cur, product_id=unit["product_id"], unit_id=unit_id, qty=1,
+                from_kind="customer", from_id=source_id,
+                to_kind=to_kind, to_id=to_id,
+                reason="permanent_return" if old_status == "delivered" else "return",
+                obligation_id=obligation_id, note=note, moved_by=moved_by)
+        conn.commit()
+        return True, unit_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def permanent_return_quantity(product_id, qty, customer_id, to_kind, to_id,
+                              obligation_id=None, note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        _product(cur, product_id, regime="qty")
+        qty = _number(qty)
+        _customer(cur, customer_id)
+        _internal_location(cur, to_kind, to_id)
+        if obligation_id:
+            obligation = _obligation_by_id(cur, obligation_id)
+            if obligation["product_id"] != product_id:
+                raise StockError("Zaduženje je za drugi proizvod.")
+            if obligation["customer_contact_id"] != customer_id:
+                raise StockError("Zaduženje je za drugog kupca.")
+            if float(obligation["delivered_qty"]) + 1e-9 < qty:
+                raise StockError("Zaduženje nema isporučenu količinu za povrat.")
+            cur.execute(
+                "UPDATE stock_obligations "
+                "SET delivered_qty = delivered_qty - ?, "
+                "returned_qty = returned_qty + ? WHERE id = ?;",
+                (qty, qty, obligation_id),
+            )
+        _change_balance(cur, product_id, to_kind, to_id, qty)
+        _ledger(cur, product_id=product_id, qty=qty,
+                from_kind="customer", from_id=customer_id,
+                to_kind=to_kind, to_id=to_id, reason="permanent_return",
+                obligation_id=obligation_id, note=note, moved_by=moved_by)
+        conn.commit()
+        return True, True
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def scrap_unit(unit_id, note=None, moved_by=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        unit = _unit_by_id(cur, unit_id)
+        if unit["status"] != "in_stock":
+            raise StockError("Rashodovati se može samo uređaj na stanju.")
+        source_kind, source_id = unit["location_kind"], unit["location_id"]
+        cur.execute(
+            "UPDATE stock_units SET status = 'scrapped', owner_contact_id = NULL, "
+            "location_kind = NULL, location_id = NULL, contact_location_id = NULL, "
+            "scrapped_at = ? WHERE id = ?;",
+            (_now(), unit_id),
+        )
+        _ledger(cur, product_id=unit["product_id"], unit_id=unit_id, qty=1,
+                from_kind=source_kind, from_id=source_id, to_kind=None,
+                to_id=None, reason="scrap", note=note, moved_by=moved_by)
+        conn.commit()
+        return True, unit_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
