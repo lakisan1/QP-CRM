@@ -19,6 +19,24 @@
         margin: 0;
     }
 
+    .price-page-heading {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .price-page-code {
+        color: var(--text-muted);
+        font-size: 16px;
+    }
+
+    .price-page-code strong {
+        margin-left: 4px;
+        color: var(--text-main);
+        font-size: 20px;
+        font-weight: 800;
+    }
+
     .price-date-field {
         display: flex;
         flex-direction: column;
@@ -311,9 +329,15 @@
 </style>
 
 <div class="price-page-head">
-    <h1>
-        {% if price %}Izmena cene – {{ product.name }}{% else %}Nova cena – {{ product.name }}{% endif %}
-    </h1>
+    <div class="price-page-heading">
+        <h1>
+            {% if price %}Izmena cene – {{ product.name }}{% else %}Nova cena – {{ product.name }}{% endif %}
+        </h1>
+        <div class="price-page-code">
+            {{ _('Product code') }}:
+            <strong>{{ product.product_code or '—' }}</strong>
+        </div>
+    </div>
     <label class="price-date-field">Datum važenja
         <input type="date" name="date" form="price-form"
             {% if not price or price.date >= today %}min="{{ today }}"{% endif %}
