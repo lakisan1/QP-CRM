@@ -548,8 +548,8 @@ def product_summary(product_id):
 
 def list_stock_products(search="", brand=None, category=None,
                         item_types=None, temp_only=False, only_shortage=False,
-                        include_empty=False, limit=300, offset=0,
-                        with_total=False):
+                        include_empty=False, only_in_stock=False, limit=300,
+                        offset=0, with_total=False):
     """Manager's product cards: stock / obligations / incoming per product.
 
     Search and page filtering mirror the price-app product list: name, alias,
@@ -626,6 +626,8 @@ def list_stock_products(search="", brand=None, category=None,
             current = stock.get(pid, 0.0)
             owed = obligations.get(pid, 0.0)
             arriving = incoming.get(pid, 0.0)
+            if only_in_stock and current <= 0:
+                continue
             if not include_empty and not (current or owed or arriving):
                 continue
             shortage = max(0.0, owed - current - arriving)

@@ -118,6 +118,34 @@
         });
     }
 
+    function initRegimeForms() {
+        document.querySelectorAll('form[data-stock-regime-form]').forEach(function (form) {
+            var productSelect = form.querySelector('select[data-stock-products]');
+            if (!productSelect) return;
+            var serialBox = form.querySelector('[data-stock-serial-box]');
+            var qtyBox = form.querySelector('[data-stock-qty-box]');
+            var sourceBox = form.querySelector('[data-stock-qty-source]');
+            var serialInput = form.querySelector('input[name="serial_number"]');
+            var qtyInput = form.querySelector('input[name="qty"]');
+            var sourceSelect = form.querySelector('select[data-stock-source-select]');
+            function sync(regime) {
+                var serialized = regime === 'serialized';
+                var qty = regime === 'qty';
+                if (serialBox) serialBox.style.display = serialized ? '' : 'none';
+                if (qtyBox) qtyBox.style.display = qty ? '' : 'none';
+                if (sourceBox) sourceBox.style.display = qty ? '' : 'none';
+                if (serialInput) serialInput.required = serialized;
+                if (qtyInput) qtyInput.required = qty;
+                if (sourceSelect) sourceSelect.required = qty;
+            }
+            document.addEventListener('stock:product-change', function (event) {
+                if (event.target !== productSelect) return;
+                sync(event.detail ? event.detail.tracking_regime : null);
+            });
+            sync(null);
+        });
+    }
+
     function initSimpleSelects() {
         if (!window.TomSelect) return;
         document.querySelectorAll('.searchable-select').forEach(function (el) {
@@ -130,6 +158,7 @@
         initProductPickers();
         initContactPickers();
         initSerialLookups();
+        initRegimeForms();
         initSimpleSelects();
     });
 })();

@@ -80,6 +80,7 @@ def test_new_tabs_and_empty_forms_render():
         "/warehouse/worker/", "/warehouse/worker/stock",
         "/warehouse/worker/in/new", "/warehouse/worker/import/existing",
         "/warehouse/worker/return/unit", "/warehouse/worker/return/qty",
+        "/warehouse/worker/deliver", "/warehouse/worker/transfer",
         "/warehouse/worker/deliver/unit", "/warehouse/worker/deliver/qty",
         "/warehouse/worker/transfer/unit", "/warehouse/worker/transfer/qty",
         "/warehouse/service/",
@@ -402,3 +403,77 @@ def test_manager_edit_and_cancel_obligation_and_order_routes():
         follow_redirects=False,
     )
     assert stock.get_order(order_id)["cancelled_at"] is not None
+
+
+def test_worker_stock_product_search_only_returns_in_stock():
+    client = _client()
+    prefix = "ZZSTOCKPICK"
+    _catalog_product(f"{prefix} Empty", "proizvod", "aktivan", "serialized")
+    stocked = _catalog_product(f"{prefix} Stocked", "deo", "aktivan", "qty")
+    warehouse = _warehouse()
+    ok, message = stock.add_quantity_stock(stocked, 2, "warehouse", warehouse)
+    assert ok, message
+    response = client.get(f"/warehouse/api/stock/products?q={prefix}")
+    items = response.get_json()["items"]
+    names = {item["name"] for item in items}
+    assert f"{prefix} Stocked" in names
+    assert f"{prefix} Empty" not in names
+
+
+def test_worker_unified_delivery_and_transfer_choose_by_product_regime():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI UNIFIED CUSTOMER")
+    token = csrf_token_for(client)
+
+    serial_product = _product("serialized")
+    ok, unit_id = stock.create_unit(
+        serial_product, "UI-UNIFIED-SERIAL-1", "warehouse", warehouse)
+    assert ok, unit_id
+    client.post(
+        "/warehouse/worker/deliver",
+        data={
+            "_csrf_token": token,
+            "product_id": serial_product,
+            "serial_number": "UI-UNIFIED-SERIAL-1",
+            "customer_contact_id": customer,
+            "contact_location_id": "0",
+        },
+        follow_redirects=False,
+    )
+    assert stock.find_unit_by_serial("UI-UNIFIED-SERIAL-1")["status"] == "delivered"
+
+    qty_product = _product("qty")
+    ok, message = stock.add_quantity_stock(qty_product, 5, "warehouse", warehouse)
+    assert ok, message
+    client.post(
+        "/warehouse/worker/deliver",
+        data={
+            "_csrf_token": token,
+            "product_id": qty_product,
+            "qty": "2",
+            "location": f"warehouse:{warehouse}",
+            "customer_contact_id": customer,
+            "contact_location_id": "0",
+        },
+        follow_redirects=False,
+    )
+    assert stock.quantity_balance(qty_product, "warehouse", warehouse) == 3
+
+    employee = _contact("TEST UI UNIFIED EMPLOYEE", "employee")
+    transfer_product = _product("qty")
+    ok, message = stock.add_quantity_stock(transfer_product, 4, "warehouse", warehouse)
+    assert ok, message
+    client.post(
+        "/warehouse/worker/transfer",
+        data={
+            "_csrf_token": token,
+            "product_id": transfer_product,
+            "qty": "1",
+            "from_location": f"warehouse:{warehouse}",
+            "to_location": f"employee:{employee}",
+        },
+        follow_redirects=False,
+    )
+    assert stock.quantity_balance(transfer_product, "warehouse", warehouse) == 3
+    assert stock.quantity_balance(transfer_product, "employee", employee) == 1

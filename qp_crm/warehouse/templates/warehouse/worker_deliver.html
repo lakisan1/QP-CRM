@@ -1,0 +1,63 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Isporuka kupcu — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Isporuka kupcu</h1>
+        <div class="stock-muted">Pretraži proizvod koji je na stanju. Za serijski proizvod unesi S/N, za količinski količinu i izvornu lokaciju.</div>
+    </div>
+</div>
+{{ worker_tabs() }}
+<div class="card">
+    <form method="post" action="{{ url_for('warehouse.worker_deliver') }}" data-stock-regime-form>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="stock-form-grid cols-2">
+            <label class="stock-full">Proizvod *
+                <select name="product_id" data-stock-products
+                        data-stock-products-url="{{ url_for('warehouse.api_stock_products') }}" required></select>
+            </label>
+            <div data-stock-serial-box>
+                <label>Serijski broj *
+                    <input type="text" name="serial_number"
+                           data-stock-serial data-stock-serial-url="{{ url_for('warehouse.api_stock_unit') }}"
+                           data-stock-serial-target="#deliver-serial-hint">
+                    <div id="deliver-serial-hint" class="stock-serial-hint"></div>
+                </label>
+            </div>
+            <div data-stock-qty-box>
+                <label>Količina *
+                    <input type="number" name="qty" step="1" min="1">
+                </label>
+            </div>
+            <div data-stock-qty-source>
+                <label>Izvorna lokacija *
+                    <select name="location" data-stock-source-select>
+                        {% for loc in locations %}
+                        <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+            <label>Kupac *
+                <select name="customer_contact_id" data-stock-contacts
+                        data-stock-sites="contact_location_id"
+                        data-stock-sites-url="{{ url_for('warehouse.api_contact_locations') }}"
+                        data-stock-contacts-url="{{ url_for('warehouse.api_contacts') }}" required></select>
+            </label>
+            <label>Lokacija kupca *
+                <select name="contact_location_id" id="contact_location_id" required>
+                    <option value="">— izaberi lokaciju —</option>
+                </select>
+            </label>
+            <label class="stock-full">Napomena
+                <textarea name="note" rows="2"></textarea>
+            </label>
+        </div>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Isporuči</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Otkaži</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

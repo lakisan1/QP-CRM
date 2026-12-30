@@ -46,10 +46,8 @@
 
 <div class="card">
     <h2>Izlaz</h2>
-    <h3>Isporuka kupcu</h3>
-    <div class="stock-actions" style="margin-top:8px;">
-        <a class="btn btn-primary" href="{{ url_for('warehouse.worker_deliver_unit') }}">Uređaj</a>
-        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_qty') }}">Količina</a>
+    <div class="stock-actions" style="margin-top:0;">
+        <a class="btn btn-primary" href="{{ url_for('warehouse.worker_deliver') }}">Isporuka kupcu</a>
     </div>
 
     <div style="margin-top:18px;">
@@ -80,10 +78,8 @@
 
 <div class="card">
     <h2>Interni prenos</h2>
-    <h3>Premeštanje</h3>
-    <div class="stock-actions" style="margin-top:8px;">
-        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_transfer_unit') }}">Uređaj</a>
-        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_transfer_qty') }}">Količina</a>
+    <div class="stock-actions" style="margin-top:0;">
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_transfer') }}">Premeštanje</a>
     </div>
 </div>
 {% endblock %}
