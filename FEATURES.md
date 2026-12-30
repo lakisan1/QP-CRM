@@ -18,6 +18,7 @@ This page contains a comprehensive list of all the features implemented in the Q
 - **TEMP Filter and Active Filter Chips**: On Products, Quick Update and Sale, selected brand/category filters appear as removable chips. Products also has a **TEMP** chip with the number of TEMP products; the count goes orange when non-zero, and a product leaves the filter once it has a real brand/category or is archived.
 - **Comparison Tool**: Directly compare the prices, specs, and origins of multiple products out of the box.
 - **Brand "O proizvođaču" text**: Brands keep an optional description edited in Admin → Brands and stored in the `brands.about` column; currently informational (not used in offers), exposed for API/MCP via `GET /api/v1/brands/<name>`, `PUT /api/v1/brands/<name>` and `GET /api/v1/brands?with_about=1`.
+- **Product Code on Price Form**: The new-price form shows **Šifra proizvoda** under the page title in a larger font, so the product code is visible while entering prices.
 
 ## 📄 Offers & Quotations (Offer App)
 - **Professional PDF Generation**: Generate dynamic, styled, brand-ready PDFs natively from the app.
@@ -30,16 +31,18 @@ This page contains a comprehensive list of all the features implemented in the Q
 - **Visual Rearrangement**: Reorder line-items inside existing quotations effortlessly.
 - **Sticky Item Panel**: The Artikli add panel and running totals stay together in a sticky left column while the items table scrolls. Move and Delete share one compact Akcije column, and long item descriptions are clamped to three lines with a blue chevron to expand them.
 - **Product Picker Shows Product Code**: The offer product pickers (offer edit form and offer-list "Artikal" filter) label each product with its `product_code` when set, instead of the internal id. Search still matches name, alias, numeric id and code; the code is shown only in the picker and is never copied into offer item snapshots or PDFs.
+- **Responsible Person (Zaduženi za ponudu)**: Offer step 2 is a required searchable picker limited to directory people with the **Zaposleni** or **Spoljni saradnik** role; recently used people are listed first. The field is required by default and can be disabled in Admin → Offer Settings. Old offers without an owner can be bulk-assigned from **Ponude bez zaduženog**. The owner is shown in the offer list/view (not on the customer PDF), appears in the person's **Povezani dokumenti** with the role Zaduženi, and is preserved through contact merge/delete guards.
 
 ## 👥 Contacts / Imenik
 - **First-Step Contact Type**: Creating a contact requires choosing **Pravno lice (firma)** or **Fizičko lice** first; only then does the three-column form appear (Osnovni podaci / Lični podaci ili Firma / Kontakt podaci).
-- **Roles Dropdown**: Roles are chosen from a multi-select dropdown with **Client** preselected by default, replacing the checkbox row.
+- **Single Role**: Each contact holds at most one role, chosen from a searchable single-select dropdown (Klijent preselected by default). The API rejects more than one role with `400`. The offer customer picker lists only Klijent contacts, while the offer owner picker lists only Zaposleni / Spoljni saradnik.
 - **Contact Locations**: Contact detail keeps the locations table and the **Dodaj lokaciju** form in one card; the main address is always the default location and extra sites are managed beside it.
 - **Header Navigation**: The Imenik header contains **Imenik** and **Duplikati** tabs; a new contact is created with the **+ Novi kontakt** button on the list page.
 - **Live Contact Search**: Typing at least three characters in the Imenik search updates the contact list and count immediately, without pressing Enter or the search button.
 - **Duplicate Scanner and Advanced Merge**: A dedicated Duplikati tab scans for matching PIB, MB, similar names, phone and email with an async loading indicator. Ignored pairs are filtered separately and can be un-ignored individually. The merge screen lets you choose which contact remains, pick conflicting field values, choose the main address and optionally keep the other address as an extra location; the richer contact is the default primary. Offers, rent contracts, roles, locations and equipment links are re-linked while document snapshots stay unchanged.
 - **Guarded Contact Deletion**: A contact detail page can hard-delete an unused contact (no offers, rent contracts, rent clients, equipment, stock movements or referenced locations) only after typing `delete`; the server enforces the same check. Otherwise contacts archive normally.
 - **Contacts API**: `/api/v1/contacts` exposes list/search, create, partial update, archive/unarchive and extra-location CRUD with per-user API keys and the `contacts` module grant. OpenAPI includes contact schemas and routes.
+- **Paginated Linked Documents**: **Povezani dokumenti** on a contact shows one page at a time (global items-per-page setting) for both customers and employees; a person's list includes offers where they are the responsible owner, with the role and offer date.
 
 ## ⚙️ Administration & Settings (Admin Panel)
 - **Live PDF Template Editor**: In-app HTML/CSS code editor to dynamically create, preview, and update your PDF quotation templates without restarting the server.

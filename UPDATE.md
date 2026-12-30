@@ -107,6 +107,55 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.8.3)
+
+No manual database migration is required. The new offer-owner column is
+additive; existing offers stay valid.
+
+### Offers
+
+- New **Zaduženi za ponudu** field in the offer form, between Musterija and
+  the offer information. It is a searchable directory picker limited to
+  active people with the **Zaposleni** or **Spoljni saradnik** role;
+  recently used people are listed first.
+- The field is mandatory by default (templates are exempt). **Admin → Offer
+  Settings** has a checkbox to turn it off, plus a **Ponude bez zaduženog**
+  section for bulk-assigning old offers.
+- Existing offers without an owner show **Nije dodeljeno** in the offer list
+  and offer view; they can still be viewed and printed, and must be assigned
+  before any further save (or from the admin bulk screen).
+- The responsible person is shown in the offer list and offer view; it is
+  internal and is not printed on the customer PDF.
+- In the directory, a person's **Povezani dokumenti** now includes offers
+  where they are responsible (role column: Klijent / Zaduženi), with the
+  offer date. The document list is paginated for every contact, including
+  customers.
+- Merging or deleting contacts keeps the owner links safe; a contact that is
+  still responsible for an offer cannot be deleted.
+
+### Contacts (Imenik)
+
+- A contact now holds **at most one role** (single-select searchable dropdown). The
+  API rejects more than one role with `400`. Existing multi-role rows stay as
+  they are until edited and saved.
+- Role labels are consistent in the form, list, filters and badges
+  (Klijent, Dobavljač, Zaposleni, Spoljni saradnik, Partner, Ostalo).
+- The offer customer picker lists only contacts with the **Klijent** role;
+  the offer owner picker lists only **Zaposleni** and **Spoljni saradnik**.
+- **Povezani dokumenti** is paginated using the global items-per-page setting.
+
+### Pricing
+
+- The new-price form shows **Šifra proizvoda** under the page title (larger
+  font) so the product code is visible while entering prices.
+
+### API
+
+- Contacts API docs and OpenAPI now document the single-role rule; sending
+  more than one role returns `400`.
+
+---
+
 ## First run after this update (v1.8.2)
 
 No manual database migration is required.
