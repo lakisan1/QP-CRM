@@ -32,7 +32,7 @@ Grana: `magacin-v2` (od `main`). `main` i `Dev` nisu dirani.
 ## Deploy
 - Lokalno: `docker compose build app && docker compose up -d app`.
 - Dev URL: http://192.168.1.34:5000/ (kontejner `qp-crm`, port 5000).
-- Smoke: `/warehouse/` zahteva prijavu (302 → `/login`), `/login` je 200; unutar kontejnera render nove Menadžer strane je 200.
+- Smoke: `/warehouse/` zahteva prijavu (302 → `/login`), `/login` je 200; unutar finalnog kontejnera `/warehouse/`, `/warehouse/worker/`, `/warehouse/service/` i `/warehouse/worker/import/existing` vraćaju 200; ruta `/warehouse/service/quantity/return` je registrovana.
 
 ## Preostalo / napomene
 1. Legacy tabele i servisi još nisu uklonjeni iz šeme/koda; to je odvojen korak nakon provere da nema podataka u njima. Novi UI ih ne koristi.

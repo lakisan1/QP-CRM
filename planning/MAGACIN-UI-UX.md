@@ -254,18 +254,15 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 
 ## 9. Stanje koda (30.12.2026)
 
-- U kodu je stariji model: tabela uređaja sa statusima, lokacijom (magacin/kupac), kupcem, plaćanjem, datumima, S/N, komentarom i istorijom kretanja; grupisano po brendu → kategoriji → proizvodu; filteri i paginacija; detalj uređaja sa akcijama i timeline-om.
-- U kodu su i: Admin → Magacini, lokacije kupaca, „Premesti” sa napomenom, količinski redovi u istoj tabeli, obavezni brend/kategorija, `item_type`-vođen režim praćenja, uklonjen Komercijala/orders modul, uklonjen dobavljač, rename-safe ID-jevi.
-- Product lifecycle (aktivan/privremen/neaktivan, red čekanja, spajanje) je urađen 15.12.
-- **Novi model iz ovog dokumenta nije u kodu**:
-  - nema zaduženja odvojenih od S/N do isporuke;
-  - nema porudžbina/tura (u dolasku) sa delimičnim prijemom;
-  - nema tabova Menadžer / Magacioner / Servis;
-  - isporučeno-neplaćeno se još sklanja iz aktivne tabele;
-  - količinski nemaju lokaciju;
-  - kupac je trenutno obavezan na formi „Novi uređaj”;
-  - S/N polje je na formi uvek prikazano; plaćanje je uvek obavezno.
-- Postojeći statusi u kodu: `to_order`, `ordered`, `in_stock`, `delivered`, `loaned`, `test_demo`, `in_service`, `scrapped`. U glavnoj bazi nema magacinskih podataka pa migracija nije potrebna; dev test podaci se brišu.
+- **Novi model je implementiran na grani `magacin-v2`**: fizičko stanje (S/N po jedinici + količina po internoj lokaciji), zaduženja za kupca (količina/plaćanje, bez S/N i bez ture), porudžbine/ture sa delimičnim prijemom i istorija kretanja.
+- Tabovi su u kodu: **Menadžer** (`/warehouse/`), **Magacioner** (`/warehouse/worker/`) i **Servis** (`/warehouse/service/`). Svi sa pristupom Magacinu vide sve tabove.
+- „U magacinu“ obuhvata magacine, vozila, zaposlene i spoljne saradnike; roba kod kupca se vidi u Servisu i u kartici kontakta u Imeniku.
+- U Imeniku postoji kartica **Magacin**: stanje kod kupca/zaposlenog, zaduženja, „Vrati nama“, „Na servis“ i količinski povrat.
+- „Uvezi postojeći“ radi pojedinačno za stare uređaje (isporučeno, plaćeno po defaultu, datum uvođenja = danas, napomena „Postojeće stanje“).
+- Spajanje kontakata i proizvoda preusmerava nove magacinske reference; Admin → Magacini ima vrstu lokacije (magacin/vozilo) i broj komada/količine.
+- Stare Magacin UI rute i šabloni su uklonjeni. Stare tabele/servisi (`equipment`, `stock_movements`, `reservations`, `equipment_shortfalls`, `warehouse_service`, `device_service`) još postoje kao legacy/audit sloj i van su novog UI-ja; njihovo potpuno uklanjanje je odvojen korak.
+- Detalji implementacije, testova i deploya: [MAGACIN-IMPLEMENTACIJA.md](MAGACIN-IMPLEMENTACIJA.md).
+- Prethodna verzija ovog odeljka opisivala je stari model pre implementacije; zadržana je u istoriji git-a (`f3f20c2`).
 
 ## 10. Nema otvorenih odluka za osnovni model
 
