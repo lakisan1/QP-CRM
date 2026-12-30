@@ -182,6 +182,30 @@ def test_owner_can_be_left_empty_when_setting_is_off(offer_client):
     assert row["responsible_contact_id"] is None
 
 
+def test_recently_used_people_are_first_in_the_picker():
+    ok, older = contact_service.create_contact(
+        f"{PREFIX} Stariji", kind="person", roles=("employee",))
+    ok, newer = contact_service.create_contact(
+        f"{PREFIX} Noviji", kind="person", roles=("employee",))
+    assert ok
+    conn = get_db()
+    for cid, offer_date in ((older, "2026-01-01"), (newer, "2026-12-15")):
+        conn.execute(
+            "INSERT INTO offers (offer_number, date, client_name, "
+            "responsible_contact_id) VALUES (?, ?, ?, ?);",
+            (f"{PREFIX}-RECENT-{cid}", offer_date, f"{PREFIX} Kupac", cid),
+        )
+    conn.commit()
+    conn.close()
+    try:
+        choices = contact_service.offer_responsible_choices(recent_first=True)
+        ids = [choice_id for choice_id, _ in choices]
+        assert ids.index(newer) < ids.index(older)
+    finally:
+        _cleanup(older)
+        _cleanup(newer)
+
+
 def test_employee_documents_list_assigned_offers(offer_client, employee):
     number = f"{PREFIX}-{uuid.uuid4().hex[:8]}"
     conn = get_db()

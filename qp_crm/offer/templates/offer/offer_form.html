@@ -108,7 +108,7 @@
     <p>
         <label{% if responsible_required %} class="is-required"{% endif %}>Zaduženi za ponudu:<br>
             <select form="offer-header-form" name="responsible_contact_id" id="responsible-contact-select"
-                class="searchable-select long-input"{% if responsible_required %} aria-required="true"{% endif %}>
+                class="searchable-select long-input" data-preserve-order="1"{% if responsible_required %} aria-required="true"{% endif %}>
                 <option value="">-- izaberi zaduženog --</option>
                 {% for responsible_id, label in responsible_choices %}
                 <option value="{{ responsible_id }}"{% if offer and offer.responsible_contact_id == responsible_id %} selected{% endif %}>{{ label }}</option>

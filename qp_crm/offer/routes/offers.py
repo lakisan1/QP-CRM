@@ -205,7 +205,8 @@ def _offer_form_settings(cur, selected_contact_id=None):
         auto_offer_numbering=_setting("auto_offer_numbering", "false") == "true",
         mandatory_fields=get_mandatory_fields(),
         responsible_required=fetch_offer_responsible_required(cur),
-        responsible_choices=contact_service.offer_responsible_choices(),
+        responsible_choices=contact_service.offer_responsible_choices(
+            recent_first=True),
         countries=get_country_list(),
         party_choices=_directory_party_choices(selected_contact_id),
     )
@@ -1079,7 +1080,8 @@ def edit_offer(offer_id):
 
     responsible_required = fetch_offer_responsible_required(cur)
     responsible_choices = contact_service.offer_responsible_choices(
-        include_contact_id=offer["responsible_contact_id"])
+        include_contact_id=offer["responsible_contact_id"],
+        recent_first=True)
 
     conn.close()
 

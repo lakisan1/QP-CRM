@@ -40,11 +40,13 @@
                     // Tom Select otherwise treats the blank option only as
                     // a placeholder and removes it from the dropdown.
                     allowEmptyOption: el.dataset.allowEmptyOption === '1',
-                    sortField: {
+                };
+                if (el.dataset.preserveOrder !== '1') {
+                    config.sortField = {
                         field: "text",
                         direction: "asc"
-                    }
-                };
+                    };
+                }
                 const remoteUrl = el.dataset.remoteSearch;
                 if (remoteUrl) {
                     // The offer pickers already contain every product they

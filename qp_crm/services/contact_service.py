@@ -508,13 +508,15 @@ OFFER_RESPONSIBLE_ROLE_LABELS = {
 }
 
 
-def offer_responsible_choices(include_contact_id=None):
+def offer_responsible_choices(include_contact_id=None, recent_first=False):
     """(id, label) feed for the offer's "Zaduženi za ponudu" picker.
 
     Only active directory PERSONS holding the employee or
     external_collaborator role. ``include_contact_id`` keeps a currently
     assigned (possibly archived) person visible on an old offer so the
     select never silently drops the stored value.
+    ``recent_first`` orders people with recent offer history first (the
+    handful who handle almost all offers stay at the top of the picker).
     """
     rows = list_contacts(
         roles=list(OFFER_RESPONSIBLE_ROLES), kind="person")
@@ -523,6 +525,15 @@ def offer_responsible_choices(include_contact_id=None):
         "SELECT contact_id, role FROM contact_roles WHERE role IN (?, ?);",
         OFFER_RESPONSIBLE_ROLES,
     ).fetchall()
+    usage_rows = []
+    if recent_first:
+        usage_rows = conn.execute(
+            "SELECT responsible_contact_id, COUNT(*) AS uses, "
+            "MAX(date) AS last_date FROM offers "
+            "WHERE responsible_contact_id IS NOT NULL "
+            "AND is_template = 0 "
+            "GROUP BY responsible_contact_id;"
+        ).fetchall()
     conn.close()
     roles_by = {}
     for role_row in role_rows:
@@ -555,8 +566,25 @@ def offer_responsible_choices(include_contact_id=None):
             choices.append((
                 current["id"],
                 _label(current, roles_by.get(current["id"], set()),
-                       bool(current["archived"])),
+                bool(current["archived"])),
             ))
+    if recent_first:
+        recent_order = sorted(
+            usage_rows,
+            key=lambda row: (row["last_date"] or "", row["uses"]),
+            reverse=True,
+        )
+        recent_rank = {
+            row["responsible_contact_id"]: index
+            for index, row in enumerate(recent_order)
+        }
+        choices.sort(
+            key=lambda choice: (
+                (0, recent_rank[choice[0]], choice[1].casefold())
+                if choice[0] in recent_rank
+                else (1, 0, choice[1].casefold())
+            )
+        )
     return choices
 
 

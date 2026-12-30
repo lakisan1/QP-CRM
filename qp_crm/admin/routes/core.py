@@ -106,7 +106,8 @@ def offers_settings():
         mandatory_fields=mandatory_fields,
         offer_responsible_required=offer_responsible_required,
         offers_without_responsible=offers_without_responsible,
-        responsible_choices=contact_service.offer_responsible_choices(),
+        responsible_choices=contact_service.offer_responsible_choices(
+            recent_first=True),
         email_offer_subject=email_offer_subject,
         email_offer_body=email_offer_body,
         timestamp=int(time.time()),
