@@ -1,0 +1,53 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Isporuka uređaja — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Isporuka uređaja</h1>
+        {% if obligation %}
+        <div class="stock-muted">Po zaduženju: {{ obligation.customer_name or '' }} · {{ obligation.product_name or '' }} · još {{ '%g'|format(obligation.qty - obligation.delivered_qty - obligation.returned_qty) }}</div>
+        {% else %}
+        <div class="stock-muted">Isporuka bez prethodnog zaduženja — plaćanje ostaje neplaćeno dok menadžer ne promeni.</div>
+        {% endif %}
+    </div>
+</div>
+{{ worker_tabs() }}
+<div class="card">
+    <form method="post" action="{{ url_for('warehouse.worker_deliver_unit') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        {% if obligation %}<input type="hidden" name="obligation_id" value="{{ obligation.id }}">{% endif %}
+        <div class="stock-form-grid">
+            <label class="stock-full">Serijski broj *
+                <input type="text" name="serial_number" value="{{ serial }}" required
+                       data-stock-serial data-stock-serial-url="{{ url_for('warehouse.api_stock_unit') }}"
+                       data-stock-serial-target="#deliver-serial-hint">
+                <div id="deliver-serial-hint" class="stock-serial-hint"></div>
+            </label>
+            {% if not obligation %}
+            <label>Kupac *
+                <select name="customer_contact_id" data-stock-contacts
+                        data-stock-sites="contact_location_id"
+                        data-stock-sites-url="{{ url_for('warehouse.api_contact_locations') }}"
+                        data-stock-contacts-url="{{ url_for('warehouse.api_contacts') }}" required></select>
+            </label>
+            {% endif %}
+            <label>Lokacija kupca *
+                <select name="contact_location_id" id="contact_location_id" required>
+                    <option value="">— izaberi lokaciju —</option>
+                    {% for site in sites %}
+                    <option value="{{ site.id }}">{{ site.label }}{% if site.city %} — {{ site.city }}{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="stock-full">Napomena
+                <textarea name="note" rows="2"></textarea>
+            </label>
+        </div>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Isporuči</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Otkaži</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

@@ -1,0 +1,166 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}{{ product.name }} — Menadžer{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import manager_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>{{ product.name }}</h1>
+        <div class="stock-muted">{{ product.brand or '' }}{% if product.category %} · {{ product.category }}{% endif %}
+            {% if product.product_code %} · šifra: {{ product.product_code }}{% endif %}
+            {% if product.status == 'privremen' %} <span class="stock-pill">privremen</span>{% elif product.status == 'neaktivan' %} <span class="stock-pill">neaktivan</span>{% endif %}
+        </div>
+    </div>
+    <div class="stock-actions" style="margin-top:0;">
+        {% if pricing_available %}<a class="btn btn-secondary" href="{{ url_for('pricing.edit_product', product_id=product.id) }}">Cenovnik</a>{% endif %}
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.manager') }}">← Proizvodi</a>
+    </div>
+</div>
+{{ manager_tabs() }}
+<div class="stock-grid">
+    <div class="card"><div class="stock-muted">Na stanju</div><div class="stock-number">{{ '%g'|format(summary.stock) }}</div></div>
+    <div class="card"><div class="stock-muted">Zaduženo</div><div class="stock-number">{{ '%g'|format(summary.obligations) }}</div></div>
+    <div class="card"><div class="stock-muted">U dolasku</div><div class="stock-number">{{ '%g'|format(summary.incoming) }}</div></div>
+    <div class="card"><div class="stock-muted">Nedostaje</div><div class="stock-number">{{ '%g'|format(summary.shortage) }}</div></div>
+</div>
+
+<div class="stock-split" style="margin-top:16px;">
+    <div class="card">
+        <h2>Dodaj zaduženje</h2>
+        <form method="post" action="{{ url_for('warehouse.manager_add_obligation', product_id=product.id) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <div class="stock-form-grid">
+                <label>Kupac *
+                    <select name="customer_contact_id" id="obligation-customer" data-stock-contacts
+                            data-stock-contacts-url="{{ url_for('warehouse.api_contacts') }}" required></select>
+                </label>
+                <label>Količina *
+                    <input type="number" name="qty" step="0.01" min="0.01" required>
+                </label>
+                <label>Plaćanje *
+                    <select name="payment_status" required>
+                        {% for value, label in payment_values %}
+                        <option value="{{ value }}" {{ 'selected' if value == 'unpaid' }}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="stock-full">Napomena
+                    <input type="text" name="note">
+                </label>
+            </div>
+            <div class="stock-actions"><button class="btn btn-success" type="submit">Dodaj zaduženje</button></div>
+        </form>
+    </div>
+    <div class="card">
+        <h2>Dodaj porudžbinu / turu</h2>
+        <form method="post" action="{{ url_for('warehouse.manager_add_order', product_id=product.id) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <div class="stock-form-grid">
+                <label>Količina *
+                    <input type="number" name="qty" step="0.01" min="0.01" required>
+                </label>
+                <label>Očekivano pristizanje
+                    <input type="date" name="expected_at">
+                </label>
+                <label class="stock-full">Napomena
+                    <input type="text" name="note">
+                </label>
+            </div>
+            <div class="stock-actions"><button class="btn btn-success" type="submit">Dodaj porudžbinu</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="stock-section">
+    <h2>Zaduženja</h2>
+    <table class="stock-table">
+        <thead><tr><th>Kupac</th><th>Količina</th><th>Preostalo</th><th>Stanje</th><th>Plaćanje</th><th></th></tr></thead>
+        <tbody>
+        {% for o in obligations %}
+            <tr>
+                <td>{{ o.customer_name or '' }}</td>
+                <td>{{ '%g'|format(o.qty) }}</td>
+                <td>{{ '%g'|format(o.remaining) }}</td>
+                <td>{{ stock_obligation_state_labels.get(o.state, o.state) }}</td>
+                <td>{{ payment_status_labels.get(o.payment_status, o.payment_status) }}</td>
+                <td>
+                    {% if o.state != 'ordered' and o.remaining > 0 %}
+                    <form method="post" action="{{ url_for('warehouse.manager_obligation_ordered', obligation_id=o.id) }}" class="stock-inline-form">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn btn-secondary" type="submit">Označi naručeno</button>
+                    </form>
+                    {% endif %}
+                    <form method="post" action="{{ url_for('warehouse.manager_obligation_payment', obligation_id=o.id) }}" class="stock-inline-form">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <select name="payment_status">
+                            {% for value, label in payment_values %}
+                            <option value="{{ value }}" {{ 'selected' if o.payment_status == value }}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                        <button class="btn btn-secondary" type="submit">Plaćanje</button>
+                    </form>
+                </td>
+            </tr>
+        {% else %}
+            <tr><td colspan="6" class="stock-muted">Nema zaduženja.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="stock-section">
+    <h2>Porudžbine / ture</h2>
+    <table class="stock-table">
+        <thead><tr><th>Naručeno</th><th>Očekivano</th><th>Količina</th><th>Primljeno</th><th>Preostalo</th><th></th></tr></thead>
+        <tbody>
+        {% for o in orders %}
+            <tr>
+                <td>{{ o.ordered_at or '' }}</td>
+                <td>{{ o.expected_at or '—' }}</td>
+                <td>{{ '%g'|format(o.qty) }}</td>
+                <td>{{ '%g'|format(o.received_qty) }}</td>
+                <td>{{ '%g'|format(o.remaining) }}</td>
+                <td>
+                    {% if o.remaining > 0 and not o.cancelled_at %}
+                    <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_receive_order', order_id=o.id) }}">Prijem</a>
+                    {% endif %}
+                </td>
+            </tr>
+        {% else %}
+            <tr><td colspan="6" class="stock-muted">Nema porudžbina.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="stock-section">
+    <h2>{% if product.tracking_regime == 'serialized' %}Uređaji{% else %}Stanje po lokacijama{% endif %}</h2>
+    {% if product.tracking_regime == 'serialized' %}
+    <table class="stock-table">
+        <thead><tr><th>S/N</th><th>Status</th><th>Lokacija</th><th>Vlasnik</th></tr></thead>
+        <tbody>
+        {% for u in units %}
+            <tr>
+                <td>{{ u.serial_number }}</td>
+                <td>{{ stock_unit_status_labels.get(u.status, u.status) }}</td>
+                <td>{{ u.location_name or '—' }}</td>
+                <td>{{ u.owner_name or '—' }}</td>
+            </tr>
+        {% else %}
+            <tr><td colspan="4" class="stock-muted">Nema uređaja.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <table class="stock-table">
+        <thead><tr><th>Lokacija</th><th>Količina</th></tr></thead>
+        <tbody>
+        {% for b in balances %}
+            <tr><td>{{ b.location_name or '—' }}</td><td>{{ '%g'|format(b.qty) }}</td></tr>
+        {% else %}
+            <tr><td colspan="2" class="stock-muted">Nema zalihe.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</div>
+{% endblock %}

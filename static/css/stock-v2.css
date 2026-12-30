@@ -1,0 +1,28 @@
+/* Warehouse v2 pages (2026-12-30). Keep the screens compact: actions on
+   their own page, tables on the overview, no dense multi-form dashboard. */
+.stock-page { padding: 0 16px 48px; }
+.stock-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+.stock-head h1 { margin-bottom: 4px; }
+.stock-muted { color: var(--text-muted); font-size: 13px; }
+.stock-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.stock-action-card { display: block; padding: 16px; border: 1px solid var(--border-color, #333); border-radius: 10px; text-decoration: none; color: inherit; background: var(--bg-card, var(--bg-input)); }
+.stock-action-card:hover { text-decoration: none; opacity: .9; }
+.stock-action-title { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+.stock-section { margin-top: 20px; }
+.stock-section h2 { font-size: 18px; margin-bottom: 8px; }
+.stock-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }
+.stock-form-grid label { display: flex; flex-direction: column; gap: 5px; }
+.stock-form-grid .stock-full { grid-column: 1 / -1; }
+.stock-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.stock-table { width: 100%; border-collapse: collapse; }
+.stock-table th, .stock-table td { padding: 8px 6px; border-bottom: 1px solid var(--border-color, #333); text-align: left; vertical-align: middle; }
+.stock-table th { color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.stock-number { font-size: 20px; font-weight: 700; }
+.stock-subtabs { margin: 8px 0 14px; }
+.stock-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--bg-input); color: var(--text-muted); }
+.stock-pill.warn { background: rgba(231, 76, 60, .16); color: #e74c3c; }
+.stock-pill.ok { background: rgba(46, 204, 113, .16); color: #2ecc71; }
+.stock-inline-form { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.stock-serial-hint { min-height: 18px; font-size: 12px; color: var(--text-muted); }
+.stock-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 800px) { .stock-split { grid-template-columns: 1fr; } }

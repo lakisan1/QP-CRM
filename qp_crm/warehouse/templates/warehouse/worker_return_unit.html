@@ -1,0 +1,45 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Povrat od kupca — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Povrat od kupca — uređaj</h1>
+        <div class="stock-muted">Servis ostavlja kupca kao vlasnika; „trajno“ skida kupca i vraća robu nama.</div>
+    </div>
+</div>
+{{ worker_tabs() }}
+<div class="card">
+    <form method="post" action="{{ url_for('warehouse.worker_return_unit') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="stock-form-grid">
+            <label class="stock-full">Serijski broj *
+                <input type="text" name="serial_number" value="{{ serial }}" required
+                       data-stock-serial data-stock-serial-url="{{ url_for('warehouse.api_stock_unit') }}"
+                       data-stock-serial-target="#return-serial-hint">
+                <div id="return-serial-hint" class="stock-serial-hint"></div>
+            </label>
+            <label>Vrsta povrata *
+                <select name="action" required>
+                    <option value="permanent">Trajno — roba se vraća nama</option>
+                    <option value="service">Servis — kupac ostaje vlasnik</option>
+                </select>
+            </label>
+            <label>Na lokaciju *
+                <select name="location" required>
+                    {% for loc in locations %}
+                    <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="stock-full">Napomena
+                <textarea name="note" rows="2"></textarea>
+            </label>
+        </div>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Zabeleži povrat</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Otkaži</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

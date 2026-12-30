@@ -1,0 +1,174 @@
+"""Route smoke tests for the new Magacin tabs."""
+import itertools
+
+from conftest import csrf_token_for, login_client
+
+from qp_crm.main import app
+from qp_crm.services import stock_service as stock
+from qp_crm.shared.auth import DEFAULT_PASSWORDS
+from qp_crm.shared.db import get_db
+
+_SEQ = itertools.count(1)
+
+
+def _client():
+    return login_client(app.test_client(), "admin", DEFAULT_PASSWORDS["admin"])
+
+
+def _product(regime):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO products (name, item_type, brand, category, tracking_regime, status) "
+            "VALUES (?, ?, 'TestBrand', 'TestCat', ?, 'aktivan');",
+            (f"TEST UI STOCK {next(_SEQ)}", "proizvod" if regime == "serialized" else "deo", regime),
+        )
+        pid = cur.lastrowid
+        conn.commit()
+        return pid
+    finally:
+        conn.close()
+
+
+def _contact(name, role="client"):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO contacts (kind, display_name, billing_address, city) "
+            "VALUES ('company', ?, 'Test adresa 1', 'Beograd');", (name,),
+        )
+        cid = cur.lastrowid
+        cur.execute("INSERT INTO contact_roles (contact_id, role) VALUES (?, ?);", (cid, role))
+        conn.commit()
+        return cid
+    finally:
+        conn.close()
+
+
+def _warehouse():
+    conn = get_db()
+    try:
+        return conn.execute(
+            "SELECT id FROM warehouses WHERE is_active = 1 ORDER BY id LIMIT 1;"
+        ).fetchone()["id"]
+    finally:
+        conn.close()
+
+
+def test_new_tabs_and_empty_forms_render():
+    client = _client()
+    for path in (
+        "/warehouse/manager/", "/warehouse/manager/unpaid",
+        "/warehouse/worker/", "/warehouse/worker/stock",
+        "/warehouse/worker/in/new",
+        "/warehouse/worker/return/unit", "/warehouse/worker/return/qty",
+        "/warehouse/worker/deliver/unit", "/warehouse/worker/deliver/qty",
+        "/warehouse/worker/transfer/unit", "/warehouse/worker/transfer/qty",
+        "/warehouse/service/",
+    ):
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert "Magacin" in response.get_data(as_text=True), path
+
+
+def test_worker_new_stock_and_manager_product_detail():
+    client = _client()
+    product = _product("serialized")
+    warehouse = _warehouse()
+    body = client.get(f"/warehouse/manager/product/{product}").get_data(as_text=True)
+    assert "Dodaj zaduženje" in body
+    assert "Dodaj porudžbinu" in body
+
+    token = csrf_token_for(client)
+    response = client.post(
+        "/warehouse/worker/in/new",
+        data={
+            "_csrf_token": token,
+            "product_id": product,
+            "location": f"warehouse:{warehouse}",
+            "serial_number": "UI-IN-1",
+            "note": "test",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    unit = stock.find_unit_by_serial("UI-IN-1")
+    assert unit is not None
+    assert unit["status"] == "in_stock"
+
+
+def test_manager_order_then_worker_receives_partial():
+    client = _client()
+    product = _product("serialized")
+    warehouse = _warehouse()
+    token = csrf_token_for(client)
+    response = client.post(
+        f"/warehouse/manager/product/{product}/order",
+        data={
+            "_csrf_token": token,
+            "qty": "2",
+            "expected_at": "2027-01-15",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    order = stock.list_orders(product_id=product)[0]
+    response = client.post(
+        f"/warehouse/worker/order/{order['id']}/receive",
+        data={
+            "_csrf_token": token,
+            "location": f"warehouse:{warehouse}",
+            "qty": "1",
+            "serials": "UI-ORDER-1",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert stock.get_order(order["id"])["received_qty"] == 1
+    assert stock.find_unit_by_serial("UI-ORDER-1")["status"] == "in_stock"
+
+
+def test_worker_delivery_service_and_return_routes():
+    client = _client()
+    customer = _contact("TEST UI CUSTOMER")
+    product = _product("serialized")
+    warehouse = _warehouse()
+    ok, unit_id = stock.create_unit(product, "UI-DELIVER-1", "warehouse", warehouse)
+    assert ok, unit_id
+    token = csrf_token_for(client)
+    response = client.post(
+        "/warehouse/worker/deliver/unit",
+        data={
+            "_csrf_token": token,
+            "serial_number": "UI-DELIVER-1",
+            "customer_contact_id": customer,
+            "contact_location_id": "0",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert stock.find_unit_by_serial("UI-DELIVER-1")["status"] == "delivered"
+
+    service_page = client.get("/warehouse/service/").get_data(as_text=True)
+    assert "UI-DELIVER-1" in service_page
+
+    response = client.post(
+        f"/warehouse/service/unit/{unit_id}/return",
+        data={
+            "_csrf_token": token,
+            "location": f"warehouse:{warehouse}",
+            "action": "service",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert stock.find_unit_by_serial("UI-DELIVER-1")["status"] == "in_service"
+    response = client.post(
+        f"/warehouse/service/unit/{unit_id}/to-customer",
+        data={"_csrf_token": token, "contact_location_id": "0"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    assert stock.find_unit_by_serial("UI-DELIVER-1")["status"] == "delivered"

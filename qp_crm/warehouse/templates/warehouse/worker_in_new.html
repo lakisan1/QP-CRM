@@ -1,0 +1,75 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Novo na stanje — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Novo na stanje</h1>
+        <div class="stock-muted">Unesi uređaj ili količinu na internu lokaciju. Ako proizvoda nema u katalogu, napravi privremeni artikal.</div>
+    </div>
+</div>
+{{ worker_tabs() }}
+<div class="card">
+    <form method="post" action="{{ url_for('warehouse.worker_in_new') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="stock-form-grid">
+            <label class="stock-full">Proizvod *
+                <span class="stock-muted">
+                    <a href="{{ url_for('warehouse.quick_product', return_to=url_for('warehouse.worker_in_new')) }}">+ privremeni artikal ako ga nema u katalogu</a>
+                </span>
+                <select name="product_id" id="product_id" data-stock-products
+                        data-stock-products-url="{{ url_for('warehouse.api_products') }}" required>
+                    {% if product %}<option value="{{ product.id }}" selected>{{ product.name }}</option>{% endif %}
+                </select>
+            </label>
+            <label>Lokacija *
+                <select name="location" required>
+                    {% for loc in locations %}
+                    <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <div id="serial-box" style="display:none;">
+                <label>Serijski broj *
+                    <input type="text" name="serial_number" value="{{ request.form.get('serial_number', '') }}"
+                           data-stock-serial data-stock-serial-url="{{ url_for('warehouse.api_stock_unit') }}"
+                           data-stock-serial-target="#serial-hint">
+                    <div id="serial-hint" class="stock-serial-hint"></div>
+                </label>
+            </div>
+            <div id="qty-box" style="display:none;">
+                <label>Količina *
+                    <input type="number" name="qty" step="0.01" min="0.01" value="{{ request.form.get('qty', '') }}">
+                </label>
+            </div>
+            <label class="stock-full">Napomena
+                <textarea name="note" rows="2">{{ request.form.get('note', '') }}</textarea>
+            </label>
+        </div>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Sačuvaj na stanje</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Otkaži</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+    var select = document.getElementById('product_id');
+    var serialBox = document.getElementById('serial-box');
+    var qtyBox = document.getElementById('qty-box');
+    function sync(regime) {
+        serialBox.style.display = regime === 'serialized' ? '' : 'none';
+        qtyBox.style.display = regime === 'qty' ? '' : 'none';
+    }
+    document.addEventListener('stock:product-change', function (event) {
+        if (event.target !== select) return;
+        sync(event.detail ? event.detail.tracking_regime : null);
+    });
+    {% if product %}
+    sync({{ product.tracking_regime|tojson }});
+    {% endif %}
+})();
+</script>
+{% endblock %}

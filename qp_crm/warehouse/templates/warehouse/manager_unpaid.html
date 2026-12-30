@@ -1,0 +1,68 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Isporučeno neplaćeno — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import manager_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Isporučeno neplaćeno</h1>
+        <div class="stock-muted">Ovi uređaji/komadi ostaju aktivni dok plaćanje nije „Plaćeno“.</div>
+    </div>
+</div>
+{{ manager_tabs() }}
+<h2>Uređaji</h2>
+<table class="stock-table">
+    <thead><tr><th>S/N</th><th>Proizvod</th><th>Kupac</th><th>Plaćanje</th><th>Promeni</th></tr></thead>
+    <tbody>
+    {% for u in data.units %}
+        <tr>
+            <td><a href="{{ url_for('warehouse.manager_product', product_id=u.product_id) }}">{{ u.serial_number }}</a></td>
+            <td>{{ u.product_name or '' }}</td>
+            <td>{{ u.customer_name or '' }}</td>
+            <td>{{ payment_status_labels.get(u.payment_status, u.payment_status) }}</td>
+            <td>
+                <form method="post" action="{{ url_for('warehouse.manager_obligation_payment', obligation_id=u.linked_obligation_id) }}" class="stock-inline-form">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next" value="{{ request.full_path }}">
+                    <select name="payment_status">
+                        {% for value, label in payment_values %}
+                        <option value="{{ value }}" {{ 'selected' if u.payment_status == value }}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button class="btn btn-primary" type="submit">Sačuvaj</button>
+                </form>
+            </td>
+        </tr>
+    {% else %}
+        <tr><td colspan="5" class="stock-muted">Nema neplaćenih isporučenih uređaja.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+<h2 style="margin-top:22px;">Količinski proizvodi</h2>
+<table class="stock-table">
+    <thead><tr><th>Proizvod</th><th>Kupac</th><th>Isporučeno</th><th>Plaćanje</th><th>Promeni</th></tr></thead>
+    <tbody>
+    {% for o in data.quantities %}
+        <tr>
+            <td><a href="{{ url_for('warehouse.manager_product', product_id=o.product_id) }}">{{ o.product_name or '' }}</a></td>
+            <td>{{ o.customer_name or '' }}</td>
+            <td>{{ '%g'|format(o.delivered_qty) }}</td>
+            <td>{{ payment_status_labels.get(o.payment_status, o.payment_status) }}</td>
+            <td>
+                <form method="post" action="{{ url_for('warehouse.manager_obligation_payment', obligation_id=o.id) }}" class="stock-inline-form">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next" value="{{ request.full_path }}">
+                    <select name="payment_status">
+                        {% for value, label in payment_values %}
+                        <option value="{{ value }}" {{ 'selected' if o.payment_status == value }}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <button class="btn btn-primary" type="submit">Sačuvaj</button>
+                </form>
+            </td>
+        </tr>
+    {% else %}
+        <tr><td colspan="5" class="stock-muted">Nema neplaćenih količinskih isporuka.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

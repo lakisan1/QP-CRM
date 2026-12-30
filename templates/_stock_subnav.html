@@ -1,0 +1,18 @@
+{% macro manager_tabs() -%}
+<div class="stat-chips stock-subtabs">
+    <a class="stat-chip {{ 'active' if request.endpoint in ('warehouse.manager', 'warehouse.manager_product') and request.args.get('shortage') != '1' }}"
+       href="{{ url_for('warehouse.manager') }}">Proizvodi</a>
+    <a class="stat-chip {{ 'active' if request.endpoint == 'warehouse.manager_unpaid' }}"
+       href="{{ url_for('warehouse.manager_unpaid') }}">Isporučeno neplaćeno</a>
+    <a class="stat-chip {{ 'active' if request.args.get('shortage') == '1' }}"
+       href="{{ url_for('warehouse.manager', shortage=1) }}">Treba poručiti</a>
+</div>
+{%- endmacro %}
+{% macro worker_tabs() -%}
+<div class="stat-chips stock-subtabs">
+    <a class="stat-chip {{ 'active' if request.endpoint != 'warehouse.worker_stock' }}"
+       href="{{ url_for('warehouse.worker_home') }}">Ulaz / Izlaz</a>
+    <a class="stat-chip {{ 'active' if request.endpoint == 'warehouse.worker_stock' }}"
+       href="{{ url_for('warehouse.worker_stock') }}">Stanje</a>
+</div>
+{%- endmacro %}

@@ -1,0 +1,58 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Menadžer — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import manager_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Menadžer</h1>
+        <div class="stock-muted">Pregled proizvoda, zaduženja i porudžbina. Klik na proizvod otvara detalj.</div>
+    </div>
+    <div class="stock-actions" style="margin-top:0;">
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_unpaid') }}">Isporučeno neplaćeno ({{ unpaid_count }})</a>
+        {% if pricing_available %}
+        <a class="btn btn-secondary" href="{{ url_for('pricing.temporary_products') }}">Privremeni artikli ({{ temp_count }})</a>
+        {% endif %}
+    </div>
+</div>
+{{ manager_tabs() }}
+<div class="card">
+    <form method="get" action="{{ url_for('warehouse.manager') }}" class="filter-row">
+        <input type="text" name="q" value="{{ query }}" placeholder="Proizvod, brend, kategorija ili šifra" style="min-width:260px;">
+        {% if shortage %}<input type="hidden" name="shortage" value="1">{% endif %}
+        <button type="submit" class="btn btn-primary">Traži</button>
+        {% if query or shortage %}<a class="btn btn-secondary" href="{{ url_for('warehouse.manager') }}">Reset</a>{% endif %}
+        {% if not include_empty and not query %}
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.manager', empty=1) }}">Prikaži i prazne</a>
+        {% endif %}
+    </form>
+</div>
+<table class="stock-table" style="margin-top:14px;">
+    <thead>
+        <tr>
+            <th>Proizvod</th>
+            <th>Na stanju</th>
+            <th>Zaduženo</th>
+            <th>U dolasku</th>
+            <th>Nedostaje</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for p in products %}
+        <tr>
+            <td>
+                <a href="{{ url_for('warehouse.manager_product', product_id=p.id) }}"><strong>{{ p.name }}</strong></a>
+                <div class="stock-muted">{{ p.brand or '' }}{% if p.category %} · {{ p.category }}{% endif %}{% if p.product_code %} · {{ p.product_code }}{% endif %}
+                    {% if p.status == 'privremen' %} <span class="stock-pill">privremen</span>{% elif p.status == 'neaktivan' %} <span class="stock-pill">neaktivan</span>{% endif %}
+                </div>
+            </td>
+            <td><span class="stock-number">{{ '%g'|format(p.stock) }}</span></td>
+            <td>{{ '%g'|format(p.obligations) }}</td>
+            <td>{{ '%g'|format(p.incoming) }}</td>
+            <td>{% if p.shortage > 0 %}<span class="stock-pill warn">{{ '%g'|format(p.shortage) }}</span>{% else %}—{% endif %}</td>
+        </tr>
+    {% else %}
+        <tr><td colspan="5" class="stock-muted">Nema proizvoda za prikaz. Pretraži katalog ili uključi prikaz praznih proizvoda.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

@@ -16,7 +16,7 @@ import re
 import sqlite3
 from datetime import date, datetime, timezone
 
-from qp_crm.shared.db import get_db
+from qp_crm.shared.db import _sql_norm, get_db
 from qp_crm.shared.schema import (
     PAYMENT_STATUS_VALUES,
     STOCK_INTERNAL_LOCATION_KINDS,
@@ -333,6 +333,31 @@ def find_unit_by_serial(serial_number):
         conn.close()
 
 
+def unit_lookup(serial_number):
+    """Serial lookup for the smart entry screens (unit + current place)."""
+    norm = normalize_serial(serial_number)
+    if not norm:
+        return None
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT u.*, p.name AS product_name, p.tracking_regime, "
+            "c.display_name AS owner_name, "
+            "CASE u.location_kind "
+            " WHEN 'warehouse' THEN (SELECT name FROM warehouses WHERE id = u.location_id) "
+            " WHEN 'employee' THEN (SELECT display_name FROM contacts WHERE id = u.location_id) "
+            " WHEN 'customer' THEN (SELECT display_name FROM contacts WHERE id = u.location_id) "
+            " ELSE NULL END AS location_name "
+            "FROM stock_units u "
+            "LEFT JOIN products p ON p.id = u.product_id "
+            "LEFT JOIN contacts c ON c.id = u.owner_contact_id "
+            "WHERE u.serial_norm = ?;", (norm,),
+        ).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        conn.close()
+
+
 def quantity_balance(product_id, location_kind, location_id):
     conn = get_db()
     try:
@@ -416,7 +441,9 @@ def list_obligations(product_id=None, customer_id=None, open_only=False):
             clauses.append("(o.qty - o.delivered_qty - o.returned_qty) > 0")
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = conn.execute(
-            "SELECT o.*, p.name AS product_name, c.display_name AS customer_name "
+            "SELECT o.*, p.name AS product_name, p.tracking_regime, "
+            "c.display_name AS customer_name, "
+            "(o.qty - o.delivered_qty - o.returned_qty) AS remaining "
             "FROM stock_obligations o "
             "LEFT JOIN products p ON p.id = o.product_id "
             "LEFT JOIN contacts c ON c.id = o.customer_contact_id" + where +
@@ -499,6 +526,189 @@ def product_summary(product_id):
             "shortage": max(0.0, obligations - stock - incoming),
             "free": stock - obligations,
         }
+    finally:
+        conn.close()
+
+
+def list_stock_products(search="", only_shortage=False, include_empty=False,
+                        limit=300):
+    """Manager's product cards: stock / obligations / incoming per product."""
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        clauses = [
+            "p.merged_into IS NULL",
+            "p.tracking_regime IN ('serialized', 'qty')",
+        ]
+        params = []
+        term = (search or "").strip()
+        if term:
+            pattern = f"%{_sql_norm(term)}%"
+            clauses.append(
+                "(norm(p.name) LIKE ? OR norm(COALESCE(p.brand, '')) LIKE ? "
+                "OR norm(COALESCE(p.category, '')) LIKE ? "
+                "OR norm(COALESCE(p.product_code, '')) LIKE ? "
+                "OR EXISTS (SELECT 1 FROM product_aliases pa "
+                "WHERE pa.product_id = p.id AND norm(pa.alias) LIKE ?))"
+            )
+            params.extend([pattern, pattern, pattern, pattern, pattern])
+            if term.isdigit():
+                clauses.append("p.id = ?")
+                params.append(int(term))
+        rows = cur.execute(
+            "SELECT p.id, p.name, p.brand, p.category, p.product_code, "
+            "p.tracking_regime, p.status FROM products p WHERE " +
+            " AND ".join(clauses) + " ORDER BY COALESCE(p.brand, ''), "
+            "COALESCE(p.category, ''), p.name;",
+            params,
+        ).fetchall()
+
+        stock = {}
+        for row in cur.execute(
+            "SELECT product_id, COUNT(*) AS n FROM stock_units "
+            "WHERE status = 'in_stock' AND location_kind IN ('warehouse','employee') "
+            "GROUP BY product_id;"
+        ):
+            stock[row["product_id"]] = float(row["n"])
+        for row in cur.execute(
+            "SELECT product_id, COALESCE(SUM(qty), 0) AS n FROM stock_balances "
+            "GROUP BY product_id;"
+        ):
+            stock[row["product_id"]] = float(row["n"])
+        obligations = {
+            row["product_id"]: float(row["n"])
+            for row in cur.execute(
+                "SELECT product_id, COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS n "
+                "FROM stock_obligations "
+                "WHERE (qty - delivered_qty - returned_qty) > 0 GROUP BY product_id;"
+            )
+        }
+        incoming = {
+            row["product_id"]: float(row["n"])
+            for row in cur.execute(
+                "SELECT product_id, COALESCE(SUM(qty - received_qty), 0) AS n "
+                "FROM stock_orders WHERE cancelled_at IS NULL AND received_qty < qty "
+                "GROUP BY product_id;"
+            )
+        }
+        out = []
+        for row in rows:
+            pid = row["id"]
+            current = stock.get(pid, 0.0)
+            owed = obligations.get(pid, 0.0)
+            arriving = incoming.get(pid, 0.0)
+            if not include_empty and not (current or owed or arriving):
+                continue
+            shortage = max(0.0, owed - current - arriving)
+            if only_shortage and shortage <= 0:
+                continue
+            out.append({
+                "id": pid,
+                "name": row["name"],
+                "brand": row["brand"],
+                "category": row["category"],
+                "product_code": row["product_code"],
+                "tracking_regime": row["tracking_regime"],
+                "status": row["status"],
+                "stock": current,
+                "obligations": owed,
+                "incoming": arriving,
+                "shortage": shortage,
+                "free": current - owed,
+            })
+        return out[:int(limit)]
+    finally:
+        conn.close()
+
+
+def list_balances(product_id=None, location_kind=None, location_id=None):
+    conn = get_db()
+    try:
+        clauses, params = ["b.qty > 0"], []
+        if product_id:
+            clauses.append("b.product_id = ?")
+            params.append(product_id)
+        if location_kind:
+            clauses.append("b.location_kind = ?")
+            params.append(location_kind)
+        if location_id:
+            clauses.append("b.location_id = ?")
+            params.append(location_id)
+        rows = conn.execute(
+            "SELECT b.*, p.name AS product_name, p.brand, p.category, "
+            "CASE b.location_kind "
+            " WHEN 'warehouse' THEN (SELECT name FROM warehouses WHERE id = b.location_id) "
+            " WHEN 'employee' THEN (SELECT display_name FROM contacts WHERE id = b.location_id) "
+            " ELSE NULL END AS location_name "
+            "FROM stock_balances b LEFT JOIN products p ON p.id = b.product_id "
+            "WHERE " + " AND ".join(clauses) + " ORDER BY p.name, location_name;",
+            params,
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_unit(unit_id):
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT * FROM stock_units WHERE id = ?;", (unit_id,)).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+def get_order(order_id):
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT o.*, p.name AS product_name FROM stock_orders o "
+            "LEFT JOIN products p ON p.id = o.product_id WHERE o.id = ?;",
+            (order_id,),
+        ).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+def get_obligation(obligation_id):
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT o.*, p.name AS product_name, c.display_name AS customer_name "
+            "FROM stock_obligations o "
+            "LEFT JOIN products p ON p.id = o.product_id "
+            "LEFT JOIN contacts c ON c.id = o.customer_contact_id "
+            "WHERE o.id = ?;", (obligation_id,),
+        ).fetchone()
+        return dict(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+def list_unpaid_delivered():
+    """Delivered units and quantity obligations that are not paid yet."""
+    conn = get_db()
+    try:
+        units = [dict(r) for r in conn.execute(
+            "SELECT u.*, p.name AS product_name, c.display_name AS customer_name, "
+            "o.payment_status, o.id AS linked_obligation_id "
+            "FROM stock_units u "
+            "LEFT JOIN products p ON p.id = u.product_id "
+            "LEFT JOIN contacts c ON c.id = u.owner_contact_id "
+            "JOIN stock_obligations o ON o.id = u.obligation_id "
+            "WHERE u.status = 'delivered' AND o.payment_status <> 'paid' "
+            "ORDER BY u.id DESC;"
+        ).fetchall()]
+        quantities = [dict(r) for r in conn.execute(
+            "SELECT o.*, p.name AS product_name, c.display_name AS customer_name "
+            "FROM stock_obligations o "
+            "LEFT JOIN products p ON p.id = o.product_id "
+            "LEFT JOIN contacts c ON c.id = o.customer_contact_id "
+            "WHERE o.delivered_qty > 0 AND o.payment_status <> 'paid' "
+            "ORDER BY o.id DESC;"
+        ).fetchall()]
+        return {"units": units, "quantities": quantities}
     finally:
         conn.close()
 
@@ -920,7 +1130,7 @@ def return_unit_to_service(unit_id, to_kind, to_id, note=None, moved_by=None):
         _internal_location(cur, to_kind, to_id)
         cur.execute(
             "UPDATE stock_units SET status = 'in_service', location_kind = ?, "
-            "location_id = ?, contact_location_id = NULL WHERE id = ?;",
+            "location_id = ? WHERE id = ?;",
             (to_kind, to_id, unit_id),
         )
         _ledger(cur, product_id=unit["product_id"], unit_id=unit_id, qty=1,

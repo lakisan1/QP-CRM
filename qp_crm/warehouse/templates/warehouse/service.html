@@ -1,0 +1,68 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Servis — Magacin{% endblock %}
+{% block content %}
+<div class="stock-head">
+    <div>
+        <h1>Servis</h1>
+        <div class="stock-muted">Uređaji kod kupca i uređaji koji su vraćeni nama na servis.</div>
+    </div>
+</div>
+<div class="stock-section">
+    <h2>Kod kupca</h2>
+    <table class="stock-table">
+        <thead><tr><th>S/N</th><th>Proizvod</th><th>Kupac</th><th>Status</th><th>Povrat</th></tr></thead>
+        <tbody>
+        {% for u in at_customer %}
+            <tr>
+                <td>{{ u.serial_number }}</td>
+                <td>{{ u.product_name or '' }}</td>
+                <td>{{ u.owner_name or '' }}</td>
+                <td>{{ stock_unit_status_labels.get(u.status, u.status) }}</td>
+                <td>
+                    <form method="post" action="{{ url_for('warehouse.service_return', unit_id=u.id) }}" class="stock-inline-form">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <select name="location" required>
+                            {% for loc in locations %}
+                            <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                            {% endfor %}
+                        </select>
+                        <select name="action">
+                            <option value="service">Na servis</option>
+                            <option value="permanent">Trajno nama</option>
+                        </select>
+                        <button class="btn btn-secondary" type="submit">Vrati</button>
+                    </form>
+                </td>
+            </tr>
+        {% else %}
+            <tr><td colspan="5" class="stock-muted">Nema uređaja kod kupca.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+<div class="stock-section">
+    <h2>Kod nas na servisu</h2>
+    <table class="stock-table">
+        <thead><tr><th>S/N</th><th>Proizvod</th><th>Kupac</th><th>Lokacija</th><th></th></tr></thead>
+        <tbody>
+        {% for u in at_us %}
+            <tr>
+                <td>{{ u.serial_number }}</td>
+                <td>{{ u.product_name or '' }}</td>
+                <td>{{ u.owner_name or '' }}</td>
+                <td>{{ u.location_name or '—' }}</td>
+                <td>
+                    <form method="post" action="{{ url_for('warehouse.service_to_customer', unit_id=u.id) }}" class="stock-inline-form">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="contact_location_id" value="{{ u.contact_location_id if u.contact_location_id is not none else 0 }}">
+                        <button class="btn btn-secondary" type="submit">Vrati kod kupca</button>
+                    </form>
+                </td>
+            </tr>
+        {% else %}
+            <tr><td colspan="5" class="stock-muted">Nema uređaja na servisu kod nas.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

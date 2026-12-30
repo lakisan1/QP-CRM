@@ -1,0 +1,87 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Magacioner — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Magacioner</h1>
+        <div class="stock-muted">Fizički ulaz, izlaz, povrat i premeštanje. Kupac i plaćanje nisu obavezni na ovom ekranu.</div>
+    </div>
+</div>
+{{ worker_tabs() }}
+<div class="stock-grid">
+    <a class="stock-action-card" href="{{ url_for('warehouse.worker_in_new') }}">
+        <div class="stock-action-title">Novo na stanje</div>
+        <div class="stock-muted">Prijem uređaja ili količine na lokaciju.</div>
+    </a>
+    <a class="stock-action-card" href="#open-orders">
+        <div class="stock-action-title">Prijem po porudžbini</div>
+        <div class="stock-muted">Otvorene ture koje još nisu stigle.</div>
+    </a>
+    <div class="stock-action-card">
+        <div class="stock-action-title">Povrat od kupca</div>
+        <div class="stock-muted">
+            <a href="{{ url_for('warehouse.worker_return_unit') }}">Uređaj (servis / trajno)</a> ·
+            <a href="{{ url_for('warehouse.worker_return_qty') }}">Količina (trajno)</a>
+        </div>
+    </div>
+    <div class="stock-action-card">
+        <div class="stock-action-title">Isporuka kupcu</div>
+        <div class="stock-muted">
+            <a href="{{ url_for('warehouse.worker_deliver_unit') }}">Uređaj</a> ·
+            <a href="{{ url_for('warehouse.worker_deliver_qty') }}">Količina</a>
+        </div>
+    </div>
+    <div class="stock-action-card">
+        <div class="stock-action-title">Premeštanje</div>
+        <div class="stock-muted">
+            <a href="{{ url_for('warehouse.worker_transfer_unit') }}">Uređaj</a> ·
+            <a href="{{ url_for('warehouse.worker_transfer_qty') }}">Količina</a>
+        </div>
+    </div>
+</div>
+
+<div class="stock-section" id="open-orders">
+    <h2>Porudžbine u dolasku</h2>
+    <table class="stock-table">
+        <thead><tr><th>Proizvod</th><th>Još čeka</th><th>Očekivano</th><th></th></tr></thead>
+        <tbody>
+        {% for o in orders %}
+            <tr>
+                <td>{{ o.product_name or '' }}</td>
+                <td>{{ '%g'|format(o.remaining) }}</td>
+                <td>{{ o.expected_at or '—' }}</td>
+                <td><a class="btn btn-secondary" href="{{ url_for('warehouse.worker_receive_order', order_id=o.id) }}">Prijem</a></td>
+            </tr>
+        {% else %}
+            <tr><td colspan="4" class="stock-muted">Nema otvorenih porudžbina.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="stock-section">
+    <h2>Spremno za isporuku</h2>
+    <table class="stock-table">
+        <thead><tr><th>Kupac</th><th>Proizvod</th><th>Još za isporuku</th><th></th></tr></thead>
+        <tbody>
+        {% for o in obligations %}
+            <tr>
+                <td>{{ o.customer_name or '' }}</td>
+                <td>{{ o.product_name or '' }}</td>
+                <td>{{ '%g'|format(o.remaining) }}</td>
+                <td>
+                    {% if o.tracking_regime == 'serialized' %}
+                    <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_unit', obligation_id=o.id) }}">Isporuci</a>
+                    {% else %}
+                    <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_qty', obligation_id=o.id) }}">Isporuci</a>
+                    {% endif %}
+                </td>
+            </tr>
+        {% else %}
+            <tr><td colspan="4" class="stock-muted">Nema otvorenih zaduženja.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

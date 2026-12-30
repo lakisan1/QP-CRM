@@ -1,0 +1,46 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Prijem porudžbine — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Prijem porudžbine</h1>
+        <div class="stock-muted">{{ product.name }} · naručeno {{ '%g'|format(order.qty) }} · primljeno {{ '%g'|format(order.received_qty) }} · čeka {{ '%g'|format(remaining) }}</div>
+    </div>
+</div>
+{{ worker_tabs() }}
+<div class="card">
+    {% if remaining > 0 %}
+    <form method="post" action="{{ url_for('warehouse.worker_receive_order', order_id=order.id) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="stock-form-grid">
+            <label>Lokacija *
+                <select name="location" required>
+                    {% for loc in locations %}
+                    <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>Količina koja stiže *
+                <input type="number" name="qty" step="0.01" min="0.01" value="{{ '%g'|format(remaining) }}" required>
+            </label>
+            {% if product.tracking_regime == 'serialized' %}
+            <label class="stock-full">Serijski brojevi (jedan po liniji) *
+                <textarea name="serials" rows="4" placeholder="S/N 1&#10;S/N 2"></textarea>
+            </label>
+            {% endif %}
+            <label class="stock-full">Napomena
+                <textarea name="note" rows="2"></textarea>
+            </label>
+        </div>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Prijem</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Otkaži</a>
+        </div>
+    </form>
+    {% else %}
+    <p class="stock-muted">Ova porudžbina je u celosti primljena.</p>
+    <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Nazad</a>
+    {% endif %}
+</div>
+{% endblock %}

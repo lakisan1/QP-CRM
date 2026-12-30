@@ -1,0 +1,11 @@
+{# Top-level tabs for the new Magacin model. Every logged-in worker sees all
+   three tabs (user decision 2026-12-30). #}
+{% macro stock_nav() -%}
+{% set ep = request.endpoint or '' %}
+<a href="{{ url_for('warehouse.manager') }}"
+   {% if ep == 'warehouse.manager' or ep.startswith('warehouse.manager_') %}class="active"{% endif %}>Menadžer</a>
+<a href="{{ url_for('warehouse.worker_home') }}"
+   {% if ep.startswith('warehouse.worker_') %}class="active"{% endif %}>Magacioner</a>
+<a href="{{ url_for('warehouse.service_home') }}"
+   {% if ep.startswith('warehouse.service_') %}class="active"{% endif %}>Servis</a>
+{%- endmacro %}

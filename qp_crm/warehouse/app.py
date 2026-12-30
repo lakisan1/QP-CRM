@@ -69,6 +69,9 @@ def inject_helpers():
         EQUIPMENT_STATUS_LABELS,
         MOVEMENT_REASON_LABELS,
         PAYMENT_STATUS_LABELS,
+        STOCK_LEDGER_REASON_LABELS,
+        STOCK_OBLIGATION_STATE_LABELS,
+        STOCK_UNIT_STATUS_LABELS,
     )
     from qp_crm.shared.web import get_date_format, get_theme
     from qp_crm.shared.utils import format_amount, format_date
@@ -81,6 +84,9 @@ def inject_helpers():
         equipment_status_labels=EQUIPMENT_STATUS_LABELS,
         movement_reason_labels=MOVEMENT_REASON_LABELS,
         payment_status_labels=PAYMENT_STATUS_LABELS,
+        stock_unit_status_labels=STOCK_UNIT_STATUS_LABELS,
+        stock_obligation_state_labels=STOCK_OBLIGATION_STATE_LABELS,
+        stock_ledger_reason_labels=STOCK_LEDGER_REASON_LABELS,
     )
 
 

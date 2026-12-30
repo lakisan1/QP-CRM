@@ -1,0 +1,42 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Premeštanje količine — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
+<div class="stock-head"><div><h1>Premeštanje količine</h1></div></div>
+{{ worker_tabs() }}
+<div class="card">
+    <form method="post" action="{{ url_for('warehouse.worker_transfer_qty') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="stock-form-grid">
+            <label class="stock-full">Proizvod *
+                <select name="product_id" data-stock-products
+                        data-stock-products-url="{{ url_for('warehouse.api_products') }}" required></select>
+            </label>
+            <label>Količina *
+                <input type="number" name="qty" step="0.01" min="0.01" required>
+            </label>
+            <label>Sa lokacije *
+                <select name="from_location" required>
+                    {% for loc in locations %}
+                    <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>Na lokaciju *
+                <select name="to_location" required>
+                    {% for loc in locations %}
+                    <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="stock-full">Napomena
+                <textarea name="note" rows="2"></textarea>
+            </label>
+        </div>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Premesti</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_stock') }}">Otkaži</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

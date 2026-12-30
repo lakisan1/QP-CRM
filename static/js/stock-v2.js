@@ -1,0 +1,135 @@
+/* Shared helpers for the Magacin v2 screens: AJAX pickers, customer sites
+   and serial lookup. The pages themselves stay mostly plain forms. */
+(function () {
+    function initProductPickers() {
+        if (!window.TomSelect) return;
+        document.querySelectorAll('select[data-stock-products]').forEach(function (el) {
+            if (el.tomselect) return;
+            var ts;
+            ts = new TomSelect(el, {
+                valueField: 'id', labelField: 'name',
+                searchField: ['name', 'brand', 'category', 'product_code', 'id'],
+                preload: true, maxOptions: 30,
+                load: function (query, callback) {
+                    var url = el.dataset.stockProductsUrl +
+                        '?limit=30&trackable=1&q=' + encodeURIComponent(query || '');
+                    fetch(url).then(function (r) { return r.ok ? r.json() : {items: []}; })
+                        .then(function (json) { callback(json.items || []); })
+                        .catch(function () { callback(); });
+                },
+                onChange: function (value) {
+                    var item = (ts && ts.options[value]) || null;
+                    el.dispatchEvent(new CustomEvent('stock:product-change',
+                        {detail: item, bubbles: true}));
+                },
+                render: {
+                    option: function (item, escape) {
+                        var tag = item.tracking_regime === 'serialized' ? 'serijski br.' :
+                                  (item.tracking_regime === 'qty' ? 'količina' : '');
+                        var status = item.status === 'privremen' ? ' · privremen' : '';
+                        var code = item.product_code ? ' · šifra: ' + escape(item.product_code) : '';
+                        return '<div><strong>' + escape(item.name) + '</strong>' +
+                            '<div class="device-muted">' + escape(item.brand || '') + ' · ' +
+                            escape(item.category || '') + code + (tag ? ' · ' + tag : '') +
+                            status + '</div></div>';
+                    },
+                    item: function (item, escape) { return '<div>' + escape(item.name) + '</div>'; }
+                }
+            });
+            el._stockTom = ts;
+        });
+    }
+
+    function fillSites(el) {
+        var targetId = el.dataset.stockSites;
+        if (!targetId) return;
+        var target = document.getElementById(targetId);
+        if (!target) return;
+        var url = el.dataset.stockSitesUrl;
+        var value = el.value;
+        target.innerHTML = '<option value="">— izaberi lokaciju —</option>';
+        if (!value || !url) return;
+        fetch(url + '?contact_id=' + encodeURIComponent(value))
+            .then(function (r) { return r.ok ? r.json() : {items: []}; })
+            .then(function (json) {
+                var items = json.items || [];
+                if (!items.length) {
+                    target.innerHTML = '<option value="">Nema lokacije — dodaj je u Imeniku</option>';
+                    return;
+                }
+                items.forEach(function (item) {
+                    var opt = document.createElement('option');
+                    opt.value = item.id;
+                    opt.textContent = (item.label || '') +
+                        (item.city ? ' — ' + item.city : '');
+                    target.appendChild(opt);
+                });
+                if (items.length === 1) target.value = items[0].id;
+            })
+            .catch(function () {});
+    }
+
+    function initContactPickers() {
+        if (!window.TomSelect) return;
+        document.querySelectorAll('select[data-stock-contacts]').forEach(function (el) {
+            if (el.tomselect) return;
+            var ts = new TomSelect(el, {
+                valueField: 'id', labelField: 'display_name',
+                searchField: ['display_name'], preload: true, maxOptions: 30,
+                load: function (query, callback) {
+                    var url = el.dataset.stockContactsUrl +
+                        '?limit=30&q=' + encodeURIComponent(query || '');
+                    fetch(url).then(function (r) { return r.ok ? r.json() : {items: []}; })
+                        .then(function (json) { callback(json.items || []); })
+                        .catch(function () { callback(); });
+                },
+                onChange: function () { fillSites(el); }
+            });
+            el._stockTom = ts;
+            if (el.dataset.stockSites) fillSites(el);
+        });
+    }
+
+    function initSerialLookups() {
+        document.querySelectorAll('input[data-stock-serial]').forEach(function (input) {
+            var target = document.querySelector(input.dataset.stockSerialTarget || '');
+            var url = input.dataset.stockSerialUrl;
+            if (!target || !url) return;
+            var run = function () {
+                var value = (input.value || '').trim();
+                if (!value) { target.textContent = ''; return; }
+                fetch(url + '?serial=' + encodeURIComponent(value))
+                    .then(function (r) { return r.ok ? r.json() : {item: null}; })
+                    .then(function (json) {
+                        var item = json.item;
+                        if (!item) {
+                            target.textContent = 'Nije nađen u novom magacinu.';
+                            return;
+                        }
+                        var text = (item.product_name || '') + ' · ' + (item.status || '');
+                        if (item.location_name) text += ' · ' + item.location_name;
+                        if (item.owner_name) text += ' · vlasnik: ' + item.owner_name;
+                        target.textContent = text;
+                    })
+                    .catch(function () {});
+            };
+            input.addEventListener('change', run);
+            input.addEventListener('blur', run);
+        });
+    }
+
+    function initSimpleSelects() {
+        if (!window.TomSelect) return;
+        document.querySelectorAll('.searchable-select').forEach(function (el) {
+            if (el.tomselect) return;
+            new TomSelect(el, {create: false, sortField: {field: 'text', direction: 'asc'}});
+        });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        initProductPickers();
+        initContactPickers();
+        initSerialLookups();
+        initSimpleSelects();
+    });
+})();

@@ -1,0 +1,557 @@
+"""New Magacin screens (2026-12-30): Menadžer / Magacioner / Servis tabs.
+
+The old device-table routes stay in place until the final cleanup phase;
+these routes are the new model's UI and use ``stock_service`` only.
+"""
+
+import re
+
+from flask import (abort, flash, jsonify, redirect, render_template, request,
+                   session, url_for)
+
+from ..app import bp
+from qp_crm.services import contact_service, stock_service as stock
+from qp_crm.services import warehouse_service as catalog
+from qp_crm.shared.auth import get_user_by_id, get_user_modules
+from qp_crm.shared.db import get_db
+from qp_crm.shared.schema import PAYMENT_STATUSES, PAYMENT_STATUS_VALUES
+
+
+def _parse_id(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _user_id():
+    return session.get("user_id")
+
+
+def _parse_location(value):
+    if not value or ":" not in str(value):
+        return None, None
+    kind, raw_id = str(value).split(":", 1)
+    return kind, _parse_id(raw_id)
+
+
+def _safe_next(default_endpoint, **values):
+    candidate = request.form.get("next") or request.args.get("next") or ""
+    if candidate.startswith("/") and not candidate.startswith("//"):
+        return candidate
+    return url_for(default_endpoint, **values)
+
+
+def _product_or_404(product_id):
+    product = catalog.get_product(product_id) if product_id else None
+    if product is None:
+        abort(404)
+    return dict(product)
+
+
+def _serial_lines(value):
+    return [line.strip() for line in re.split(r"[\n,;]+", value or "") if line.strip()]
+
+
+def _temp_count():
+    conn = get_db()
+    try:
+        return conn.execute(
+            "SELECT COUNT(*) AS n FROM products "
+            "WHERE status = 'privremen' AND merged_into IS NULL;"
+        ).fetchone()["n"]
+    finally:
+        conn.close()
+
+
+def _pricing_allowed():
+    user = get_user_by_id(_user_id())
+    if user is None:
+        return False
+    return bool(user["role"] == "admin" or "pricing" in get_user_modules(user["id"]))
+
+
+def _sites(customer_id):
+    return contact_service.location_choices(customer_id) if customer_id else []
+
+
+# ---------------------------------------------------------------------------
+# Menadžer
+# ---------------------------------------------------------------------------
+
+@bp.route("/manager/")
+def manager():
+    query = (request.args.get("q") or "").strip()
+    shortage = request.args.get("shortage") == "1"
+    include_empty = request.args.get("empty") == "1" or bool(query)
+    products = stock.list_stock_products(
+        search=query, only_shortage=shortage,
+        include_empty=include_empty, limit=300,
+    )
+    unpaid = stock.list_unpaid_delivered()
+    return render_template(
+        "warehouse/manager.html",
+        products=products,
+        query=query,
+        shortage=shortage,
+        include_empty=include_empty,
+        temp_count=_temp_count(),
+        unpaid_count=len(unpaid["units"]) + len(unpaid["quantities"]),
+        pricing_available=_pricing_allowed(),
+    )
+
+
+@bp.route("/manager/unpaid")
+def manager_unpaid():
+    return render_template(
+        "warehouse/manager_unpaid.html",
+        data=stock.list_unpaid_delivered(),
+        payment_values=PAYMENT_STATUSES,
+    )
+
+
+@bp.route("/manager/product/<int:product_id>")
+def manager_product(product_id):
+    product = _product_or_404(product_id)
+    return render_template(
+        "warehouse/manager_product.html",
+        product=product,
+        summary=stock.product_summary(product_id),
+        obligations=stock.list_obligations(product_id=product_id),
+        orders=stock.list_orders(product_id=product_id),
+        units=stock.list_units(product_id=product_id, limit=500),
+        balances=stock.list_balances(product_id=product_id),
+        payment_values=PAYMENT_STATUSES,
+        pricing_available=_pricing_allowed(),
+    )
+
+
+@bp.route("/manager/product/<int:product_id>/obligation", methods=("POST",))
+def manager_add_obligation(product_id):
+    ok, result = stock.create_obligation(
+        product_id,
+        request.form.get("qty"),
+        _parse_id(request.form.get("customer_contact_id")),
+        payment_status=request.form.get("payment_status") or "unpaid",
+        state="open",
+        note=(request.form.get("note") or "").strip() or None,
+        created_by=_user_id(),
+    )
+    flash(("Zaduženje je dodato." if ok else str(result)),
+          "success" if ok else "error")
+    return redirect(_safe_next("warehouse.manager_product", product_id=product_id))
+
+
+@bp.route("/manager/product/<int:product_id>/order", methods=("POST",))
+def manager_add_order(product_id):
+    ok, result = stock.create_order(
+        product_id,
+        request.form.get("qty"),
+        expected_at=(request.form.get("expected_at") or "").strip() or None,
+        note=(request.form.get("note") or "").strip() or None,
+        created_by=_user_id(),
+    )
+    flash(("Porudžbina je dodata." if ok else str(result)),
+          "success" if ok else "error")
+    return redirect(_safe_next("warehouse.manager_product", product_id=product_id))
+
+
+@bp.route("/manager/obligation/<int:obligation_id>/ordered", methods=("POST",))
+def manager_obligation_ordered(obligation_id):
+    ok, result = stock.mark_obligation_ordered(obligation_id)
+    flash(("Zaduženje je označeno kao naručeno." if ok else str(result)),
+          "success" if ok else "error")
+    obligation = stock.get_obligation(obligation_id)
+    default = url_for("warehouse.manager")
+    if obligation:
+        default = url_for("warehouse.manager_product",
+                          product_id=obligation["product_id"])
+    return redirect(request.form.get("next") if request.form.get("next")
+                    and request.form["next"].startswith("/")
+                    and not request.form["next"].startswith("//") else default)
+
+
+@bp.route("/manager/obligation/<int:obligation_id>/payment", methods=("POST",))
+def manager_obligation_payment(obligation_id):
+    ok, result = stock.set_obligation_payment(
+        obligation_id, request.form.get("payment_status"))
+    flash(("Plaćanje je ažurirano." if ok else str(result)),
+          "success" if ok else "error")
+    obligation = stock.get_obligation(obligation_id)
+    default = url_for("warehouse.manager")
+    if obligation:
+        default = url_for("warehouse.manager_product",
+                          product_id=obligation["product_id"])
+    candidate = request.form.get("next") or ""
+    if not (candidate.startswith("/") and not candidate.startswith("//")):
+        candidate = default
+    return redirect(candidate)
+
+
+# ---------------------------------------------------------------------------
+# Magacioner
+# ---------------------------------------------------------------------------
+
+@bp.route("/worker/")
+def worker_home():
+    return render_template(
+        "warehouse/worker_home.html",
+        orders=stock.list_orders(open_only=True),
+        obligations=stock.list_obligations(open_only=True),
+    )
+
+
+@bp.route("/worker/stock")
+def worker_stock():
+    raw_location = request.args.get("location") or ""
+    kind, loc_id = _parse_location(raw_location)
+    query = (request.args.get("q") or "").strip()
+    units = stock.list_units(
+        status="in_stock", location_kind=kind, location_id=loc_id, limit=1000)
+    balances = stock.list_balances(location_kind=kind, location_id=loc_id)
+    reserved = [p for p in stock.list_stock_products(include_empty=False, limit=500)
+                if p["obligations"] > 0]
+    if query:
+        needle = query.casefold()
+        units = [u for u in units if needle in (u.get("serial_number") or "").casefold()
+                 or needle in (u.get("product_name") or "").casefold()]
+        balances = [b for b in balances if needle in (b.get("product_name") or "").casefold()]
+        reserved = [p for p in reserved if needle in (p.get("name") or "").casefold()
+                    or needle in (p.get("brand") or "").casefold()]
+    return render_template(
+        "warehouse/worker_stock.html",
+        units=units, balances=balances, reserved=reserved,
+        locations=stock.list_internal_locations(),
+        selected_location=raw_location, query=query,
+    )
+
+
+@bp.route("/worker/in/new", methods=("GET", "POST"))
+def worker_in_new():
+    product_id = _parse_id(request.values.get("product_id"))
+    product = _product_or_404(product_id) if product_id else None
+    if request.method == "POST":
+        if product is None:
+            flash("Izaberi proizvod.", "error")
+            return redirect(url_for("warehouse.worker_in_new"))
+        kind, loc_id = _parse_location(request.form.get("location"))
+        if not kind:
+            flash("Izaberi lokaciju.", "error")
+            return render_template(
+                "warehouse/worker_in_new.html", product=product,
+                locations=stock.list_internal_locations(), preset=product_id,
+            )
+        note = (request.form.get("note") or "").strip() or None
+        if product["tracking_regime"] == "serialized":
+            ok, result = stock.create_unit(
+                product_id, request.form.get("serial_number"), kind, loc_id,
+                note=note, moved_by=_user_id(), reason="initial",
+            )
+        else:
+            ok, result = stock.add_quantity_stock(
+                product_id, request.form.get("qty"), kind, loc_id,
+                note=note, moved_by=_user_id(), reason="initial",
+            )
+        flash(("Roba je dodata na stanje." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.worker_stock"))
+        return render_template(
+            "warehouse/worker_in_new.html", product=product,
+            locations=stock.list_internal_locations(), preset=product_id,
+        )
+    return render_template(
+        "warehouse/worker_in_new.html", product=product,
+        locations=stock.list_internal_locations(),
+        preset=product_id,
+    )
+
+
+@bp.route("/worker/order/<int:order_id>/receive", methods=("GET", "POST"))
+def worker_receive_order(order_id):
+    order = stock.get_order(order_id)
+    if order is None:
+        abort(404)
+    product = _product_or_404(order["product_id"])
+    locations = stock.list_internal_locations()
+    if request.method == "POST":
+        kind, loc_id = _parse_location(request.form.get("location"))
+        if not kind:
+            flash("Izaberi lokaciju.", "error")
+            return redirect(url_for("warehouse.worker_receive_order", order_id=order_id))
+        ok, result = stock.receive_order(
+            order_id, request.form.get("qty"), kind, loc_id,
+            serials=_serial_lines(request.form.get("serials")),
+            note=(request.form.get("note") or "").strip() or None,
+            moved_by=_user_id(),
+        )
+        flash(("Prijem je zabeležen." if ok else str(result)),
+              "success" if ok else "error")
+        return redirect(url_for("warehouse.worker_receive_order", order_id=order_id))
+    return render_template(
+        "warehouse/worker_receive_order.html",
+        order=order, product=product, locations=locations,
+        remaining=float(order["qty"]) - float(order["received_qty"]),
+    )
+
+
+@bp.route("/worker/return/unit", methods=("GET", "POST"))
+def worker_return_unit():
+    locations = stock.list_internal_locations()
+    if request.method == "POST":
+        unit = stock.find_unit_by_serial(request.form.get("serial_number"))
+        if unit is None:
+            flash("Serijski broj nije nađen.", "error")
+            return render_template(
+                "warehouse/worker_return_unit.html", locations=locations,
+                serial=request.form.get("serial_number") or "",
+            )
+        kind, loc_id = _parse_location(request.form.get("location"))
+        if not kind:
+            flash("Izaberi lokaciju.", "error")
+            return render_template(
+                "warehouse/worker_return_unit.html", locations=locations,
+                serial=unit["serial_number"],
+            )
+        action = request.form.get("action") or "permanent"
+        note = (request.form.get("note") or "").strip() or None
+        if action == "service":
+            ok, result = stock.return_unit_to_service(
+                unit["id"], kind, loc_id, note=note, moved_by=_user_id())
+        else:
+            ok, result = stock.permanent_return_unit(
+                unit["id"], kind, loc_id, note=note, moved_by=_user_id())
+        flash(("Povrat je zabeležen." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.worker_home"))
+        return render_template(
+            "warehouse/worker_return_unit.html", locations=locations,
+            serial=unit["serial_number"],
+        )
+    return render_template(
+        "warehouse/worker_return_unit.html", locations=locations,
+        serial=request.args.get("serial") or "",
+    )
+
+
+@bp.route("/worker/return/qty", methods=("GET", "POST"))
+def worker_return_qty():
+    locations = stock.list_internal_locations()
+    if request.method == "POST":
+        kind, loc_id = _parse_location(request.form.get("location"))
+        if not kind:
+            flash("Izaberi lokaciju.", "error")
+            return redirect(url_for("warehouse.worker_return_qty"))
+        ok, result = stock.permanent_return_quantity(
+            _parse_id(request.form.get("product_id")),
+            request.form.get("qty"),
+            _parse_id(request.form.get("customer_contact_id")),
+            kind, loc_id,
+            note=(request.form.get("note") or "").strip() or None,
+            moved_by=_user_id(),
+        )
+        flash(("Povrat je zabeležen." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.worker_home"))
+        return redirect(url_for("warehouse.worker_return_qty"))
+    return render_template(
+        "warehouse/worker_return_qty.html", locations=locations,
+    )
+
+
+@bp.route("/worker/deliver/unit", methods=("GET", "POST"))
+def worker_deliver_unit():
+    obligation_id = _parse_id(request.values.get("obligation_id"))
+    obligation = stock.get_obligation(obligation_id) if obligation_id else None
+    if obligation_id and obligation is None:
+        abort(404)
+    customer_id = obligation["customer_contact_id"] if obligation else _parse_id(
+        request.values.get("customer_contact_id"))
+    if request.method == "POST":
+        unit = stock.find_unit_by_serial(request.form.get("serial_number"))
+        if unit is None:
+            flash("Serijski broj nije nađen.", "error")
+            return redirect(url_for("warehouse.worker_deliver_unit",
+                                    obligation_id=obligation_id or None))
+        selected_customer = (obligation["customer_contact_id"] if obligation
+                             else _parse_id(request.form.get("customer_contact_id")))
+        site = _parse_id(request.form.get("contact_location_id"))
+        ok, result = stock.deliver_unit(
+            unit["id"], selected_customer, site,
+            obligation_id=obligation_id,
+            note=(request.form.get("note") or "").strip() or None,
+            moved_by=_user_id(),
+        )
+        flash(("Uređaj je isporučen." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.worker_home"))
+        return redirect(url_for("warehouse.worker_deliver_unit",
+                                obligation_id=obligation_id or None))
+    return render_template(
+        "warehouse/worker_deliver_unit.html",
+        obligation=obligation, customer_id=customer_id,
+        sites=_sites(customer_id),
+        serial=request.args.get("serial") or "",
+    )
+
+
+@bp.route("/worker/deliver/qty", methods=("GET", "POST"))
+def worker_deliver_qty():
+    obligation_id = _parse_id(request.values.get("obligation_id"))
+    obligation = stock.get_obligation(obligation_id) if obligation_id else None
+    if obligation_id and obligation is None:
+        abort(404)
+    product_id = obligation["product_id"] if obligation else _parse_id(
+        request.values.get("product_id"))
+    customer_id = obligation["customer_contact_id"] if obligation else _parse_id(
+        request.values.get("customer_contact_id"))
+    if request.method == "POST":
+        kind, loc_id = _parse_location(request.form.get("location"))
+        if not kind:
+            flash("Izaberi izvornu lokaciju.", "error")
+            return redirect(url_for("warehouse.worker_deliver_qty",
+                                    obligation_id=obligation_id or None))
+        selected_customer = (obligation["customer_contact_id"] if obligation
+                             else _parse_id(request.form.get("customer_contact_id")))
+        ok, result = stock.deliver_quantity(
+            obligation["product_id"] if obligation else _parse_id(request.form.get("product_id")),
+            request.form.get("qty"), kind, loc_id, selected_customer,
+            _parse_id(request.form.get("contact_location_id")),
+            obligation_id=obligation_id,
+            note=(request.form.get("note") or "").strip() or None,
+            moved_by=_user_id(),
+        )
+        flash(("Roba je isporučena." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.worker_home"))
+        return redirect(url_for("warehouse.worker_deliver_qty",
+                                obligation_id=obligation_id or None))
+    return render_template(
+        "warehouse/worker_deliver_qty.html",
+        obligation=obligation, product_id=product_id, customer_id=customer_id,
+        sites=_sites(customer_id), locations=stock.list_internal_locations(),
+    )
+
+
+@bp.route("/worker/transfer/unit", methods=("GET", "POST"))
+def worker_transfer_unit():
+    locations = stock.list_internal_locations()
+    if request.method == "POST":
+        unit = stock.find_unit_by_serial(request.form.get("serial_number"))
+        if unit is None:
+            flash("Serijski broj nije nađen.", "error")
+            return redirect(url_for("warehouse.worker_transfer_unit"))
+        kind, loc_id = _parse_location(request.form.get("location"))
+        if not kind:
+            flash("Izaberi lokaciju.", "error")
+            return redirect(url_for("warehouse.worker_transfer_unit"))
+        ok, result = stock.transfer_unit(
+            unit["id"], kind, loc_id,
+            note=(request.form.get("note") or "").strip() or None,
+            moved_by=_user_id(),
+        )
+        flash(("Uređaj je premešten." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.worker_stock"))
+        return redirect(url_for("warehouse.worker_transfer_unit"))
+    return render_template(
+        "warehouse/worker_transfer_unit.html", locations=locations,
+        serial=request.args.get("serial") or "",
+    )
+
+
+@bp.route("/worker/transfer/qty", methods=("GET", "POST"))
+def worker_transfer_qty():
+    locations = stock.list_internal_locations()
+    if request.method == "POST":
+        from_kind, from_id = _parse_location(request.form.get("from_location"))
+        to_kind, to_id = _parse_location(request.form.get("to_location"))
+        if not from_kind or not to_kind:
+            flash("Izaberi obe lokacije.", "error")
+            return redirect(url_for("warehouse.worker_transfer_qty"))
+        ok, result = stock.transfer_quantity(
+            _parse_id(request.form.get("product_id")), request.form.get("qty"),
+            from_kind, from_id, to_kind, to_id,
+            note=(request.form.get("note") or "").strip() or None,
+            moved_by=_user_id(),
+        )
+        flash(("Roba je premeštena." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.worker_stock"))
+        return redirect(url_for("warehouse.worker_transfer_qty"))
+    return render_template(
+        "warehouse/worker_transfer_qty.html", locations=locations,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Servis
+# ---------------------------------------------------------------------------
+
+@bp.route("/service/")
+def service_home():
+    at_customer = [u for u in stock.list_units(location_kind="customer", limit=500)
+                   if u["status"] in ("delivered", "loaned", "test_demo")]
+    at_us = stock.list_units(status="in_service", limit=500)
+    return render_template(
+        "warehouse/service.html", at_customer=at_customer, at_us=at_us,
+        locations=stock.list_internal_locations(),
+    )
+
+
+@bp.route("/service/unit/<int:unit_id>/return", methods=("POST",))
+def service_return(unit_id):
+    kind, loc_id = _parse_location(request.form.get("location"))
+    if not kind:
+        flash("Izaberi lokaciju.", "error")
+        return redirect(url_for("warehouse.service_home"))
+    action = request.form.get("action") or "permanent"
+    if action == "service":
+        ok, result = stock.return_unit_to_service(
+            unit_id, kind, loc_id,
+            note=(request.form.get("note") or "").strip() or None,
+            moved_by=_user_id())
+    else:
+        ok, result = stock.permanent_return_unit(
+            unit_id, kind, loc_id,
+            note=(request.form.get("note") or "").strip() or None,
+            moved_by=_user_id())
+    flash(("Povrat je zabeležen." if ok else str(result)),
+          "success" if ok else "error")
+    return redirect(url_for("warehouse.service_home"))
+
+
+@bp.route("/service/unit/<int:unit_id>/to-customer", methods=("POST",))
+def service_to_customer(unit_id):
+    ok, result = stock.return_service_unit_to_customer(
+        unit_id, _parse_id(request.form.get("contact_location_id")) or 0,
+        note=(request.form.get("note") or "").strip() or None,
+        moved_by=_user_id(),
+    )
+    flash(("Uređaj je vraćen kod kupca." if ok else str(result)),
+          "success" if ok else "error")
+    return redirect(url_for("warehouse.service_home"))
+
+
+# ---------------------------------------------------------------------------
+# small JSON lookups used by the shared stock-v2.js
+# ---------------------------------------------------------------------------
+
+@bp.route("/api/stock/unit")
+def api_stock_unit():
+    return jsonify({"item": stock.unit_lookup(request.args.get("serial"))})
+
+
+@bp.route("/api/stock/obligations")
+def api_stock_obligations():
+    return jsonify({"items": stock.list_obligations(
+        product_id=_parse_id(request.args.get("product_id")),
+        customer_id=_parse_id(request.args.get("customer_id")),
+        open_only=True,
+    )})

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="{{ current_lang|default('sr') }}" data-theme="{{ theme|default('dark') }}">
+<head>
+    <meta charset="utf-8">
+    <title>{% block title %}Magacin{% endblock %}</title>
+    <link rel="icon" type="image/png" href="/app_assets/favicon.png">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/stock-v2.css') }}">
+    <link href="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/css/tom-select.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/tom-select@2.2.2/dist/js/tom-select.complete.min.js"></script>
+</head>
+<body>
+    {% from '_banner.html' import banner with context %}
+    {% from '_nav_stock.html' import stock_nav with context %}
+    {% call banner() %}{{ stock_nav() }}{% endcall %}
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div style="margin: 10px 16px;">
+            {% for category, message in messages %}
+            <div class="alert alert-{{ 'error' if category == 'error' else 'success' }}"
+                style="padding: 10px; border-radius: 6px; margin-bottom: 8px; background: {{ '#e74c3c' if category == 'error' else '#2ecc71' }}; color: white;">
+                {{ message }}
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    {% endwith %}
+
+    <div class="stock-page">
+        {% block content %}{% endblock %}
+    </div>
+
+    <script src="{{ url_for('static', filename='js/stock-v2.js') }}"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
