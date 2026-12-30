@@ -225,6 +225,8 @@ def _obligation_by_id(cur, obligation_id):
 
 
 def _open_qty(obligation):
+    if obligation["cancelled_at"]:
+        return 0.0
     return float(obligation["qty"]) - float(obligation["delivered_qty"]) - float(
         obligation["returned_qty"]
     )
@@ -423,7 +425,8 @@ def list_orders(product_id=None, open_only=False):
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = conn.execute(
             "SELECT o.*, p.name AS product_name, "
-            "(o.qty - o.received_qty) AS remaining "
+            "CASE WHEN o.cancelled_at IS NULL THEN (o.qty - o.received_qty) "
+            "ELSE 0 END AS remaining "
             "FROM stock_orders o LEFT JOIN products p ON p.id = o.product_id" +
             where + " ORDER BY o.id DESC;",
             params,
@@ -444,12 +447,15 @@ def list_obligations(product_id=None, customer_id=None, open_only=False):
             clauses.append("o.customer_contact_id = ?")
             params.append(customer_id)
         if open_only:
+            clauses.append("o.cancelled_at IS NULL")
             clauses.append("(o.qty - o.delivered_qty - o.returned_qty) > 0")
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = conn.execute(
             "SELECT o.*, p.name AS product_name, p.tracking_regime, "
             "c.display_name AS customer_name, "
-            "(o.qty - o.delivered_qty - o.returned_qty) AS remaining "
+            "CASE WHEN o.cancelled_at IS NULL "
+            "THEN (o.qty - o.delivered_qty - o.returned_qty) "
+            "ELSE 0 END AS remaining "
             "FROM stock_obligations o "
             "LEFT JOIN products p ON p.id = o.product_id "
             "LEFT JOIN contacts c ON c.id = o.customer_contact_id" + where +
@@ -508,6 +514,7 @@ def _product_summary(cur, product_id):
     obligations = cur.execute(
         "SELECT COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS n "
         "FROM stock_obligations WHERE product_id = ? "
+        "AND cancelled_at IS NULL "
         "AND (qty - delivered_qty - returned_qty) > 0;",
         (product_id,),
     ).fetchone()["n"]
@@ -601,7 +608,8 @@ def list_stock_products(search="", brand=None, category=None,
             for row in cur.execute(
                 "SELECT product_id, COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS n "
                 "FROM stock_obligations "
-                "WHERE (qty - delivered_qty - returned_qty) > 0 GROUP BY product_id;"
+                "WHERE cancelled_at IS NULL "
+                "AND (qty - delivered_qty - returned_qty) > 0 GROUP BY product_id;"
             )
         }
         incoming = {
@@ -713,7 +721,9 @@ def get_order(order_id):
     conn = get_db()
     try:
         row = conn.execute(
-            "SELECT o.*, p.name AS product_name FROM stock_orders o "
+            "SELECT o.*, p.name AS product_name, "
+            "CASE WHEN o.cancelled_at IS NULL THEN (o.qty - o.received_qty) "
+            "ELSE 0 END AS remaining FROM stock_orders o "
             "LEFT JOIN products p ON p.id = o.product_id WHERE o.id = ?;",
             (order_id,),
         ).fetchone()
@@ -726,7 +736,10 @@ def get_obligation(obligation_id):
     conn = get_db()
     try:
         row = conn.execute(
-            "SELECT o.*, p.name AS product_name, c.display_name AS customer_name "
+            "SELECT o.*, p.name AS product_name, c.display_name AS customer_name, "
+            "CASE WHEN o.cancelled_at IS NULL "
+            "THEN (o.qty - o.delivered_qty - o.returned_qty) "
+            "ELSE 0 END AS remaining "
             "FROM stock_obligations o "
             "LEFT JOIN products p ON p.id = o.product_id "
             "LEFT JOIN contacts c ON c.id = o.customer_contact_id "
@@ -749,6 +762,7 @@ def list_unpaid_delivered():
             "LEFT JOIN contacts c ON c.id = u.owner_contact_id "
             "JOIN stock_obligations o ON o.id = u.obligation_id "
             "WHERE u.status = 'delivered' AND o.payment_status <> 'paid' "
+            "AND o.cancelled_at IS NULL "
             "ORDER BY u.id DESC;"
         ).fetchall()]
         quantities = [dict(r) for r in conn.execute(
@@ -757,6 +771,7 @@ def list_unpaid_delivered():
             "LEFT JOIN products p ON p.id = o.product_id "
             "LEFT JOIN contacts c ON c.id = o.customer_contact_id "
             "WHERE o.delivered_qty > 0 AND o.payment_status <> 'paid' "
+            "AND o.cancelled_at IS NULL "
             "ORDER BY o.id DESC;"
         ).fetchall()]
         return {"units": units, "quantities": quantities}
@@ -893,6 +908,8 @@ def mark_obligation_ordered(obligation_id, ordered_at=None):
     try:
         cur = conn.cursor()
         obligation = _obligation_by_id(cur, obligation_id)
+        if obligation["cancelled_at"]:
+            raise StockError("Zaduženje je otkazano.")
         summary = _product_summary(cur, obligation["product_id"])
         if summary is not None and summary["shortage"] > 0:
             raise StockError(
@@ -920,13 +937,80 @@ def set_obligation_payment(obligation_id, payment_status):
     conn = get_db()
     try:
         cur = conn.cursor()
-        _obligation_by_id(cur, obligation_id)
+        obligation = _obligation_by_id(cur, obligation_id)
+        if obligation["cancelled_at"]:
+            raise StockError("Zaduženje je otkazano.")
         status = _payment(payment_status)
         if status is None:
             raise StockError("Status plaćanja je obavezan.")
         cur.execute(
             "UPDATE stock_obligations SET payment_status = ? WHERE id = ?;",
             (status, obligation_id),
+        )
+        conn.commit()
+        return True, obligation_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def update_obligation(obligation_id, qty, note=None):
+    """Edit an obligation's quantity/note.
+
+    Quantity may only go DOWN: a customer who changes their mind from 5 to 2
+    is an edit; wanting more is a new obligation. It may never go below what
+    has already been delivered/returned.
+    """
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        obligation = _obligation_by_id(cur, obligation_id)
+        if obligation["cancelled_at"]:
+            raise StockError("Zaduženje je otkazano.")
+        new_qty = _number(qty)
+        if new_qty > float(obligation["qty"]) + 1e-9:
+            raise StockError(
+                "Količina se ne može povećati — za veću količinu dodaj "
+                "novo zaduženje."
+            )
+        consumed = float(obligation["delivered_qty"]) + float(
+            obligation["returned_qty"])
+        if new_qty < consumed - 1e-9:
+            raise StockError(
+                "Količina ne može biti manja od već isporučene/vraćene "
+                f"količine ({consumed:g})."
+            )
+        cur.execute(
+            "UPDATE stock_obligations SET qty = ?, note = ? WHERE id = ?;",
+            (new_qty, _clean(note), obligation_id),
+        )
+        conn.commit()
+        return True, obligation_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def cancel_obligation(obligation_id):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        obligation = _obligation_by_id(cur, obligation_id)
+        if obligation["cancelled_at"]:
+            raise StockError("Zaduženje je već otkazano.")
+        if float(obligation["delivered_qty"]) > 0 or float(
+                obligation["returned_qty"]) > 0:
+            raise StockError(
+                "Zaduženje ima isporučenu/vraćenu robu — smanji količinu "
+                "na isporučeno umesto otkazivanja."
+            )
+        cur.execute(
+            "UPDATE stock_obligations SET cancelled_at = ? WHERE id = ?;",
+            (_now(), obligation_id),
         )
         conn.commit()
         return True, obligation_id
@@ -954,6 +1038,63 @@ def create_order(product_id, qty, expected_at=None, ordered_at=None,
              _now(), created_by),
         )
         order_id = cur.lastrowid
+        conn.commit()
+        return True, order_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def update_order(order_id, qty, expected_at=None, note=None):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        order = cur.execute(
+            "SELECT * FROM stock_orders WHERE id = ?;", (order_id,),
+        ).fetchone()
+        if order is None:
+            raise StockError("Porudžbina ne postoji.")
+        if order["cancelled_at"]:
+            raise StockError("Porudžbina je otkazana.")
+        new_qty = _number(qty)
+        if new_qty < float(order["received_qty"]) - 1e-9:
+            raise StockError(
+                "Količina ne može biti manja od već primljene količine "
+                f"({float(order['received_qty']):g})."
+            )
+        cur.execute(
+            "UPDATE stock_orders SET qty = ?, expected_at = ?, note = ? "
+            "WHERE id = ?;",
+            (new_qty, _clean(expected_at), _clean(note), order_id),
+        )
+        conn.commit()
+        return True, order_id
+    except StockError as exc:
+        conn.rollback()
+        return False, str(exc)
+    finally:
+        conn.close()
+
+
+def cancel_order(order_id):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        order = cur.execute(
+            "SELECT * FROM stock_orders WHERE id = ?;", (order_id,),
+        ).fetchone()
+        if order is None:
+            raise StockError("Porudžbina ne postoji.")
+        if order["cancelled_at"]:
+            raise StockError("Porudžbina je već otkazana.")
+        if float(order["received_qty"]) >= float(order["qty"]) - 1e-9:
+            raise StockError("Porudžbina je već u celosti primljena.")
+        cur.execute(
+            "UPDATE stock_orders SET cancelled_at = ? WHERE id = ?;",
+            (_now(), order_id),
+        )
         conn.commit()
         return True, order_id
     except StockError as exc:
@@ -1111,6 +1252,8 @@ def deliver_unit(unit_id, customer_id, contact_location_id=0,
             )
         else:
             obligation = _obligation_by_id(cur, obligation_id)
+            if obligation["cancelled_at"]:
+                raise StockError("Zaduženje je otkazano.")
             if obligation["product_id"] != unit["product_id"]:
                 raise StockError("Zaduženje je za drugi proizvod.")
             if obligation["customer_contact_id"] != customer_id:
@@ -1351,6 +1494,8 @@ def permanent_return_quantity(product_id, qty, customer_id, to_kind, to_id,
         _internal_location(cur, to_kind, to_id)
         if obligation_id:
             obligation = _obligation_by_id(cur, obligation_id)
+            if obligation["cancelled_at"]:
+                raise StockError("Zaduženje je otkazano.")
             if obligation["product_id"] != product_id:
                 raise StockError("Zaduženje je za drugi proizvod.")
             if obligation["customer_contact_id"] != customer_id:

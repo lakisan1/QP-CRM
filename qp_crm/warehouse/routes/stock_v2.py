@@ -228,6 +228,89 @@ def manager_add_order(product_id):
     return redirect(_safe_next("warehouse.manager_product", product_id=product_id))
 
 
+@bp.route("/manager/obligation/<int:obligation_id>/edit",
+           methods=("GET", "POST"))
+def manager_edit_obligation(obligation_id):
+    obligation = stock.get_obligation(obligation_id)
+    if obligation is None:
+        abort(404)
+    product = _product_or_404(obligation["product_id"])
+    if obligation["cancelled_at"]:
+        flash("Zaduženje je otkazano.", "error")
+        return redirect(url_for("warehouse.manager_product",
+                                product_id=product["id"]))
+    if request.method == "POST":
+        ok, result = stock.update_obligation(
+            obligation_id, request.form.get("qty"),
+            note=request.form.get("note"))
+        flash(("Zaduženje je izmenjeno." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.manager_product",
+                                    product_id=product["id"]))
+        return redirect(url_for("warehouse.manager_edit_obligation",
+                                obligation_id=obligation_id))
+    return render_template(
+        "warehouse/manager_edit_obligation.html",
+        obligation=obligation, product=product,
+        consumed=float(obligation["delivered_qty"]) + float(
+            obligation["returned_qty"]),
+    )
+
+
+@bp.route("/manager/obligation/<int:obligation_id>/cancel",
+           methods=("POST",))
+def manager_cancel_obligation(obligation_id):
+    obligation = stock.get_obligation(obligation_id)
+    if obligation is None:
+        abort(404)
+    ok, result = stock.cancel_obligation(obligation_id)
+    flash(("Zaduženje je otkazano." if ok else str(result)),
+          "success" if ok else "error")
+    return redirect(url_for("warehouse.manager_product",
+                            product_id=obligation["product_id"]))
+
+
+@bp.route("/manager/order/<int:order_id>/edit", methods=("GET", "POST"))
+def manager_edit_order(order_id):
+    order = stock.get_order(order_id)
+    if order is None:
+        abort(404)
+    product = _product_or_404(order["product_id"])
+    if order["cancelled_at"]:
+        flash("Porudžbina je otkazana.", "error")
+        return redirect(url_for("warehouse.manager_product",
+                                product_id=product["id"]))
+    if request.method == "POST":
+        ok, result = stock.update_order(
+            order_id, request.form.get("qty"),
+            expected_at=request.form.get("expected_at"),
+            note=request.form.get("note"))
+        flash(("Porudžbina je izmenjena." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.manager_product",
+                                    product_id=product["id"]))
+        return redirect(url_for("warehouse.manager_edit_order",
+                                order_id=order_id))
+    return render_template(
+        "warehouse/manager_edit_order.html",
+        order=order, product=product,
+    )
+
+
+@bp.route("/manager/order/<int:order_id>/cancel", methods=("POST",))
+def manager_cancel_order(order_id):
+    order = stock.get_order(order_id)
+    if order is None:
+        abort(404)
+    ok, result = stock.cancel_order(order_id)
+    flash(("Porudžbina je otkazana." if ok else str(result)),
+          "success" if ok else "error")
+    return redirect(url_for("warehouse.manager_product",
+                            product_id=order["product_id"]))
+
+
 @bp.route("/manager/obligation/<int:obligation_id>/ordered", methods=("POST",))
 def manager_obligation_ordered(obligation_id):
     ok, result = stock.mark_obligation_ordered(obligation_id)

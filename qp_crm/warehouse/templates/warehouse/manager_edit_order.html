@@ -1,0 +1,47 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Izmeni porudžbinu — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import manager_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Izmeni porudžbinu / turu</h1>
+        <div class="stock-muted">{{ product.name }}</div>
+    </div>
+    <div class="stock-actions" style="margin-top:0;">
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_product', product_id=product.id) }}">← Nazad</a>
+    </div>
+</div>
+{{ manager_tabs() }}
+<div class="stock-section">
+    <table class="stock-table">
+        <thead><tr><th>Naručeno</th><th>Primljeno</th><th>Preostalo</th></tr></thead>
+        <tbody><tr>
+            <td>{{ '%g'|format(order.qty) }}</td>
+            <td>{{ '%g'|format(order.received_qty) }}</td>
+            <td>{{ '%g'|format(order.remaining) }}</td>
+        </tr></tbody>
+    </table>
+</div>
+<div class="card">
+    <form method="post" action="{{ url_for('warehouse.manager_edit_order', order_id=order.id) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="stock-form-grid cols-2">
+            <label>Količina *
+                <input type="number" name="qty" step="1" min="1"
+                       value="{{ '%g'|format(order.qty) }}" required>
+            </label>
+            <label>Očekivano pristizanje
+                <input type="date" name="expected_at" value="{{ order.expected_at or '' }}">
+            </label>
+            <label class="stock-full">Napomena
+                <textarea name="note" rows="2">{{ order.note or '' }}</textarea>
+            </label>
+        </div>
+        <p class="stock-muted">Količina ne može biti manja od već primljene količine ({{ '%g'|format(order.received_qty) }}).</p>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Sačuvaj izmene</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_product', product_id=product.id) }}">Otkaži</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

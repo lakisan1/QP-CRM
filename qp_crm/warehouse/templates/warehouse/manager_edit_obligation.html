@@ -1,0 +1,48 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Izmeni zaduženje — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import manager_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Izmeni zaduženje</h1>
+        <div class="stock-muted">{{ product.name }} · {{ obligation.customer_name or '' }}</div>
+    </div>
+    <div class="stock-actions" style="margin-top:0;">
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_product', product_id=product.id) }}">← Nazad</a>
+    </div>
+</div>
+{{ manager_tabs() }}
+<div class="stock-section">
+    <table class="stock-table">
+        <thead><tr><th>Količina</th><th>Isporučeno</th><th>Vraćeno</th><th>Preostalo</th></tr></thead>
+        <tbody><tr>
+            <td>{{ '%g'|format(obligation.qty) }}</td>
+            <td>{{ '%g'|format(obligation.delivered_qty) }}</td>
+            <td>{{ '%g'|format(obligation.returned_qty) }}</td>
+            <td>{{ '%g'|format(obligation.remaining) }}</td>
+        </tr></tbody>
+    </table>
+</div>
+<div class="card">
+    <form method="post" action="{{ url_for('warehouse.manager_edit_obligation', obligation_id=obligation.id) }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="stock-form-grid cols-2">
+            <label>Nova količina *
+                <input type="number" name="qty" step="1" min="1"
+                       value="{{ '%g'|format(obligation.qty) }}" required>
+            </label>
+            <label class="stock-full">Napomena
+                <textarea name="note" rows="2">{{ obligation.note or '' }}</textarea>
+            </label>
+        </div>
+        <p class="stock-muted">
+            Količina može samo da se smanji. Za veću količinu dodaj novo zaduženje.
+            {% if consumed > 0 %}Ne može ispod već isporučene/vraćene količine ({{ '%g'|format(consumed) }}).{% endif %}
+        </p>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Sačuvaj izmene</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_product', product_id=product.id) }}">Otkaži</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

@@ -336,3 +336,55 @@ def test_manager_product_shows_shortage_warning_and_coverage_row():
     assert response.status_code == 200
     assert "ne može označiti kao naručeno" in response.get_data(as_text=True)
     assert stock.get_obligation(obligation_id)["state"] == "open"
+
+
+def test_manager_edit_and_cancel_obligation_and_order_routes():
+    client = _client()
+    customer = _contact("TEST UI EDIT CUSTOMER")
+    product = _product("serialized")
+    ok, obligation_id = stock.create_obligation(product, 5, customer)
+    assert ok, obligation_id
+    ok, order_id = stock.create_order(product, 2)
+    assert ok, order_id
+    token = csrf_token_for(client)
+
+    assert client.get(
+        f"/warehouse/manager/obligation/{obligation_id}/edit").status_code == 200
+    response = client.post(
+        f"/warehouse/manager/obligation/{obligation_id}/edit",
+        data={"_csrf_token": token, "qty": "6", "note": "povećanje"},
+        follow_redirects=True,
+    )
+    assert "novo zaduženje" in response.get_data(as_text=True)
+    assert stock.get_obligation(obligation_id)["qty"] == 5
+
+    client.post(
+        f"/warehouse/manager/obligation/{obligation_id}/edit",
+        data={"_csrf_token": token, "qty": "2", "note": "smanjeno"},
+        follow_redirects=False,
+    )
+    assert stock.get_obligation(obligation_id)["qty"] == 2
+    client.post(
+        f"/warehouse/manager/obligation/{obligation_id}/cancel",
+        data={"_csrf_token": token},
+        follow_redirects=False,
+    )
+    assert stock.get_obligation(obligation_id)["cancelled_at"] is not None
+
+    assert client.get(
+        f"/warehouse/manager/order/{order_id}/edit").status_code == 200
+    client.post(
+        f"/warehouse/manager/order/{order_id}/edit",
+        data={"_csrf_token": token, "qty": "3",
+              "expected_at": "2027-02-01", "note": "ispravljeno"},
+        follow_redirects=False,
+    )
+    order = stock.get_order(order_id)
+    assert order["qty"] == 3
+    assert order["expected_at"] == "2027-02-01"
+    client.post(
+        f"/warehouse/manager/order/{order_id}/cancel",
+        data={"_csrf_token": token},
+        follow_redirects=False,
+    )
+    assert stock.get_order(order_id)["cancelled_at"] is not None

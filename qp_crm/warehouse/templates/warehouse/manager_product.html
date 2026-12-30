@@ -104,9 +104,10 @@
                 <td>{{ o.customer_name or '' }}</td>
                 <td>{{ '%g'|format(o.qty) }}</td>
                 <td>{{ '%g'|format(o.remaining) }}</td>
-                <td>{{ stock_obligation_state_labels.get(o.state, o.state) }}</td>
+                <td>{% if o.cancelled_at %}<span class="stock-pill">Otkazano</span>{% else %}{{ stock_obligation_state_labels.get(o.state, o.state) }}{% endif %}</td>
                 <td>{{ payment_pill(o.payment_status, payment_status_labels) }}</td>
                 <td>
+                    {% if not o.cancelled_at %}
                     {% if o.state != 'ordered' and o.remaining > 0 %}
                     <form method="post" action="{{ url_for('warehouse.manager_obligation_ordered', obligation_id=o.id) }}" class="stock-inline-form">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
@@ -121,6 +122,15 @@
                             {% endfor %}
                         </select>
                     </form>
+                    <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_edit_obligation', obligation_id=o.id) }}">Izmeni</a>
+                    {% if o.delivered_qty == 0 and o.returned_qty == 0 %}
+                    <form method="post" action="{{ url_for('warehouse.manager_cancel_obligation', obligation_id=o.id) }}" class="stock-inline-form"
+                          onsubmit="return confirm('Otkazati ovo zaduženje?');">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn btn-danger btn-sm" type="submit">Otkaži</button>
+                    </form>
+                    {% endif %}
+                    {% else %}—{% endif %}
                 </td>
             </tr>
         {% else %}
@@ -133,7 +143,7 @@
 <div class="stock-section">
     <h2>Porudžbine / ture</h2>
     <table class="stock-table">
-        <thead><tr><th>Naručeno</th><th>Očekivano</th><th>Količina</th><th>Primljeno</th><th>Preostalo</th></tr></thead>
+        <thead><tr><th>Naručeno</th><th>Očekivano</th><th>Količina</th><th>Primljeno</th><th>Preostalo</th><th>Stanje</th><th></th></tr></thead>
         <tbody>
         {% for o in orders %}
             <tr>
@@ -142,9 +152,27 @@
                 <td>{{ '%g'|format(o.qty) }}</td>
                 <td>{{ '%g'|format(o.received_qty) }}</td>
                 <td>{{ '%g'|format(o.remaining) }}</td>
+                <td>
+                    {% if o.cancelled_at %}<span class="stock-pill">Otkazana</span>
+                    {% elif o.received_qty >= o.qty %}<span class="stock-pill ok">Primljena</span>
+                    {% elif o.received_qty > 0 %}<span class="stock-pill">Delimično primljena</span>
+                    {% else %}<span class="stock-pill">Otvorena</span>{% endif %}
+                </td>
+                <td>
+                    {% if not o.cancelled_at %}
+                    <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_edit_order', order_id=o.id) }}">Izmeni</a>
+                    {% if o.remaining > 0 %}
+                    <form method="post" action="{{ url_for('warehouse.manager_cancel_order', order_id=o.id) }}" class="stock-inline-form"
+                          onsubmit="return confirm('Otkazati ovu porudžbinu?');">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <button class="btn btn-danger btn-sm" type="submit">Otkaži</button>
+                    </form>
+                    {% endif %}
+                    {% else %}—{% endif %}
+                </td>
             </tr>
         {% else %}
-            <tr><td colspan="5" class="stock-muted">Nema porudžbina.</td></tr>
+            <tr><td colspan="7" class="stock-muted">Nema porudžbina.</td></tr>
         {% endfor %}
         </tbody>
     </table>

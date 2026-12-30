@@ -399,3 +399,82 @@ def test_mark_obligation_ordered_requires_full_coverage():
     ok, message = stock.mark_obligation_ordered(obligation_id)
     assert ok, message
     assert stock.get_obligation(obligation_id)["state"] == "ordered"
+
+
+def test_obligation_edit_only_decreases_and_cancel_removes_demand():
+    customer = _contact("TEST EDIT OBLIGATION CUSTOMER", "client")
+    product = _product("serialized")
+    ok, obligation_id = stock.create_obligation(product, 5, customer)
+    assert ok, obligation_id
+
+    ok, message = stock.update_obligation(obligation_id, 2, note="smanjeno")
+    assert ok, message
+    assert stock.get_obligation(obligation_id)["qty"] == 2
+    assert stock.get_obligation(obligation_id)["note"] == "smanjeno"
+
+    ok, message = stock.update_obligation(obligation_id, 3)
+    assert not ok
+    assert "novo zaduženje" in message
+    assert stock.get_obligation(obligation_id)["qty"] == 2
+
+    ok, message = stock.cancel_obligation(obligation_id)
+    assert ok, message
+    assert stock.get_obligation(obligation_id)["cancelled_at"] is not None
+    assert stock.product_summary(product)["obligations"] == 0
+    assert stock.list_obligations(open_only=True, product_id=product) == []
+    all_rows = stock.list_obligations(product_id=product)
+    assert len(all_rows) == 1
+    assert all_rows[0]["remaining"] == 0
+
+
+def test_obligation_edit_below_delivered_cannot_cancel_delivered():
+    customer = _contact("TEST EDIT DELIVERED CUSTOMER", "client")
+    product = _product("qty")
+    warehouse = _warehouse()
+    ok, message = stock.add_quantity_stock(product, 3, "warehouse", warehouse)
+    assert ok, message
+    ok, obligation_id = stock.create_obligation(product, 5, customer)
+    assert ok, obligation_id
+    ok, message = stock.deliver_quantity(
+        product, 2, "warehouse", warehouse, customer, 0,
+        obligation_id=obligation_id)
+    assert ok, message
+
+    ok, message = stock.update_obligation(obligation_id, 1)
+    assert not ok
+    assert "isporučene" in message
+    ok, message = stock.cancel_obligation(obligation_id)
+    assert not ok
+    assert "isporučenu" in message
+    ok, message = stock.update_obligation(obligation_id, 2)
+    assert ok, message
+    assert stock.list_obligations(open_only=True, product_id=product) == []
+
+
+def test_order_edit_and_cancel_respect_received_quantity():
+    product = _product("qty")
+    warehouse = _warehouse()
+    ok, order_id = stock.create_order(product, 5, expected_at="2027-01-10",
+                                      note="prva")
+    assert ok, order_id
+    ok, message = stock.update_order(order_id, 3, expected_at="2027-01-20",
+                                     note="ispravljeno")
+    assert ok, message
+    order = stock.get_order(order_id)
+    assert order["qty"] == 3
+    assert order["expected_at"] == "2027-01-20"
+    assert order["note"] == "ispravljeno"
+
+    ok, message = stock.receive_order(order_id, 2, "warehouse", warehouse)
+    assert ok, message
+    ok, message = stock.update_order(order_id, 1)
+    assert not ok
+    assert "primljene" in message
+    ok, message = stock.cancel_order(order_id)
+    assert ok, message
+    assert stock.get_order(order_id)["cancelled_at"] is not None
+    assert stock.list_orders(open_only=True, product_id=product) == []
+    assert stock.product_summary(product)["incoming"] == 0
+    ok, message = stock.receive_order(order_id, 1, "warehouse", warehouse)
+    assert not ok
+    assert "otkazana" in message.lower()

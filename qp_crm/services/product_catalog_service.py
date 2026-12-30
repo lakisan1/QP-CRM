@@ -831,6 +831,7 @@ def temp_context(product_id):
             "SELECT COUNT(*) AS n, "
             "COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS qty "
             "FROM stock_obligations WHERE product_id = ? "
+            "AND cancelled_at IS NULL "
             "AND (qty - delivered_qty - returned_qty) > 0;",
             (product_id,),
         ).fetchone()

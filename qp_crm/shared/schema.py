@@ -1731,11 +1731,19 @@ def create_stock_v2_tables(cur):
             payment_status TEXT NOT NULL DEFAULT 'unpaid',
             state TEXT NOT NULL DEFAULT 'open',
             ordered_at TEXT,
+            cancelled_at TEXT,
             note TEXT,
             created_at TEXT,
             created_by INTEGER REFERENCES users(id)
         );
     """)
+    cols = {
+        row[1] for row in cur.execute(
+            "PRAGMA table_info(stock_obligations);").fetchall()
+    }
+    if "cancelled_at" not in cols:
+        cur.execute(
+            "ALTER TABLE stock_obligations ADD COLUMN cancelled_at TEXT;")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_obligations_product "
                 "ON stock_obligations(product_id);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_stock_obligations_customer "
