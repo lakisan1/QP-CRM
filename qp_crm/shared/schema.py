@@ -1132,9 +1132,19 @@ def migrate_contacts(cur):
        read-only seed source -- /rent/clients redirects to the directory.
     """
     add_column_if_missing(cur, "offers", "contact_id INTEGER REFERENCES contacts(id)")
+    # Offer owner (informational): a directory person who is an employee or
+    # external collaborator and is responsible for the offer. Directory
+    # reference by id -- names resolve at read time, archived rows still
+    # resolve on old offers (2026-12-30 user request).
+    add_column_if_missing(
+        cur, "offers",
+        "responsible_contact_id INTEGER REFERENCES contacts(id)")
     add_column_if_missing(cur, "rent_contracts", "contact_id INTEGER REFERENCES contacts(id)")
     add_column_if_missing(cur, "rent_clients", "migrated_contact_id INTEGER REFERENCES contacts(id)")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_offers_contact_id ON offers(contact_id);")
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_offers_responsible_contact "
+        "ON offers(responsible_contact_id);")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_rent_contracts_contact ON rent_contracts(contact_id);")
 
     # 2026-09-24 (user request): locations gain postal code + country --

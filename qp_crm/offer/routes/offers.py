@@ -14,6 +14,7 @@ from qp_crm.services.offer_naming_service import (
 )
 from qp_crm.shared.auth import get_db as _get_db
 from qp_crm.shared.schema import PRODUCT_STATUS_ACTIVE, TRACKING_BY_ITEM_TYPE
+from qp_crm.shared.web import fetch_offer_responsible_required
 
 
 def _directory_party_choices():
@@ -39,6 +40,35 @@ def _contact_prefill(contact):
         "client_pib": contact["pib"] or "",
         "client_mb": contact["mb"] or "",
     }
+
+
+def _responsible_contact_error(cur, contact_id, current_id=None):
+    """Validate the chosen offer owner against the directory.
+
+    The picker only offers active persons with the employee or
+    external_collaborator role; this server-side check is the real gate
+    (the form's fetch auto-save bypasses HTML validation). An already
+    assigned archived person stays acceptable while unchanged so old
+    offers can still be saved.
+    """
+    if not contact_id:
+        return None
+    cur.execute(
+        "SELECT kind, archived FROM contacts WHERE id = ?;", (contact_id,))
+    contact = cur.fetchone()
+    if contact is None or contact["kind"] != "person":
+        return "Zaduženi za ponudu mora biti osoba iz imenika."
+    cur.execute(
+        "SELECT 1 FROM contact_roles "
+        "WHERE contact_id = ? AND role IN (?, ?);",
+        (contact_id, *contact_service.OFFER_RESPONSIBLE_ROLES),
+    )
+    if cur.fetchone() is None:
+        return ("Zaduženi za ponudu mora biti zaposleni "
+                "ili spoljni saradnik.")
+    if contact["archived"] and contact_id != current_id:
+        return "Izabrani zaduženi je arhiviran."
+    return None
 
 
 def _append_offer_item(cur, offer_id, product_id, item_name,
@@ -172,6 +202,8 @@ def _offer_form_settings(cur):
         default_country=_setting("default_country", "Srbija"),
         auto_offer_numbering=_setting("auto_offer_numbering", "false") == "true",
         mandatory_fields=get_mandatory_fields(),
+        responsible_required=fetch_offer_responsible_required(cur),
+        responsible_choices=contact_service.offer_responsible_choices(),
         countries=get_country_list(),
         party_choices=_directory_party_choices(),
     )
@@ -259,7 +291,9 @@ def list_offers():
             INNER JOIN offer_items oi ON o.id = oi.offer_id
         """
         query = """
-            SELECT DISTINCT o.*
+            SELECT DISTINCT o.*,
+                (SELECT c.display_name FROM contacts c
+                 WHERE c.id = o.responsible_contact_id) AS responsible_name
             FROM offers o
             INNER JOIN offer_items oi ON o.id = oi.offer_id
         """
@@ -307,7 +341,9 @@ def list_offers():
             FROM offers
         """
         query = """
-            SELECT *
+            SELECT offers.*,
+                (SELECT c.display_name FROM contacts c
+                 WHERE c.id = offers.responsible_contact_id) AS responsible_name
             FROM offers
         """
         params = []
@@ -409,6 +445,8 @@ def new_offer():
             # A stale/deleted ?contact_id= must not burn an automatic offer
             # number via a foreign-key 500. Fall back to an unlinked offer.
             contact_id = None
+        responsible_contact_id = (
+            request.form.get("responsible_contact_id", type=int) or None)
 
         currency = (request.form.get("currency") or "EUR").strip()
         exchange_rate = float(request.form.get("exchange_rate") or 0)
@@ -452,6 +490,14 @@ def new_offer():
             errors.append("PIB is required.")
         if mandatory.get('req_client_mb') and not client_mb:
             errors.append("MB is required.")
+        if responsible_contact_id:
+            responsible_error = _responsible_contact_error(
+                cur, responsible_contact_id)
+            if responsible_error:
+                errors.append(responsible_error)
+        if (fetch_offer_responsible_required(cur) and not is_template
+                and not responsible_contact_id):
+            errors.append("Zaduženi za ponudu je obavezan.")
 
         # Values that must survive a failed save (validation error or a
         # duplicate name). Deliberately NO "id": this is not a saved offer,
@@ -479,6 +525,7 @@ def new_offer():
             "napomena": napomena,
             "country": country,
             "is_template": is_template,
+            "responsible_contact_id": responsible_contact_id,
         }
 
         if errors:
@@ -529,16 +576,16 @@ def new_offer():
                 total_third_discount, total_net_after_third_discount,
                 total_vat, total_gross,
                 payment_terms, delivery_terms, validity_days, notes, napomena, is_template, country,
-                contact_id
+                contact_id, responsible_contact_id
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?);
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """, (
             offer_number, date_str,
             client_name, client_address, client_email, client_phone, client_pib, client_mb,
             currency, exchange_rate,
             discount_percent, special_discount_percent, third_discount_percent, vat_percent,
             payment_terms, delivery_terms, validity_days, notes, napomena, is_template, country,
-            contact_id
+            contact_id, responsible_contact_id
         ))
         offer_id = cur.lastrowid
         conn.commit()
@@ -590,6 +637,18 @@ def edit_offer(offer_id):
 
     if request.method == "POST":
         action = request.form.get("action")
+        # Any non-header action on an old offer must not bypass the
+        # mandatory owner: the header is the only place the owner can be
+        # chosen, so an unassigned offer is rejected until it is set.
+        if (action != "update_header"
+                and fetch_offer_responsible_required(cur)
+                and not offer["is_template"]
+                and not offer["responsible_contact_id"]):
+            conn.close()
+            session["error_message"] = (
+                "Ova ponuda nema zaduženog. Izaberi zaduženog za ponudu.")
+            return redirect(url_for(
+                "offer.edit_offer", offer_id=offer_id))
 
         if action == "update_header":
             date_str = request.form.get("date") or date.today().isoformat()
@@ -629,6 +688,14 @@ def edit_offer(offer_id):
             is_template = 1 if request.form.get("is_template") else 0
 
             new_contact_id = request.form.get("contact_id", type=int) or None
+            if "responsible_contact_id" in request.form:
+                new_responsible_id = (
+                    request.form.get("responsible_contact_id", type=int)
+                    or None)
+            else:
+                # Preserve an existing assignment when the field is absent
+                # from the submitted form (legacy clients / partial posts).
+                new_responsible_id = offer["responsible_contact_id"]
 
             # Validate mandatory fields (and the offer name, which the form
             # marks required but the background fetch-save bypasses).
@@ -646,6 +713,14 @@ def edit_offer(offer_id):
                 errors.append("PIB is required.")
             if mandatory.get('req_client_mb') and not client_mb:
                 errors.append("MB is required.")
+            if new_responsible_id:
+                responsible_error = _responsible_contact_error(
+                    cur, new_responsible_id, offer["responsible_contact_id"])
+                if responsible_error:
+                    errors.append(responsible_error)
+            if (fetch_offer_responsible_required(cur) and not is_template
+                    and not new_responsible_id):
+                errors.append("Zaduženi za ponudu je obavezan.")
 
             if errors:
                 message = " ".join(errors)
@@ -687,7 +762,8 @@ def edit_offer(offer_id):
                     client_name = ?, client_address = ?, client_email = ?, client_phone = ?, client_pib = ?, client_mb = ?,
                     currency = ?, exchange_rate = ?,
                     discount_percent = ?, special_discount_percent = ?, third_discount_percent = ?, vat_percent = ?,
-                    payment_terms = ?, delivery_terms = ?, validity_days = ?, notes = ?, napomena = ?, is_template = ?, country = ?
+                    payment_terms = ?, delivery_terms = ?, validity_days = ?, notes = ?, napomena = ?, is_template = ?, country = ?,
+                    responsible_contact_id = ?
                 WHERE id = ?;
             """, (
                 offer_number, date_str,
@@ -695,6 +771,7 @@ def edit_offer(offer_id):
                 currency, exchange_rate,
                 discount_percent, special_discount_percent, third_discount_percent, vat_percent,
                 payment_terms, delivery_terms, validity_days, notes, napomena, is_template, country,
+                new_responsible_id,
                 offer_id
             ))
             conn.commit()
@@ -997,6 +1074,10 @@ def edit_offer(offer_id):
     row = cur.fetchone()
     auto_offer_numbering = row["value"] == "true" if row else False
 
+    responsible_required = fetch_offer_responsible_required(cur)
+    responsible_choices = contact_service.offer_responsible_choices(
+        include_contact_id=offer["responsible_contact_id"])
+
     conn.close()
 
     # "Dodaj novu musteriju" returns here with ?contact_id=<new>. Preselect
@@ -1032,6 +1113,8 @@ def edit_offer(offer_id):
         countries=get_country_list(),
         current_language=current_language,
         auto_offer_numbering=auto_offer_numbering,
+        responsible_required=responsible_required,
+        responsible_choices=responsible_choices,
         party_choices=_directory_party_choices(),
         selected_contact_id=selected_contact_id,
         prefill={}
@@ -1060,11 +1143,21 @@ def view_offer(offer_id):
     row = cur.fetchone()
     current_language = row["value"] if row else "en"
 
+    responsible_name = None
+    if offer["responsible_contact_id"]:
+        cur.execute(
+            "SELECT display_name FROM contacts WHERE id = ?;",
+            (offer["responsible_contact_id"],))
+        responsible_row = cur.fetchone()
+        if responsible_row:
+            responsible_name = responsible_row["display_name"]
+
     conn.close()
     return render_template(
         "offer/offer_view.html",
         offer=offer,
         items=items,
+        responsible_name=responsible_name,
         countries=get_country_list(),
         current_language=current_language
     )
@@ -1113,9 +1206,9 @@ def duplicate_offer(offer_id):
             total_special_discount, total_net_after_special_discount,
             total_third_discount, total_net_after_third_discount,
             total_vat, total_gross,
-            payment_terms, delivery_terms, validity_days, notes, napomena, contact_id, is_template, country
+            payment_terms, delivery_terms, validity_days, notes, napomena, contact_id, responsible_contact_id, is_template, country
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?);
     """, (
         new_offer_number, today,
         offer["client_name"], offer["client_address"], offer["client_email"], offer["client_phone"], offer["client_pib"], offer["client_mb"],
@@ -1125,7 +1218,7 @@ def duplicate_offer(offer_id):
         offer["total_special_discount"], offer["total_net_after_special_discount"],
         offer["total_third_discount"], offer["total_net_after_third_discount"],
         offer["total_vat"], offer["total_gross"],
-        offer["payment_terms"], offer["delivery_terms"], offer["validity_days"], offer["notes"], offer["napomena"], offer["contact_id"], offer["country"]
+        offer["payment_terms"], offer["delivery_terms"], offer["validity_days"], offer["notes"], offer["napomena"], offer["contact_id"], offer["responsible_contact_id"], offer["country"]
     ))
     new_offer_id = cur.lastrowid
 

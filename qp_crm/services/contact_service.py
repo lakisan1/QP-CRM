@@ -480,6 +480,68 @@ def directory_choices(roles=None, include_archived=False):
     return choices
 
 
+# Offer "Zaduženi za ponudu" picker roles/labels (2026-12-30 user request).
+# A responsible person is an internal directory contact (employee or
+# external collaborator), never a company and never an anonymous text.
+OFFER_RESPONSIBLE_ROLES = ("employee", "external_collaborator")
+OFFER_RESPONSIBLE_ROLE_LABELS = {
+    "employee": "Zaposleni",
+    "external_collaborator": "Spoljni saradnik",
+}
+
+
+def offer_responsible_choices(include_contact_id=None):
+    """(id, label) feed for the offer's "Zaduženi za ponudu" picker.
+
+    Only active directory PERSONS holding the employee or
+    external_collaborator role. ``include_contact_id`` keeps a currently
+    assigned (possibly archived) person visible on an old offer so the
+    select never silently drops the stored value.
+    """
+    rows = list_contacts(
+        roles=list(OFFER_RESPONSIBLE_ROLES), kind="person")
+    conn = get_db()
+    role_rows = conn.execute(
+        "SELECT contact_id, role FROM contact_roles WHERE role IN (?, ?);",
+        OFFER_RESPONSIBLE_ROLES,
+    ).fetchall()
+    conn.close()
+    roles_by = {}
+    for role_row in role_rows:
+        roles_by.setdefault(role_row["contact_id"], set()).add(
+            role_row["role"])
+
+    def _label(row, roles, archived=False):
+        parts = [row["display_name"]]
+        if row["job_title"]:
+            parts.append(row["job_title"])
+        role_labels = [
+            OFFER_RESPONSIBLE_ROLE_LABELS[role]
+            for role in OFFER_RESPONSIBLE_ROLES if role in roles
+        ]
+        if role_labels:
+            parts.append(" / ".join(role_labels))
+        label = " · ".join(parts)
+        if archived:
+            label += " (arhiviran)"
+        return label
+
+    choices = [
+        (row["id"], _label(row, roles_by.get(row["id"], set())))
+        for row in rows
+    ]
+    if include_contact_id and all(
+            choice_id != include_contact_id for choice_id, _ in choices):
+        current = get_contact(include_contact_id)
+        if current is not None:
+            choices.append((
+                current["id"],
+                _label(current, roles_by.get(current["id"], set()),
+                       bool(current["archived"])),
+            ))
+    return choices
+
+
 def find_by_user_id(user_id):
     """Directory entry linked to an app login account, or None."""
     conn = get_db()
@@ -758,15 +820,19 @@ def linked_documents(contact_id):
     cur.execute(
         """
         SELECT 'offer' AS doc_type, id, offer_number AS doc_number,
-               date AS doc_date, client_name AS title_hint, NULL AS url_id
-        FROM offers WHERE contact_id = ?
+               date AS doc_date, client_name AS title_hint, NULL AS url_id,
+               CASE WHEN contact_id = ? THEN 1 ELSE 0 END AS as_client,
+               CASE WHEN responsible_contact_id = ? THEN 1 ELSE 0 END AS as_responsible
+        FROM offers
+        WHERE contact_id = ? OR responsible_contact_id = ?
         UNION ALL
         SELECT 'rent_contract' AS doc_type, id, contract_number AS doc_number,
-               contract_date AS doc_date, client_name AS title_hint, NULL AS url_id
+               contract_date AS doc_date, client_name AS title_hint, NULL AS url_id,
+               1 AS as_client, 0 AS as_responsible
         FROM rent_contracts WHERE contact_id = ?
         ORDER BY doc_date, doc_type;
         """,
-        (contact_id, contact_id),
+        (contact_id, contact_id, contact_id, contact_id, contact_id),
     )
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
@@ -778,10 +844,18 @@ def linked_documents(contact_id):
     for r in rows:
         if r["doc_type"] == "offer":
             r["url"] = f"/offer/offers/{r['id']}/edit"
+            labels = []
+            if r["as_client"]:
+                labels.append("Klijent")
+            if r["as_responsible"]:
+                labels.append("Zaduženi")
+            r["doc_role"] = " · ".join(labels)
         elif r["doc_type"] == "rent_contract":
             r["url"] = f"/rent/contracts/edit/{r['id']}"
+            r["doc_role"] = "Klijent"
         else:
             r["url"] = None
+            r["doc_role"] = ""
     return rows
 
 
@@ -1273,6 +1347,10 @@ def merge_contacts(keep_id, drop_id, field_choices=None,
     # documents: re-link live consumers
     cur.execute("UPDATE offers SET contact_id = ? WHERE contact_id = ?;",
                 (keep_id, drop_id))
+    cur.execute(
+        "UPDATE offers SET responsible_contact_id = ? "
+        "WHERE responsible_contact_id = ?;",
+        (keep_id, drop_id))
     cur.execute("UPDATE rent_contracts SET contact_id = ? WHERE contact_id = ?;",
                 (keep_id, drop_id))
     # account link only when target has none (1 account <-> 1 contact)
@@ -1314,8 +1392,9 @@ def _contact_delete_blockers(conn, contact_id):
     """Counts of everything outside the contact's own rows that references it."""
     return {
         "offers": conn.execute(
-            "SELECT COUNT(*) FROM offers WHERE contact_id = ?;",
-            (contact_id,)).fetchone()[0],
+            "SELECT COUNT(*) FROM offers "
+            "WHERE contact_id = ? OR responsible_contact_id = ?;",
+            (contact_id, contact_id)).fetchone()[0],
         "rent_contracts": conn.execute(
             "SELECT COUNT(*) FROM rent_contracts WHERE contact_id = ?;",
             (contact_id,)).fetchone()[0],
@@ -1394,7 +1473,9 @@ def delete_duplicate(contact_id):
     conn = get_db()
     cur = conn.cursor()
     n_offers = cur.execute(
-        "SELECT COUNT(*) FROM offers WHERE contact_id = ?", (contact_id,)
+        "SELECT COUNT(*) FROM offers "
+        "WHERE contact_id = ? OR responsible_contact_id = ?",
+        (contact_id, contact_id),
     ).fetchone()[0]
     n_rent = cur.execute(
         "SELECT COUNT(*) FROM rent_contracts WHERE contact_id = ?", (contact_id,)

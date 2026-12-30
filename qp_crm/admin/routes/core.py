@@ -4,6 +4,7 @@ from flask import render_template, redirect, url_for
 import time
 
 from ..app import bp, get_db, get_country_list, fetch_mandatory_fields
+from qp_crm.services import contact_service
 from qp_crm.shared.web import get_theme
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -81,6 +82,13 @@ def offers_settings():
     )
     presets_by_cat = _presets_by_category(cur)
     mandatory_fields = fetch_mandatory_fields(cur)
+    offer_responsible_required = _get_setting(
+        cur, "offer_responsible_required", "true")
+    offers_without_responsible = cur.execute(
+        "SELECT id, offer_number, date, client_name FROM offers "
+        "WHERE is_template = 0 AND responsible_contact_id IS NULL "
+        "ORDER BY date DESC, id DESC;"
+    ).fetchall()
 
     conn.close()
 
@@ -96,6 +104,9 @@ def offers_settings():
         countries=get_country_list(),
         presets_by_cat=presets_by_cat,
         mandatory_fields=mandatory_fields,
+        offer_responsible_required=offer_responsible_required,
+        offers_without_responsible=offers_without_responsible,
+        responsible_choices=contact_service.offer_responsible_choices(),
         email_offer_subject=email_offer_subject,
         email_offer_body=email_offer_body,
         timestamp=int(time.time()),

@@ -478,6 +478,20 @@ def fetch_mandatory_fields(cur):
     return settings
 
 
+def fetch_offer_responsible_required(cur):
+    """Whether every non-template offer must have a responsible person.
+
+    Default is required (2026-12-30 user request); only an explicit
+    'false' in Admin -> Offer Settings disables it.
+    """
+    cur.execute(
+        "SELECT value FROM global_settings WHERE key = ?;",
+        ("offer_responsible_required",),
+    )
+    row = cur.fetchone()
+    return (row["value"] != "false") if row else True
+
+
 # Rent module defaults (global_settings keys and their fallback values).
 # Values are the exact strings both copies produced (rent str()-ed float
 # defaults into the same strings).

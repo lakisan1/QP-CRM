@@ -134,6 +134,18 @@
                     </small>
                 </div>
 
+                <div style="margin-top: 15px;">
+                    <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                        <input type="checkbox" name="offer_responsible_required" value="true" {% if
+                            offer_responsible_required=='true' %}checked{% endif %}>
+                        Zaduženi za ponudu je obavezno polje
+                    </label>
+                    <small style="color: var(--text-muted); display: block; margin-top: 4px;">
+                        Kada je uključeno, nova ponuda i svako snimanje ponude (osim šablona)
+                        zahtevaju izabranog zaduženog. Podrazumevano je uključeno.
+                    </small>
+                </div>
+
                 <div style="margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 15px;">
                     <label style="font-weight: 600; margin-bottom: 10px; display: block;">Mandatory Fields in
                         Offer</label>
@@ -174,6 +186,78 @@
 
                 <button type="submit" class="btn btn-primary">Save Offer Settings</button>
             </form>
+        </div>
+
+        <!-- Old offers without a responsible person -->
+        <div class="card">
+            <h3>Ponude bez zaduženog</h3>
+            {% if offers_without_responsible %}
+            <p style="color: var(--text-muted); font-size: 0.9rem;">
+                Stare ponude nemaju dodeljenog zaduženog. Izaberi ponude i dodeli
+                jednog zaposlenog ili spoljnog saradnika.
+            </p>
+            {% if responsible_choices %}
+            <form action="{{ url_for('admin.assign_offer_responsible') }}" method="POST">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <table class="larg-table">
+                    <thead>
+                        <tr>
+                            <th scope="col" style="width: 30px;">
+                                <input type="checkbox" id="select-all-unassigned-offers"
+                                    title="Izaberi sve">
+                            </th>
+                            <th scope="col">Datum</th>
+                            <th scope="col">Ponuda</th>
+                            <th scope="col">Musterija</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for o in offers_without_responsible %}
+                        <tr>
+                            <td><input type="checkbox" name="offer_ids" value="{{ o.id }}"
+                                class="unassigned-offer-checkbox"></td>
+                            <td>{{ o.date }}</td>
+                            <td>
+                                <a href="{{ url_for('offer.edit_offer', offer_id=o.id) }}">
+                                    {{ o.offer_number or o.id }}
+                                </a>
+                            </td>
+                            <td>{{ o.client_name }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <div style="display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 12px;">
+                    <label style="margin: 0;">Zaduženi za izabrane ponude<br>
+                        <select name="responsible_contact_id" required>
+                            <option value="">-- izaberi zaduženog --</option>
+                            {% for responsible_id, label in responsible_choices %}
+                            <option value="{{ responsible_id }}">{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <button type="submit" class="btn btn-primary">Dodeli izabranima</button>
+                </div>
+            </form>
+            <script>
+                (function () {
+                    const all = document.getElementById('select-all-unassigned-offers');
+                    if (!all) return;
+                    all.addEventListener('change', function () {
+                        document.querySelectorAll('.unassigned-offer-checkbox').forEach(
+                            function (box) { box.checked = all.checked; });
+                    });
+                })();
+            </script>
+            {% else %}
+            <p style="color: var(--text-muted);">
+                U imeniku nema aktivnih zaposlenih ni spoljnih saradnika.
+                Prvo im dodeli odgovarajuću rolu u Imeniku.
+            </p>
+            {% endif %}
+            {% else %}
+            <p style="color: var(--text-muted);">Sve ponude imaju zaduženog.</p>
+            {% endif %}
         </div>
 
         <!-- Offer Naming -->

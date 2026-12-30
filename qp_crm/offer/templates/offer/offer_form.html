@@ -103,8 +103,40 @@
                 </div>
 </div>
 
+<div class="card" id="section-responsible">
+    <h2 style="margin-top: 0;">2. Zaduženi za ponudu</h2>
+    <p>
+        <label>Zaduženi za ponudu{% if responsible_required %} <span style="color: red;">*</span>{% endif %}<br>
+            <select form="offer-header-form" name="responsible_contact_id" id="responsible-contact-select"
+                class="long-input"{% if responsible_required %} required{% endif %}>
+                <option value="">-- izaberi zaduženog --</option>
+                {% for responsible_id, label in responsible_choices %}
+                <option value="{{ responsible_id }}"{% if offer and offer.responsible_contact_id == responsible_id %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </p>
+    {% if not responsible_choices %}
+    <div class="alert alert-error"
+        style="background: #e74c3c; color: white; padding: 10px; border-radius: 4px; margin-bottom: 12px;">
+        U imeniku nema zaposlenih ni spoljnih saradnika. Prvo u
+        <a href="{{ url_for('contacts.list_contacts') }}" style="color: white; text-decoration: underline;">Imeniku</a>
+        označi osobu rolom „Zaposleni“ ili „Spoljni saradnik“.
+    </div>
+    {% endif %}
+    {% if offer and offer.id and not offer.responsible_contact_id and responsible_required %}
+    <div class="alert alert-error"
+        style="background: #e67e22; color: white; padding: 10px; border-radius: 4px; margin-bottom: 12px;">
+        Ova ponuda nema zaduženog. Izaberi ga da bi mogao da sačuvaš izmene.
+    </div>
+    {% endif %}
+    <small style="color: var(--text-muted); display: block; margin-top: 6px;">
+        Interno polje — vidi se u imeniku i pomaže da se zna koga pitati o ponudi.
+    </small>
+</div>
+
 <div class="card" id="section-info">
-    <h2 style="margin-top: 0;">2. Informacije o ponudi</h2>
+    <h2 style="margin-top: 0;">3. Informacije o ponudi</h2>
     <div class="info-card-row">
         <label>Broj / ime ponude<br>
             {% if auto_offer_numbering %}
@@ -170,7 +202,7 @@
         <div class="offer-two-col" id="offer-grid">
             <!-- Col 2: Payment Info -->
             <div class="offer-section" id="section-payment">
-                <h2>3. Informacije o placanju</h2>
+                <h2>4. Informacije o placanju</h2>
                 <p>
                     <label>Valuta:<br>
                         <select name="currency">
@@ -244,7 +276,7 @@
 
             <!-- Col 3: Delivery Info & Notes -->
             <div class="offer-section" id="section-delivery">
-                <h2>4. Informacije o isporuci</h2>
+                <h2>5. Informacije o isporuci</h2>
                 <p>
                     <label>Uslovi isporuke:<br>
                         <select class="preset-select" data-target="delivery_terms"
@@ -1245,6 +1277,7 @@
             }
 
             const infoCard = document.getElementById('section-info');
+            const responsibleCard = document.getElementById('section-responsible');
             const itemsSection = document.getElementById('section-items');
             const createOfferBtn = document.getElementById('btn-create-offer');
 
@@ -1263,6 +1296,7 @@
                 const picked = existingOffer || Boolean(contactSelect.value);
                 if (musterijaRest) musterijaRest.style.display = picked ? '' : 'none';
                 setLocked(infoCard, !picked);
+                setLocked(responsibleCard, !picked);
                 setLocked(mainCard, !existingOffer);
                 setLocked(itemsSection, !existingOffer);
                 if (createOfferBtn) createOfferBtn.disabled = !picked;

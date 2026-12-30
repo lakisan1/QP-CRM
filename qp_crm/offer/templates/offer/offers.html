@@ -121,6 +121,7 @@
             <th scope="col" style="width: 150px;">Broj / ime ponude</th>
             <th scope="col" style="width: 90px;">Država</th>
             <th scope="col">Naziv musterije</th>
+            <th scope="col" style="width: 160px;">Zaduženi</th>
             <th scope="col" style="width: 130px;">Vrednost ponude</th>
             <th scope="col" style="width: 220px;">Actions</th>
         </tr>
@@ -132,6 +133,10 @@
             </td>
             <td>{{ o.country }}</td>
             <td>{{ o.client_name }}</td>
+            <td>
+                {% if o.responsible_name %}{{ o.responsible_name }}
+                {% else %}<span style="color: var(--accent-warning, #e67e22);">Nije dodeljeno</span>{% endif %}
+            </td>
             <td>
                 {% if o.total_gross is not none %}
                 {{ format_amount(o.total_gross)}} {{ o.currency or '' }}

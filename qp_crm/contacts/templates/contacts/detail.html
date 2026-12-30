@@ -132,6 +132,7 @@
             <th scope="col">Vrsta</th>
             <th scope="col">Broj</th>
             <th scope="col">Datum</th>
+            <th scope="col">Uloga</th>
             <th scope="col">Klijent (snimak)</th>
         </tr>
         {% for d in documents %}
@@ -139,10 +140,11 @@
             <td>{{ 'Ponuda' if d.doc_type == 'offer' else 'Ugovor o zakupu' }}</td>
             <td>{% if d.url %}<a href="{{ d.url }}">{{ d.doc_number or d.url_id or d.id }}</a>{% else %}{{ d.doc_number or d.url_id or d.id }}{% endif %}</td>
             <td>{{ format_date(d.doc_date) if d.doc_date else '—' }}</td>
+            <td>{{ d.doc_role or '—' }}</td>
             <td>{{ d.title_hint or '—' }}</td>
         </tr>
         {% else %}
-        <tr><td colspan="4" style="color: var(--text-muted);">Nema povezanih dokumenata.</td></tr>
+        <tr><td colspan="5" style="color: var(--text-muted);">Nema povezanih dokumenata.</td></tr>
         {% endfor %}
     </table>
 </div>

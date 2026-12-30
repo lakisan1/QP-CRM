@@ -136,6 +136,27 @@ def staff_accounts(temp_db):
     return provision_staff_accounts()
 
 
+@pytest.fixture(autouse=True)
+def _offer_responsible_optional_for_legacy_tests(temp_db):
+    """Keep pre-existing offer tests on the legacy optional behaviour.
+
+    Those tests create offers without an owner (via SQL or POST). The
+    production default is mandatory; tests for that path enable the
+    setting explicitly. Reset before every test so a test that switches
+    it on (or a factory reset that writes the default) cannot leak into
+    unrelated tests.
+    """
+    from qp_crm.shared.db import get_db
+
+    conn = get_db()
+    conn.execute(
+        "INSERT OR REPLACE INTO global_settings (key, value) "
+        "VALUES ('offer_responsible_required', 'false');")
+    conn.commit()
+    conn.close()
+    yield
+
+
 @pytest.fixture(scope="session")
 def conn_factory(temp_db):
     """Context-manager factory for connections against the throwaway DB."""

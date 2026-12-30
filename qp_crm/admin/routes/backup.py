@@ -471,6 +471,7 @@ def factory_reset():
             'auto_offer_numbering': 'false',
             'allow_duplicate_names': 'false',
             'enable_product_discount': 'true',
+            'offer_responsible_required': 'true',
             'language': 'en',
             'default_vat_percent': '20',
             'default_validity_days': '10',

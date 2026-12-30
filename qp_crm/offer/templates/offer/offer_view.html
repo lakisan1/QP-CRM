@@ -16,6 +16,10 @@
             <td>{{ offer.date | format_date }}</td>
         </tr>
         <tr>
+            <th>Zaduženi za ponudu</th>
+            <td>{{ responsible_name or 'Nije dodeljeno' }}</td>
+        </tr>
+        <tr>
             <th>Valuta / kurs</th>
             <td>{{ offer.currency or '' }}{% if offer.exchange_rate %} ({{ offer.exchange_rate }}){% endif %}</td>
         </tr>

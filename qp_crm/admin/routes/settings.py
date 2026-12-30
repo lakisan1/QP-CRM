@@ -147,6 +147,17 @@ def update_settings():
         enable_prod_disc_val = "true" if enable_prod_disc == "true" else "false"
         cur.execute("INSERT OR REPLACE INTO global_settings (key, value) VALUES ('enable_product_discount', ?);", (enable_prod_disc_val,))
 
+        responsible_required = (
+            "true"
+            if request.form.get("offer_responsible_required") == "true"
+            else "false"
+        )
+        cur.execute(
+            "INSERT OR REPLACE INTO global_settings (key, value) "
+            "VALUES ('offer_responsible_required', ?);",
+            (responsible_required,),
+        )
+
         # Mandatory fields
         for field in MANDATORY_FIELD_KEYS:
             val = "true" if request.form.get(field) == "true" else "false"
@@ -246,6 +257,62 @@ def update_settings():
             secure=os.environ.get("SETTINGS_SECURE_COOKIES", "0") == "1",
         )
     return resp
+
+
+@bp.route("/offers_without_responsible/assign", methods=["POST"])
+def assign_offer_responsible():
+    """Bulk-assign the offer owner to old offers that have none.
+
+    Migration helper for the mandatory "Zaduženi za ponudu" field: the
+    column is nullable so old offers keep working; this admin action
+    assigns a real employee/external collaborator in bulk instead of
+    inventing a value.
+    """
+    offer_ids = []
+    for raw in request.form.getlist("offer_ids"):
+        try:
+            offer_ids.append(int(raw))
+        except (TypeError, ValueError):
+            continue
+    contact_id = request.form.get("responsible_contact_id", type=int)
+    if not offer_ids or not contact_id:
+        flash("Izaberi bar jednu ponudu i zaduženog.", "error")
+        return redirect(url_for("admin.offers_settings"))
+
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT kind, archived FROM contacts WHERE id = ?;", (contact_id,))
+    contact = cur.fetchone()
+    cur.execute(
+        "SELECT 1 FROM contact_roles "
+        "WHERE contact_id = ? AND role IN ('employee', 'external_collaborator');",
+        (contact_id,),
+    )
+    eligible = (
+        contact is not None
+        and contact["kind"] == "person"
+        and not contact["archived"]
+        and cur.fetchone() is not None
+    )
+    if not eligible:
+        conn.close()
+        flash("Izabrana osoba nije aktivan zaposleni ili spoljni saradnik.",
+              "error")
+        return redirect(url_for("admin.offers_settings"))
+
+    placeholders = ",".join("?" for _ in offer_ids)
+    cur.execute(
+        f"UPDATE offers SET responsible_contact_id = ? "
+        f"WHERE id IN ({placeholders}) AND is_template = 0;",
+        [contact_id, *offer_ids],
+    )
+    updated = cur.rowcount
+    conn.commit()
+    conn.close()
+    flash(f"Zaduženi je dodeljen na {updated} ponuda.", "success")
+    return redirect(url_for("admin.offers_settings"))
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # API Key Management
