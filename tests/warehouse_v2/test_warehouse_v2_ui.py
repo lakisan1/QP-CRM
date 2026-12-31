@@ -190,7 +190,8 @@ def test_worker_delivery_service_and_return_routes():
     assert stock.find_unit_by_serial("UI-DELIVER-1")["status"] == "delivered"
 
     service_page = client.get("/warehouse/service/").get_data(as_text=True)
-    assert "UI-DELIVER-1" in service_page
+    assert "UI-DELIVER-1" not in service_page
+    assert "Kod kupca — može na servis" not in service_page
 
     response = client.post(
         f"/warehouse/service/unit/{unit_id}/return",
@@ -203,6 +204,9 @@ def test_worker_delivery_service_and_return_routes():
     )
     assert response.status_code == 302
     assert stock.find_unit_by_serial("UI-DELIVER-1")["status"] == "in_service"
+    service_page = client.get("/warehouse/service/").get_data(as_text=True)
+    assert "UI-DELIVER-1" in service_page
+    assert "Da li si siguran" in service_page
     response = client.post(
         f"/warehouse/service/unit/{unit_id}/to-customer",
         data={"_csrf_token": token, "contact_location_id": "0"},
