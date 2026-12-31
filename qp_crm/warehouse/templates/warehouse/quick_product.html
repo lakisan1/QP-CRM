@@ -38,23 +38,18 @@
     <label>
         Vrsta stavke *
         <select name="item_type" required>
+            <option value="" {% if not product.item_type %}selected{% endif %}>N/A</option>
             {% for value, label in item_types %}
             <option value="{{ value }}" {% if product.item_type == value %}selected{% endif %}>{{ label }}</option>
             {% endfor %}
         </select>
-        <small>Režim praćenja se izvodi iz vrste stavke.</small>
-    </label>
-    <label>
-        Brend (opciono)
-        <input type="text" name="brand" value="{{ product.brand or '' }}">
-    </label>
-    <label>
-        Kategorija (opciono)
-        <input type="text" name="category" value="{{ product.category or '' }}">
+        <small>Mora da se izabere vrsta stavke.</small>
     </label>
     <label>
         Šifra / kataloški broj (opciono)
-        <input type="text" name="product_code" value="{{ product.product_code or '' }}">
+        <input type="text" name="product_code" value="{{ product.product_code or '' }}"
+               placeholder="Šifra / kataloški broj">
+        <small>Šifra artikla iz kataloga, nije serijski broj uređaja.</small>
     </label>
     {% if needs_confirm %}
     <label style="display:flex;gap:8px;align-items:center;">

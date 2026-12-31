@@ -1065,3 +1065,55 @@ def test_warehouse_search_is_fuzzy_and_searches_all_product_fields():
         f"/warehouse/api/contacts?q={quote('ZZFUZZCONTACT' + str(suffix) + ' Mrko')}"
     ).get_json()["items"]
     assert contact_name in {item["display_name"] for item in items}
+
+
+def test_quick_product_form_hides_brand_category_and_requires_type():
+    client = _client()
+    html = client.get("/warehouse/products/quick").get_data(as_text=True)
+    assert 'name="brand"' not in html
+    assert 'name="category"' not in html
+    assert '<option value="" selected>N/A</option>' in html
+    assert "Proizvod (SN)" in html
+    assert "Deo (količina)" in html
+    assert "Dodatna oprema (količina)" in html
+    assert 'name="item_type" required' in html
+    assert 'placeholder="Šifra / kataloški broj"' in html
+    assert "nije serijski broj uređaja" in html
+
+    token = csrf_token_for(client)
+    name = f"TEST QUICK NO TYPE {next(_SEQ)}"
+    response = client.post(
+        "/warehouse/products/quick",
+        data={"_csrf_token": token, "name": name, "item_type": "",
+              "return_to": "/warehouse/worker/in/new"},
+        follow_redirects=True,
+    )
+    assert "Vrsta stavke je obavezna" in response.get_data(as_text=True)
+    conn = get_db()
+    try:
+        assert conn.execute(
+            "SELECT 1 FROM products WHERE name = ?;", (name,)).fetchone() is None
+    finally:
+        conn.close()
+
+    name = f"TEST QUICK CLEAN {next(_SEQ)}"
+    response = client.post(
+        "/warehouse/products/quick",
+        data={"_csrf_token": token, "name": name, "item_type": "deo",
+              "product_code": "TEST-KOD", "brand": "Ignored",
+              "category": "Ignored",
+              "return_to": "/warehouse/worker/in/new"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT brand, category, item_type, product_code "
+            "FROM products WHERE name = ?;", (name,)).fetchone()
+        assert row["brand"] is None
+        assert row["category"] is None
+        assert row["item_type"] == "deo"
+        assert row["product_code"] == "TEST-KOD"
+    finally:
+        conn.close()

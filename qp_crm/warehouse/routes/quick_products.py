@@ -14,8 +14,24 @@ from ..app import bp
 from qp_crm.services import product_catalog_service as catalog
 from qp_crm.shared.db import get_db
 from qp_crm.shared.schema import (
-    ITEM_TYPE_LABELS, PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_TEMP,
+    PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_TEMP, TRACKING_BY_ITEM_TYPE,
 )
+
+
+QUICK_ITEM_TYPE_LABELS = {
+    "proizvod": "Proizvod",
+    "deo": "Deo",
+    "dodatna_oprema": "Dodatna oprema",
+}
+
+
+def _quick_item_types():
+    items = []
+    for value in catalog.TRACKABLE_ITEM_TYPES:
+        tracking = TRACKING_BY_ITEM_TYPE.get(value)
+        suffix = "SN" if tracking == "serialized" else "količina"
+        items.append((value, f"{QUICK_ITEM_TYPE_LABELS.get(value, value)} ({suffix})"))
+    return items
 
 
 def _safe_return_to():
@@ -39,14 +55,14 @@ def _with_product(return_to, product_id):
 def _quick_context(data=None, similar=None, error=None, needs_confirm=False):
     product = data or {
         "name": request.values.get("name", ""),
-        "item_type": request.values.get("item_type", "proizvod"),
+        "item_type": request.values.get("item_type", ""),
         "brand": request.values.get("brand", ""),
         "category": request.values.get("category", ""),
         "product_code": request.values.get("product_code", ""),
     }
     return {
         "product": product,
-        "item_types": [(v, ITEM_TYPE_LABELS.get(v, v)) for v in catalog.TRACKABLE_ITEM_TYPES],
+        "item_types": _quick_item_types(),
         "similar": similar or [],
         "needs_confirm": needs_confirm,
         "error": error,
@@ -63,10 +79,18 @@ def quick_product():
 
     name = (request.form.get("name") or "").strip()
     item_type = request.form.get("item_type") or ""
-    brand = (request.form.get("brand") or "").strip() or None
-    category = (request.form.get("category") or "").strip() or None
     product_code = (request.form.get("product_code") or "").strip() or None
     confirm_similar = request.form.get("confirm_similar") == "1"
+    if not item_type:
+        return render_template(
+            "warehouse/quick_product.html",
+            **_quick_context(error="Vrsta stavke je obavezna."),
+        )
+    if item_type not in catalog.TRACKABLE_ITEM_TYPES:
+        return render_template(
+            "warehouse/quick_product.html",
+            **_quick_context(error="Vrsta stavke nije podržana u magacinu."),
+        )
 
     # Surface similar candidates before creating (unless the operator already
     # confirmed). create_temporary re-checks to keep the service race-safe.
@@ -93,7 +117,7 @@ def quick_product():
                 )
             if not confirm_similar:
                 similar = catalog.find_similar_products(
-                    name, brand, category, product_code,
+                    name, None, None, product_code,
                     statuses=(PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_TEMP),
                     cur=cur, limit=5,
                 )
@@ -106,8 +130,8 @@ def quick_product():
             conn.close()
 
     ok, result = catalog.create_temporary(
-        name, item_type, brand=brand, category=category,
-        product_code=product_code, confirm_similar=confirm_similar,
+        name, item_type, product_code=product_code,
+        confirm_similar=confirm_similar,
     )
     if not ok:
         if isinstance(result, dict) and result.get("needs_confirm"):
