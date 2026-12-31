@@ -1133,3 +1133,16 @@ def test_import_existing_link_with_confirmation_on_deliver_transfer_return():
         assert "Uvezi postojeći" in page, path
         assert "btn btn-warning" in page, path
         assert "Da li ste sigurni da ovaj uređaj nije u bazi?" in page, path
+
+
+def test_temp_product_link_is_yellow_at_bottom_of_new_and_import_forms():
+    client = _client()
+    for path in (
+        "/warehouse/worker/in/new",
+        "/warehouse/worker/import/existing",
+    ):
+        page = client.get(path).get_data(as_text=True)
+        assert "Proizvod nije u katalogu?" in page, path
+        assert "btn btn-warning" in page, path
+        assert "+ privremeni artikal" in page, path
+        assert page.index("</form>") < page.index("Proizvod nije u katalogu?"), path

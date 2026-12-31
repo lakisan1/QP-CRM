@@ -14,9 +14,6 @@
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <div class="stock-form-grid">
             <label class="stock-full">Proizvod *
-                <span class="stock-muted">
-                    <a href="{{ url_for('warehouse.quick_product', return_to=url_for('warehouse.worker_import_existing')) }}">+ privremeni artikal ako ga nema u katalogu</a>
-                </span>
                 <select name="product_id" data-stock-products
                         data-stock-products-url="{{ url_for('warehouse.api_products') }}" required>
                     {% if product %}<option value="{{ product.id }}" selected>{{ product.name }}</option>{% endif %}
@@ -61,5 +58,9 @@
             <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Otkaži</a>
         </div>
     </form>
+</div>
+<div class="card" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:15px;">
+    <span>Proizvod nije u katalogu?</span>
+    <a class="btn btn-warning" href="{{ url_for('warehouse.quick_product', return_to=url_for('warehouse.worker_import_existing')) }}">+ privremeni artikal</a>
 </div>
 {% endblock %}
