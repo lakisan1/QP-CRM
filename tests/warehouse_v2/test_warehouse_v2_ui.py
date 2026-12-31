@@ -630,6 +630,9 @@ def test_worker_stock_uses_live_search_and_auto_location_filter():
     page = client.get("/warehouse/worker/stock").get_data(as_text=True)
     assert "Filtriraj" not in page
     assert 'id="stock-filter-form"' in page
+    assert 'products-filter-card' in page
+    assert 'Filteri' in page
+    assert 'id="stock-total-count"' in page
     assert 'name="search"' in page
     assert 'name="sn"' in page
     assert 'name="location"' in page

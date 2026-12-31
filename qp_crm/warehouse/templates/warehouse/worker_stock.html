@@ -9,50 +9,80 @@
     </div>
 </div>
 {{ worker_tabs() }}
-<div class="card">
+<div class="card products-filter-card">
     <form id="stock-filter-form" method="get" action="{{ url_for('warehouse.worker_stock') }}">
-        <div class="filter-row">
-        <label>Proizvod
-            <input type="text" name="search" value="{{ query }}"
-                   placeholder="Naziv, šifra, alias"
-                   autocomplete="off">
-        </label>
-        <label>S/N
-            <input type="text" name="sn" value="{{ serial_query }}"
-                   placeholder="Serijski broj"
-                   autocomplete="off">
-        </label>
-        <label>Brend
-            <select name="brand" class="searchable-select" onchange="this.form.submit()">
-                <option value="">-- svi brendovi --</option>
-                {% for b in brand_options %}
-                <option value="{{ b }}" {{ 'selected' if brand_filter == b }}>{{ b }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <label>Kategorija
-            <select name="category" class="searchable-select" onchange="this.form.submit()">
-                <option value="">-- sve kategorije --</option>
-                {% for c in category_options %}
-                <option value="{{ c }}" {{ 'selected' if category_filter == c }}>{{ c }}</option>
-                {% endfor %}
-            </select>
-        </label>
+        {% set active_filter_count = (1 if brand_filter else 0) + (1 if category_filter else 0) + (1 if selected_location else 0) %}
+        <div class="product-filter-menu-row">
+            <details class="filter-popover">
+                <summary class="btn btn-secondary btn-sm">
+                    Filteri{% if active_filter_count %} ({{ active_filter_count }}){% endif %} ▾
+                </summary>
+                <div class="filter-popover-items">
+                    <label>Brend
+                        <select name="brand" class="searchable-select" onchange="this.form.submit()">
+                            <option value="">-- svi brendovi --</option>
+                            {% for b in brand_options %}
+                            <option value="{{ b }}" {% if brand_filter == b %}selected{% endif %}>{{ b }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label>Kategorija
+                        <select name="category" class="searchable-select" onchange="this.form.submit()">
+                            <option value="">-- sve kategorije --</option>
+                            {% for c in category_options %}
+                            <option value="{{ c }}" {% if category_filter == c %}selected{% endif %}>{{ c }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label>Lokacija
+                        <select name="location" class="searchable-select" onchange="this.form.submit()">
+                            <option value="">Sve lokacije</option>
+                            {% for loc in locations %}
+                            {% set value = loc.kind ~ ':' ~ loc.id %}
+                            <option value="{{ value }}" {% if selected_location == value %}selected{% endif %}>{{ loc.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+            </details>
         </div>
-        <div class="filter-row" style="margin-top:10px;">
-        <label>Lokacija
-            <select name="location">
-                <option value="">Sve lokacije</option>
-                {% for loc in locations %}
-                {% set value = loc.kind ~ ':' ~ loc.id %}
-                <option value="{{ value }}" {{ 'selected' if selected_location == value }}>{{ loc.label }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_stock') }}">Reset filtera</a>
+
+        <div class="filter-row" style="gap: 20px;">
+            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
+                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">Naziv / ID / šifra:</span>
+                <input type="text" name="search" value="{{ query }}"
+                       aria-label="Pretraga po nazivu, ID-u ili šifri"
+                       autocomplete="off"
+                       style="margin-bottom: 0; width: 240px;">
+            </label>
+            <label style="display: flex; flex-direction: row; align-items: center; gap: 10px;">
+                <span style="font-weight: 500; font-size: 14px; white-space: nowrap;">S/N:</span>
+                <input type="text" name="sn" value="{{ serial_query }}"
+                       aria-label="Pretraga po serijskom broju"
+                       autocomplete="off"
+                       style="margin-bottom: 0; width: 180px;">
+            </label>
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <span style="background: var(--accent-primary, #3498db); color: white; padding: 4px 12px; border-radius: 20px; font-weight: bold; font-size: 14px;">
+                    <span id="stock-total-count">{{ rows|length }}</span> stavki
+                </span>
+            </div>
+        </div>
+
+        <div class="products-reset-row">
+            <a href="{{ url_for('warehouse.worker_stock') }}" class="btn btn-secondary" style="font-size:14px;">Reset filtera</a>
         </div>
     </form>
 </div>
+
+<script>
+    document.addEventListener('click', function (event) {
+        const popover = document.querySelector('.products-filter-card .filter-popover');
+        if (popover && popover.open && !event.target.closest('.filter-popover')) {
+            popover.open = false;
+        }
+    });
+</script>
 
 {% include 'warehouse/_worker_stock_results.html' %}
 {% endblock %}
@@ -64,8 +94,7 @@
     var results = document.getElementById('live-results');
     var productInput = form.querySelector('input[name="search"]');
     var serialInput = form.querySelector('input[name="sn"]');
-    var locationSelect = form.querySelector('select[name="location"]');
-    if (!results || !productInput || !serialInput || !locationSelect) return;
+    if (!results || !productInput || !serialInput) return;
 
     var timer = null;
     var controller = null;
@@ -78,11 +107,11 @@
         return url;
     }
 
-    function refresh(force) {
+    function refresh() {
         var q = productInput.value.trim();
         var sn = serialInput.value.trim();
-        if (!force && ((q.length > 0 && q.length < 3)
-                || (sn.length > 0 && sn.length < 3))) {
+        if ((q.length > 0 && q.length < 3)
+                || (sn.length > 0 && sn.length < 3)) {
             return;
         }
         if (controller) controller.abort();
@@ -101,6 +130,10 @@
             var current = document.querySelector('#live-results');
             if (!fresh || !current) return;
             current.replaceWith(fresh);
+            var count = document.getElementById('stock-total-count');
+            if (count && fresh.hasAttribute('data-total-count')) {
+                count.textContent = fresh.getAttribute('data-total-count');
+            }
             var historyUrl = formUrl(false);
             window.history.replaceState(null, '', historyUrl.pathname + historyUrl.search + historyUrl.hash);
         }).catch(function () {
@@ -112,12 +145,11 @@
 
     function schedule() {
         if (timer) clearTimeout(timer);
-        timer = setTimeout(function () { refresh(false); }, 250);
+        timer = setTimeout(refresh, 250);
     }
 
     productInput.addEventListener('input', schedule);
     serialInput.addEventListener('input', schedule);
-    locationSelect.addEventListener('change', function () { refresh(true); });
 })();
 </script>
 {% endblock %}
