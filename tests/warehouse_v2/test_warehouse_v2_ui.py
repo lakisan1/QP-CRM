@@ -1080,8 +1080,8 @@ def test_quick_product_form_hides_brand_category_and_requires_type():
     assert "Deo (količina)" in html
     assert "Dodatna oprema (količina)" in html
     assert 'name="item_type" required' in html
-    assert 'placeholder="Šifra / kataloški broj"' in html
-    assert "nije serijski broj uređaja" in html
+    assert 'placeholder="Šifra artikla iz kataloga, nije serijski broj uređaja."' in html
+    assert '<small>Šifra artikla iz kataloga' not in html
 
     token = csrf_token_for(client)
     name = f"TEST QUICK NO TYPE {next(_SEQ)}"
