@@ -94,7 +94,7 @@ def test_new_tabs_and_empty_forms_render():
             assert body.index(">Ulaz<") < body.index(">Izlaz<") < body.index(">Interni prenos<")
             assert body.index(">Interni prenos<") < body.index(">Povrat od kupca<")
             assert "Novo na stanje" in body
-            assert "Prijem po porudžbini" in body
+            assert "Prijem po porudžbini" not in body
             assert "Uvezi postojeći" in body
             assert "Povrat od kupca" in body
             assert "Isporuka kupcu" in body
