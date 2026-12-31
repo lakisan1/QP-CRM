@@ -1,6 +1,7 @@
 """Route smoke tests for the new Magacin tabs."""
 import io
 import itertools
+import re
 
 from pypdf import PdfReader
 
@@ -210,6 +211,7 @@ def test_worker_delivery_service_and_return_routes():
     service_page = client.get("/warehouse/service/").get_data(as_text=True)
     assert "UI-DELIVER-1" in service_page
     assert "Ušlo na servis" in service_page
+    assert re.search(r"\d{2}\.\d{2}\.\d{4}\.\s+\d{2}:\d{2}", service_page)
     assert "Da li si siguran" in service_page
     in_service = stock.list_units(status="in_service")
     assert any(u["serial_number"] == "UI-DELIVER-1" and u["service_in_at"]

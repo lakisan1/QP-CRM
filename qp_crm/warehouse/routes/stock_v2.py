@@ -6,7 +6,7 @@ these routes are the new model's UI and use ``stock_service`` only.
 
 import io
 import math
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 from flask import (abort, flash, jsonify, redirect, render_template, request,
@@ -116,6 +116,24 @@ def _pdf_response(template, filename, **context):
         io.BytesIO(pdf), mimetype="application/pdf",
         as_attachment=False, download_name=filename,
     )
+
+
+def _format_service_time(value):
+    if not value:
+        return "—"
+    try:
+        dt = datetime.fromisoformat(str(value))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(ZoneInfo("Europe/Belgrade")).strftime("%d.%m.%Y. %H:%M")
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _decorate_service_times(units):
+    for unit in units:
+        unit["service_in_display"] = _format_service_time(unit.get("service_in_at"))
+    return units
 
 
 def _location_filter_label(locations, raw_location):
@@ -1124,13 +1142,15 @@ def worker_transfer_qty():
 
 @bp.route("/service/")
 def service_home():
-    at_us = stock.list_units(status="in_service", limit=500)
+    at_us = _decorate_service_times(
+        stock.list_units(status="in_service", limit=500))
     return render_template("warehouse/service.html", at_us=at_us)
 
 
 @bp.route("/service/print")
 def service_print():
-    at_us = stock.list_units(status="in_service", limit=500)
+    at_us = _decorate_service_times(
+        stock.list_units(status="in_service", limit=500))
     return _pdf_response(
         "warehouse/print_service.html", "servis.pdf",
         at_us=at_us, filter_summary=["Uređaji na servisu"],

@@ -24,7 +24,7 @@
                 <td>{{ u.product_name or '' }}</td>
                 <td>{{ u.owner_name or '' }}</td>
                 <td>{{ u.location_name or '—' }}</td>
-                <td>{{ format_date(u.service_in_at[:10]) if u.service_in_at else '—' }}</td>
+                <td>{{ u.service_in_display or '—' }}</td>
                 <td>
                     <form method="post" action="{{ url_for('warehouse.service_to_customer', unit_id=u.id) }}" class="stock-inline-form"
                           onsubmit="return confirm('Da li si siguran da želiš da vratiš uređaj kod kupca?');">
