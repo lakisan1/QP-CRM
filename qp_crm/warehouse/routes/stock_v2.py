@@ -416,6 +416,36 @@ def worker_stock():
     )
 
 
+@bp.route("/worker/stock/units")
+def worker_stock_units():
+    """Separate serialized-device stock page, with search and pagination."""
+    raw_location = request.args.get("location") or ""
+    kind, loc_id = _parse_location(raw_location)
+    query = (request.args.get("q") or "").strip()
+    page = max(1, request.args.get("page", 1, type=int))
+    per_page = _items_per_page()
+    units, total = stock.list_units(
+        status="in_stock", location_kind=kind, location_id=loc_id,
+        search=query, limit=per_page, offset=(page - 1) * per_page,
+        with_total=True,
+    )
+    total_pages = math.ceil(total / per_page) if total else 1
+    if page > total_pages:
+        page = total_pages
+        units, total = stock.list_units(
+            status="in_stock", location_kind=kind, location_id=loc_id,
+            search=query, limit=per_page, offset=(page - 1) * per_page,
+            with_total=True,
+        )
+    return render_template(
+        "warehouse/worker_stock_units.html",
+        units=units, total_count=total,
+        locations=stock.list_internal_locations(),
+        selected_location=raw_location, query=query,
+        current_page=page, total_pages=total_pages,
+    )
+
+
 @bp.route("/worker/in/new", methods=("GET", "POST"))
 def worker_in_new():
     product_id = _parse_id(request.values.get("product_id"))
@@ -580,16 +610,20 @@ def worker_transfer():
             if unit["product_id"] != product["id"]:
                 flash("Serijski broj pripada drugom proizvodu.", "error")
                 return redirect(url_for("warehouse.worker_transfer"))
-            to_kind, to_id = _parse_location(request.form.get("to_location"))
-            if not to_kind:
+            to_kind = (request.form.get("to_kind") or "").strip()
+            to_id = _parse_id(request.form.get("to_id"))
+            if to_kind not in ("warehouse", "employee") or not to_id:
                 flash("Izaberi lokaciju.", "error")
                 return redirect(url_for("warehouse.worker_transfer"))
             ok, result = stock.transfer_unit(
                 unit["id"], to_kind, to_id, note=note, moved_by=_user_id())
         else:
-            from_kind, from_id = _parse_location(request.form.get("from_location"))
-            to_kind, to_id = _parse_location(request.form.get("to_location"))
-            if not from_kind or not to_kind:
+            from_kind = (request.form.get("from_kind") or "").strip()
+            from_id = _parse_id(request.form.get("from_id"))
+            to_kind = (request.form.get("to_kind") or "").strip()
+            to_id = _parse_id(request.form.get("to_id"))
+            if (from_kind not in ("warehouse", "employee") or not from_id
+                    or to_kind not in ("warehouse", "employee") or not to_id):
                 flash("Izaberi obe lokacije.", "error")
                 return redirect(url_for("warehouse.worker_transfer"))
             ok, result = stock.transfer_quantity(

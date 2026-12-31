@@ -1,0 +1,51 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Uređaji — Magacioner{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs, stock_tabs with context %}
+{% from '_pager.html' import pager %}
+<div class="stock-head">
+    <div>
+        <h1>Uređaji</h1>
+        <div class="stock-muted">Serijski komadi na internim lokacijama: magacini, vozila i zaposleni.</div>
+    </div>
+</div>
+{{ worker_tabs() }}
+{{ stock_tabs() }}
+<div class="card">
+    <form method="get" action="{{ url_for('warehouse.worker_stock_units') }}" class="filter-row">
+        <label>Lokacija
+            <select name="location">
+                <option value="">Sve lokacije</option>
+                {% for loc in locations %}
+                {% set value = loc.kind ~ ':' ~ loc.id %}
+                <option value="{{ value }}" {{ 'selected' if selected_location == value }}>{{ loc.label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Pretraga
+            <input type="text" name="q" value="{{ query }}" placeholder="S/N ili proizvod">
+        </label>
+        <button class="btn btn-primary" type="submit">Filtriraj</button>
+        {% if selected_location or query %}<a class="btn btn-secondary" href="{{ url_for('warehouse.worker_stock_units') }}">Reset</a>{% endif %}
+        <span class="stock-muted">{{ total_count }} uređaja</span>
+    </form>
+</div>
+
+<div class="stock-section">
+    <table class="stock-table">
+        <thead><tr><th>S/N</th><th>Proizvod</th><th>Lokacija</th></tr></thead>
+        <tbody>
+        {% for u in units %}
+            <tr><td>{{ u.serial_number }}</td><td>{{ u.product_name or '' }}</td><td>{{ u.location_name or '—' }}</td></tr>
+        {% else %}
+            <tr><td colspan="3" class="stock-muted">Nema uređaja na stanju.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {{ pager(current_page, total_pages,
+             url_for('warehouse.worker_stock_units', page=current_page - 1, location=selected_location or None, q=query or None),
+             url_for('warehouse.worker_stock_units', page=current_page + 1, location=selected_location or None, q=query or None),
+             prev_label='« Prethodna', next_label='Sledeća »',
+             info='Strana ' ~ current_page ~ ' od ' ~ total_pages) }}
+</div>
+{% endblock %}

@@ -1,7 +1,7 @@
 {% extends "warehouse/stock_base.html" %}
 {% block title %}Stanje — Magacioner{% endblock %}
 {% block content %}
-{% from '_stock_subnav.html' import worker_tabs with context %}
+{% from '_stock_subnav.html' import worker_tabs, stock_tabs with context %}
 <div class="stock-head">
     <div>
         <h1>Stanje</h1>
@@ -9,6 +9,7 @@
     </div>
 </div>
 {{ worker_tabs() }}
+{{ stock_tabs() }}
 <div class="card">
     <form method="get" action="{{ url_for('warehouse.worker_stock') }}" class="filter-row">
         <label>Lokacija

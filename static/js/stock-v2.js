@@ -192,6 +192,29 @@
         });
     }
 
+    function initKindSelects() {
+        document.querySelectorAll('select[data-stock-kind-select]').forEach(function (kindSelect) {
+            var target = document.getElementById(kindSelect.dataset.stockKindTarget);
+            if (!target) return;
+            function filter() {
+                var kind = kindSelect.value;
+                var first = null;
+                Array.prototype.forEach.call(target.options, function (option) {
+                    var allowed = option.dataset.kind === kind;
+                    option.hidden = !allowed;
+                    option.disabled = !allowed;
+                    if (allowed && first === null) first = option;
+                });
+                var selected = target.selectedOptions[0];
+                if (!target.value || (selected && selected.disabled)) {
+                    target.value = first ? first.value : '';
+                }
+            }
+            kindSelect.addEventListener('change', filter);
+            filter();
+        });
+    }
+
     function initSerialSelects() {
         if (!window.TomSelect) return;
         document.querySelectorAll('select[data-stock-serial-select]').forEach(function (el) {
@@ -219,6 +242,7 @@
         initContactPickers();
         initSerialLookups();
         initSerialSelects();
+        initKindSelects();
         initRegimeForms();
         initSimpleSelects();
     });

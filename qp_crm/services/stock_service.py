@@ -375,7 +375,8 @@ def quantity_balance(product_id, location_kind, location_id):
 
 
 def list_units(product_id=None, status=None, location_kind=None,
-               location_id=None, owner_contact_id=None, limit=500):
+               location_id=None, owner_contact_id=None, search=None,
+               limit=500, offset=0, with_total=False):
     conn = get_db()
     try:
         clauses, params = [], []
@@ -394,7 +395,16 @@ def list_units(product_id=None, status=None, location_kind=None,
         if owner_contact_id:
             clauses.append("u.owner_contact_id = ?")
             params.append(owner_contact_id)
+        if search and search.strip():
+            needle = f"%{search.strip()}%"
+            clauses.append("(u.serial_number LIKE ? OR p.name LIKE ?)")
+            params.extend([needle, needle])
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        total = conn.execute(
+            "SELECT COUNT(*) FROM stock_units u "
+            "LEFT JOIN products p ON p.id = u.product_id" + where,
+            params,
+        ).fetchone()[0]
         rows = conn.execute(
             "SELECT u.*, p.name AS product_name, c.display_name AS owner_name, "
             "CASE u.location_kind "
@@ -405,10 +415,13 @@ def list_units(product_id=None, status=None, location_kind=None,
             "FROM stock_units u "
             "LEFT JOIN products p ON p.id = u.product_id "
             "LEFT JOIN contacts c ON c.id = u.owner_contact_id" + where +
-            " ORDER BY u.id DESC LIMIT ?;",
-            (*params, int(limit)),
+            " ORDER BY u.id DESC LIMIT ? OFFSET ?;",
+            (*params, int(limit), int(offset)),
         ).fetchall()
-        return [dict(r) for r in rows]
+        result = [dict(r) for r in rows]
+        if with_total:
+            return result, total
+        return result
     finally:
         conn.close()
 

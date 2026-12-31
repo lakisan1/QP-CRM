@@ -28,19 +28,33 @@
                     <input type="number" name="qty" step="1" min="1">
                 </label>
             </div>
-            <div data-stock-qty-source>
-                <label>Sa lokacije *
-                    <select name="from_location" data-stock-source-select>
-                        {% for loc in locations %}
-                        <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
-                        {% endfor %}
-                    </select>
-                </label>
+            <div data-stock-qty-source class="stock-full">
+                <div class="stock-form-grid cols-2">
+                    <label>Sa lokacije *
+                        <select name="from_kind" data-stock-kind-select data-stock-kind-target="from_id" required>
+                            <option value="warehouse">Magacin / vozilo</option>
+                            <option value="employee">Zaposleni / spoljni saradnik</option>
+                        </select>
+                    </label>
+                    <label>Iz magacina / od osobe *
+                        <select name="from_id" id="from_id" required>
+                            {% for loc in locations %}
+                            <option value="{{ loc.id }}" data-kind="{{ loc.kind }}">{{ loc.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
             </div>
+            <label>Vrsta lokacije *
+                <select name="to_kind" data-stock-kind-select data-stock-kind-target="to_id" required>
+                    <option value="warehouse">Magacin / vozilo</option>
+                    <option value="employee">Zaposleni / spoljni saradnik</option>
+                </select>
+            </label>
             <label>Na lokaciju *
-                <select name="to_location" required>
+                <select name="to_id" id="to_id" required>
                     {% for loc in locations %}
-                    <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                    <option value="{{ loc.id }}" data-kind="{{ loc.kind }}">{{ loc.label }}</option>
                     {% endfor %}
                 </select>
             </label>

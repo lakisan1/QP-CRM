@@ -79,6 +79,7 @@ def test_new_tabs_and_empty_forms_render():
         "/warehouse/", "/warehouse/manager/unpaid",
         "/warehouse/worker/", "/warehouse/worker/stock",
         "/warehouse/worker/in/new", "/warehouse/worker/import/existing",
+        "/warehouse/worker/stock/units",
         "/warehouse/worker/return", "/warehouse/worker/return/unit",
         "/warehouse/worker/return/qty", "/warehouse/worker/deliver",
         "/warehouse/worker/transfer",
@@ -473,8 +474,10 @@ def test_worker_unified_delivery_and_transfer_choose_by_product_regime():
             "_csrf_token": token,
             "product_id": transfer_product,
             "qty": "1",
-            "from_location": f"warehouse:{warehouse}",
-            "to_location": f"employee:{employee}",
+            "from_kind": "warehouse",
+            "from_id": str(warehouse),
+            "to_kind": "employee",
+            "to_id": str(employee),
         },
         follow_redirects=False,
     )
@@ -606,3 +609,13 @@ def test_worker_return_page_requires_customer_before_products():
         f"/warehouse/worker/return?customer_contact_id={customer}").get_data(as_text=True)
     assert "data-stock-regime-form" in with_customer
     assert f"customer_id={customer}" in with_customer
+
+
+def test_worker_transfer_separates_warehouse_and_employee_choices():
+    client = _client()
+    html = client.get("/warehouse/worker/transfer").get_data(as_text=True)
+    assert 'data-stock-kind-select' in html
+    assert 'name="from_kind"' in html
+    assert 'name="to_kind"' in html
+    assert 'Magacin / vozilo' in html
+    assert 'Zaposleni / spoljni saradnik' in html
