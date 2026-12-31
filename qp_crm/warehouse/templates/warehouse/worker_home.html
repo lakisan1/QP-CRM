@@ -50,30 +50,7 @@
         <a class="btn btn-primary" href="{{ url_for('warehouse.worker_deliver') }}">Isporuka kupcu</a>
     </div>
 
-    <div style="margin-top:18px;">
-        <h3>Spremno za isporuku</h3>
-        <table class="stock-table">
-            <thead><tr><th>Kupac</th><th>Proizvod</th><th>Još za isporuku</th><th></th></tr></thead>
-            <tbody>
-            {% for o in obligations %}
-                <tr>
-                    <td>{{ o.customer_name or '' }}</td>
-                    <td>{{ o.product_name or '' }}</td>
-                    <td>{{ '%g'|format(o.remaining) }}</td>
-                    <td>
-                        {% if o.tracking_regime == 'serialized' %}
-                        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_unit', obligation_id=o.id) }}">Isporuci</a>
-                        {% else %}
-                        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_deliver_qty', obligation_id=o.id) }}">Isporuci</a>
-                        {% endif %}
-                    </td>
-                </tr>
-            {% else %}
-                <tr><td colspan="4" class="stock-muted">Nema otvorenih zaduženja.</td></tr>
-            {% endfor %}
-            </tbody>
-        </table>
-    </div>
+
 </div>
 
 <div class="card">

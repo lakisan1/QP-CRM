@@ -97,6 +97,7 @@ def test_new_tabs_and_empty_forms_render():
             assert "Povrat od kupca" in body
             assert "Isporuka kupcu" in body
             assert "Premeštanje" in body
+            assert "Spremno za isporuku" not in body
 
 
 def test_worker_new_stock_and_manager_product_detail():
@@ -477,3 +478,47 @@ def test_worker_unified_delivery_and_transfer_choose_by_product_regime():
     )
     assert stock.quantity_balance(transfer_product, "warehouse", warehouse) == 3
     assert stock.quantity_balance(transfer_product, "employee", employee) == 1
+
+
+def test_worker_serial_datalist_and_units_suggestions_for_selected_product():
+    client = _client()
+    product = _product("serialized")
+    warehouse = _warehouse()
+    ok, unit_id = stock.create_unit(
+        product, "UI-SERIAL-SUGGEST-1", "warehouse", warehouse)
+    assert ok, unit_id
+    page = client.get("/warehouse/worker/deliver").get_data(as_text=True)
+    assert 'list="deliver-serial-list"' in page
+    assert "api/stock/units" in page
+    units = client.get(
+        f"/warehouse/api/stock/units?product_id={product}").get_json()["items"]
+    serials = {item["serial_number"] for item in units}
+    assert "UI-SERIAL-SUGGEST-1" in serials
+
+
+def test_worker_unified_delivery_links_existing_obligation():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI AUTO LINK CUSTOMER")
+    product = _product("qty")
+    token = csrf_token_for(client)
+    ok, message = stock.add_quantity_stock(product, 4, "warehouse", warehouse)
+    assert ok, message
+    ok, obligation_id = stock.create_obligation(product, 5, customer)
+    assert ok, obligation_id
+    client.post(
+        "/warehouse/worker/deliver",
+        data={
+            "_csrf_token": token,
+            "product_id": product,
+            "qty": "2",
+            "location": f"warehouse:{warehouse}",
+            "customer_contact_id": customer,
+            "contact_location_id": "0",
+        },
+        follow_redirects=False,
+    )
+    rows = stock.list_obligations(product_id=product, customer_id=customer)
+    assert len(rows) == 1
+    assert rows[0]["id"] == obligation_id
+    assert rows[0]["delivered_qty"] == 2

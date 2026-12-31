@@ -128,6 +128,24 @@
             var serialInput = form.querySelector('input[name="serial_number"]');
             var qtyInput = form.querySelector('input[name="qty"]');
             var sourceSelect = form.querySelector('select[data-stock-source-select]');
+            var serialList = serialInput && serialInput.list ? serialInput.list : null;
+            var serialListUrl = serialInput ? serialInput.dataset.stockSerialListUrl : '';
+            function loadSerials(productId) {
+                if (!serialList) return;
+                serialList.innerHTML = '';
+                if (!serialListUrl || !productId) return;
+                fetch(serialListUrl + '?product_id=' + encodeURIComponent(productId))
+                    .then(function (response) { return response.ok ? response.json() : {items: []}; })
+                    .then(function (json) {
+                        (json.items || []).forEach(function (item) {
+                            var option = document.createElement('option');
+                            option.value = item.serial_number;
+                            if (item.location_name) option.label = item.location_name;
+                            serialList.appendChild(option);
+                        });
+                    })
+                    .catch(function () {});
+            }
             function sync(regime) {
                 var serialized = regime === 'serialized';
                 var qty = regime === 'qty';
@@ -140,7 +158,15 @@
             }
             document.addEventListener('stock:product-change', function (event) {
                 if (event.target !== productSelect) return;
-                sync(event.detail ? event.detail.tracking_regime : null);
+                var regime = event.detail ? event.detail.tracking_regime : null;
+                if (serialInput) serialInput.value = '';
+                if (qtyInput) qtyInput.value = '';
+                sync(regime);
+                if (regime === 'serialized') {
+                    loadSerials(productSelect.value);
+                } else if (serialList) {
+                    serialList.innerHTML = '';
+                }
             });
             sync(null);
         });

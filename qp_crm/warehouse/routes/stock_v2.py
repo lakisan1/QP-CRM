@@ -100,6 +100,26 @@ def _sites(customer_id):
     return contact_service.location_choices(customer_id) if customer_id else []
 
 
+def _auto_delivery_obligation(product_id, customer_id, qty):
+    """Oldest open obligation for this product/customer that can cover qty.
+
+    Worker delivery no longer has a separate "Spremno za isporuku" table;
+    this keeps a normal delivery tied to the existing customer obligation
+    when one is available, and falls back to an ad-hoc (new) obligation.
+    """
+    if not product_id or not customer_id or not qty:
+        return None
+    try:
+        need = float(qty)
+    except (TypeError, ValueError):
+        return None
+    for obligation in reversed(stock.list_obligations(
+            product_id=product_id, customer_id=customer_id, open_only=True)):
+        if float(obligation["remaining"]) >= need - 1e-9:
+            return obligation["id"]
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Menadžer
 # ---------------------------------------------------------------------------
@@ -352,7 +372,6 @@ def worker_home():
     return render_template(
         "warehouse/worker_home.html",
         orders=stock.list_orders(open_only=True),
-        obligations=stock.list_obligations(open_only=True),
     )
 
 
@@ -497,16 +516,22 @@ def worker_deliver():
             if unit["product_id"] != product["id"]:
                 flash("Serijski broj pripada drugom proizvodu.", "error")
                 return redirect(url_for("warehouse.worker_deliver"))
+            obligation_id = _auto_delivery_obligation(
+                product["id"], customer, 1)
             ok, result = stock.deliver_unit(
-                unit["id"], customer, site, note=note, moved_by=_user_id())
+                unit["id"], customer, site, obligation_id=obligation_id,
+                note=note, moved_by=_user_id())
         else:
             kind, loc_id = _parse_location(request.form.get("location"))
             if not kind:
                 flash("Izaberi izvornu lokaciju.", "error")
                 return redirect(url_for("warehouse.worker_deliver"))
+            obligation_id = _auto_delivery_obligation(
+                product["id"], customer, request.form.get("qty"))
             ok, result = stock.deliver_quantity(
                 product["id"], request.form.get("qty"), kind, loc_id,
-                customer, site, note=note, moved_by=_user_id())
+                customer, site, obligation_id=obligation_id,
+                note=note, moved_by=_user_id())
         flash(("Roba je isporučena." if ok else str(result)),
               "success" if ok else "error")
         if ok:
@@ -848,6 +873,22 @@ def api_stock_products():
         limit=max(1, min(limit, 50)),
     )
     return jsonify({"items": rows})
+
+
+@bp.route("/api/stock/units")
+def api_stock_units():
+    """In-stock serial numbers for one serialized product."""
+    product_id = _parse_id(request.args.get("product_id"))
+    if not product_id:
+        return jsonify({"items": []})
+    units = stock.list_units(product_id=product_id, status="in_stock", limit=200)
+    return jsonify({"items": [
+        {
+            "serial_number": u["serial_number"],
+            "location_name": u.get("location_name"),
+        }
+        for u in units
+    ]})
 
 
 @bp.route("/api/stock/unit")

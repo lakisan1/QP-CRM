@@ -19,10 +19,12 @@
             </label>
             <div data-stock-serial-box>
                 <label>Serijski broj *
-                    <input type="text" name="serial_number"
+                    <input type="text" name="serial_number" list="transfer-serial-list"
                            data-stock-serial data-stock-serial-url="{{ url_for('warehouse.api_stock_unit') }}"
+                           data-stock-serial-list-url="{{ url_for('warehouse.api_stock_units') }}"
                            data-stock-serial-target="#transfer-serial-hint">
                     <div id="transfer-serial-hint" class="stock-serial-hint"></div>
+                    <datalist id="transfer-serial-list"></datalist>
                 </label>
             </div>
             <div data-stock-qty-box>

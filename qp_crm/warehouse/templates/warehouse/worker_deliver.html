@@ -5,7 +5,7 @@
 <div class="stock-head">
     <div>
         <h1>Isporuka kupcu</h1>
-        <div class="stock-muted">Pretraži proizvod koji je na stanju. Za serijski proizvod unesi S/N, za količinski količinu i izvornu lokaciju.</div>
+        <div class="stock-muted">Pretraži proizvod koji je na stanju. Za serijski proizvod unesi S/N, za količinski količinu i izvornu lokaciju. Ako kupac ima otvoreno zaduženje za taj proizvod, isporuka se vezuje za najstarije takvo zaduženje.</div>
     </div>
 </div>
 {{ worker_tabs() }}
@@ -19,10 +19,12 @@
             </label>
             <div data-stock-serial-box>
                 <label>Serijski broj *
-                    <input type="text" name="serial_number"
+                    <input type="text" name="serial_number" list="deliver-serial-list"
                            data-stock-serial data-stock-serial-url="{{ url_for('warehouse.api_stock_unit') }}"
+                           data-stock-serial-list-url="{{ url_for('warehouse.api_stock_units') }}"
                            data-stock-serial-target="#deliver-serial-hint">
                     <div id="deliver-serial-hint" class="stock-serial-hint"></div>
+                    <datalist id="deliver-serial-list"></datalist>
                 </label>
             </div>
             <div data-stock-qty-box>
