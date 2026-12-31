@@ -6,13 +6,11 @@
         <h1>Servis</h1>
         <div class="stock-muted">Uređaji koji su trenutno na servisu kod nas. Uređaj šalješ na servis kroz Povrat od kupca; trajni i količinski povrat su takođe tamo.</div>
     </div>
-    <div class="stock-actions" style="margin-top:0;">
-        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_return') }}">Povrat od kupca</a>
-    </div>
 </div>
 <div class="stock-actions" style="margin-top:12px;">
     <a class="btn btn-secondary" target="_blank" rel="noopener"
        href="{{ url_for('warehouse.service_print') }}">Štampaj PDF</a>
+    <a class="btn btn-primary" href="{{ url_for('warehouse.worker_return') }}">Povrat od kupca</a>
 </div>
 
 <div class="stock-section">
