@@ -1,0 +1,43 @@
+<div id="live-results">
+    <div class="stock-section">
+        <h2>Zauzeto po proizvodu</h2>
+        <table class="stock-table">
+            <thead><tr><th>Proizvod</th><th>Zaduženo</th><th>Na stanju</th></tr></thead>
+            <tbody>
+            {% for p in reserved %}
+                <tr><td>{{ p.name }}</td><td>{{ '%g'|format(p.obligations) }}</td><td>{{ '%g'|format(p.stock) }}</td></tr>
+            {% else %}
+                <tr><td colspan="3" class="stock-muted">Nema zaduženja.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="stock-section">
+        <h2>Uređaji</h2>
+        <table class="stock-table">
+            <thead><tr><th>S/N</th><th>Proizvod</th><th>Lokacija</th></tr></thead>
+            <tbody>
+            {% for u in units %}
+                <tr><td>{{ u.serial_number }}</td><td>{{ u.product_name or '' }}</td><td>{{ u.location_name or '—' }}</td></tr>
+            {% else %}
+                <tr><td colspan="3" class="stock-muted">Nema uređaja na stanju.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="stock-section">
+        <h2>Količinske stavke</h2>
+        <table class="stock-table">
+            <thead><tr><th>Proizvod</th><th>Lokacija</th><th>Količina</th></tr></thead>
+            <tbody>
+            {% for b in balances %}
+                <tr><td>{{ b.product_name or '' }}</td><td>{{ b.location_name or '—' }}</td><td>{{ '%g'|format(b.qty) }}</td></tr>
+            {% else %}
+                <tr><td colspan="3" class="stock-muted">Nema količinskih stavki.</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>

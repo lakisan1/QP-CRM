@@ -395,7 +395,10 @@ def worker_home():
 def worker_stock():
     raw_location = request.args.get("location") or ""
     kind, loc_id = _parse_location(raw_location)
-    query = (request.args.get("q") or "").strip()
+    raw_search = request.args.get("search")
+    if raw_search is None:
+        raw_search = request.args.get("q") or ""
+    query = raw_search.strip()
     units = stock.list_units(
         status="in_stock", location_kind=kind, location_id=loc_id, limit=1000)
     balances = stock.list_balances(location_kind=kind, location_id=loc_id)
@@ -408,42 +411,16 @@ def worker_stock():
         balances = [b for b in balances if needle in (b.get("product_name") or "").casefold()]
         reserved = [p for p in reserved if needle in (p.get("name") or "").casefold()
                     or needle in (p.get("brand") or "").casefold()]
-    return render_template(
-        "warehouse/worker_stock.html",
-        units=units, balances=balances, reserved=reserved,
-        locations=stock.list_internal_locations(),
-        selected_location=raw_location, query=query,
-    )
+    context = {
+        "units": units, "balances": balances, "reserved": reserved,
+        "locations": stock.list_internal_locations(),
+        "selected_location": raw_location, "query": query,
+    }
+    if request.args.get("partial") == "1":
+        return render_template("warehouse/_worker_stock_results.html",
+                               **context)
+    return render_template("warehouse/worker_stock.html", **context)
 
-
-@bp.route("/worker/stock/units")
-def worker_stock_units():
-    """Separate serialized-device stock page, with search and pagination."""
-    raw_location = request.args.get("location") or ""
-    kind, loc_id = _parse_location(raw_location)
-    query = (request.args.get("q") or "").strip()
-    page = max(1, request.args.get("page", 1, type=int))
-    per_page = _items_per_page()
-    units, total = stock.list_units(
-        status="in_stock", location_kind=kind, location_id=loc_id,
-        search=query, limit=per_page, offset=(page - 1) * per_page,
-        with_total=True,
-    )
-    total_pages = math.ceil(total / per_page) if total else 1
-    if page > total_pages:
-        page = total_pages
-        units, total = stock.list_units(
-            status="in_stock", location_kind=kind, location_id=loc_id,
-            search=query, limit=per_page, offset=(page - 1) * per_page,
-            with_total=True,
-        )
-    return render_template(
-        "warehouse/worker_stock_units.html",
-        units=units, total_count=total,
-        locations=stock.list_internal_locations(),
-        selected_location=raw_location, query=query,
-        current_page=page, total_pages=total_pages,
-    )
 
 
 @bp.route("/worker/in/new", methods=("GET", "POST"))

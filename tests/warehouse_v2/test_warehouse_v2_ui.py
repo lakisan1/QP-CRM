@@ -79,7 +79,6 @@ def test_new_tabs_and_empty_forms_render():
         "/warehouse/", "/warehouse/manager/unpaid",
         "/warehouse/worker/", "/warehouse/worker/stock",
         "/warehouse/worker/in/new", "/warehouse/worker/import/existing",
-        "/warehouse/worker/stock/units",
         "/warehouse/worker/return", "/warehouse/worker/return/unit",
         "/warehouse/worker/return/qty", "/warehouse/worker/deliver",
         "/warehouse/worker/transfer",
@@ -619,3 +618,20 @@ def test_worker_transfer_separates_warehouse_and_employee_choices():
     assert 'name="to_kind"' in html
     assert 'Magacin / vozilo' in html
     assert 'Zaposleni / spoljni saradnik' in html
+
+
+def test_worker_stock_uses_live_search_and_auto_location_filter():
+    client = _client()
+    page = client.get("/warehouse/worker/stock").get_data(as_text=True)
+    assert "Filtriraj" not in page
+    assert 'name="search"' in page
+    assert 'data-live-search="1"' in page
+    assert 'name="location"' in page
+    assert 'onchange="this.form.submit()"' in page
+    assert "/warehouse/worker/stock/units" not in page
+    partial = client.get(
+        "/warehouse/worker/stock?partial=1&search=DEMO")
+    assert partial.status_code == 200
+    fragment = partial.get_data(as_text=True)
+    assert "<html" not in fragment
+    assert 'id="live-results"' in fragment

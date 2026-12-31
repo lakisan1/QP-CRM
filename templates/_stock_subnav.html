@@ -10,15 +10,7 @@
 <div class="stat-chips stock-subtabs">
     <a class="stat-chip {{ 'active' if request.endpoint != 'warehouse.worker_stock' }}"
        href="{{ url_for('warehouse.worker_home') }}">Ulaz / Izlaz</a>
-    <a class="stat-chip {{ 'active' if request.endpoint in ('warehouse.worker_stock', 'warehouse.worker_stock_units') }}"
-       href="{{ url_for('warehouse.worker_stock') }}">Stanje</a>
-</div>
-{%- endmacro %}
-{% macro stock_tabs() -%}
-<div class="stat-chips stock-subtabs">
     <a class="stat-chip {{ 'active' if request.endpoint == 'warehouse.worker_stock' }}"
-       href="{{ url_for('warehouse.worker_stock') }}">Sve</a>
-    <a class="stat-chip {{ 'active' if request.endpoint == 'warehouse.worker_stock_units' }}"
-       href="{{ url_for('warehouse.worker_stock_units') }}">Uređaji</a>
+       href="{{ url_for('warehouse.worker_stock') }}">Stanje</a>
 </div>
 {%- endmacro %}

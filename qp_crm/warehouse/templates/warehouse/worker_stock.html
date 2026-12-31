@@ -1,7 +1,7 @@
 {% extends "warehouse/stock_base.html" %}
 {% block title %}Stanje — Magacioner{% endblock %}
 {% block content %}
-{% from '_stock_subnav.html' import worker_tabs, stock_tabs with context %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
 <div class="stock-head">
     <div>
         <h1>Stanje</h1>
@@ -9,11 +9,10 @@
     </div>
 </div>
 {{ worker_tabs() }}
-{{ stock_tabs() }}
 <div class="card">
     <form method="get" action="{{ url_for('warehouse.worker_stock') }}" class="filter-row">
         <label>Lokacija
-            <select name="location">
+            <select name="location" onchange="this.form.submit()">
                 <option value="">Sve lokacije</option>
                 {% for loc in locations %}
                 {% set value = loc.kind ~ ':' ~ loc.id %}
@@ -22,52 +21,16 @@
             </select>
         </label>
         <label>Pretraga
-            <input type="text" name="q" value="{{ query }}" placeholder="S/N ili proizvod">
+            <input type="text" name="search" value="{{ query }}"
+                   placeholder="S/N ili proizvod"
+                   onchange="this.form.submit()"
+                   data-live-search="1"
+                   data-live-results="#live-results"
+                   autocomplete="off">
         </label>
-        <button class="btn btn-primary" type="submit">Filtriraj</button>
-        {% if selected_location or query %}<a class="btn btn-secondary" href="{{ url_for('warehouse.worker_stock') }}">Reset</a>{% endif %}
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_stock') }}">Reset filtera</a>
     </form>
 </div>
 
-<div class="stock-section">
-    <h2>Zauzeto po proizvodu</h2>
-    <table class="stock-table">
-        <thead><tr><th>Proizvod</th><th>Zaduženo</th><th>Na stanju</th></tr></thead>
-        <tbody>
-        {% for p in reserved %}
-            <tr><td>{{ p.name }}</td><td>{{ '%g'|format(p.obligations) }}</td><td>{{ '%g'|format(p.stock) }}</td></tr>
-        {% else %}
-            <tr><td colspan="3" class="stock-muted">Nema zaduženja.</td></tr>
-        {% endfor %}
-        </tbody>
-    </table>
-</div>
-
-<div class="stock-section">
-    <h2>Uređaji</h2>
-    <table class="stock-table">
-        <thead><tr><th>S/N</th><th>Proizvod</th><th>Lokacija</th></tr></thead>
-        <tbody>
-        {% for u in units %}
-            <tr><td>{{ u.serial_number }}</td><td>{{ u.product_name or '' }}</td><td>{{ u.location_name or '—' }}</td></tr>
-        {% else %}
-            <tr><td colspan="3" class="stock-muted">Nema uređaja na stanju.</td></tr>
-        {% endfor %}
-        </tbody>
-    </table>
-</div>
-
-<div class="stock-section">
-    <h2>Količinske stavke</h2>
-    <table class="stock-table">
-        <thead><tr><th>Proizvod</th><th>Lokacija</th><th>Količina</th></tr></thead>
-        <tbody>
-        {% for b in balances %}
-            <tr><td>{{ b.product_name or '' }}</td><td>{{ b.location_name or '—' }}</td><td>{{ '%g'|format(b.qty) }}</td></tr>
-        {% else %}
-            <tr><td colspan="3" class="stock-muted">Nema količinskih stavki.</td></tr>
-        {% endfor %}
-        </tbody>
-    </table>
-</div>
+{% include 'warehouse/_worker_stock_results.html' %}
 {% endblock %}
