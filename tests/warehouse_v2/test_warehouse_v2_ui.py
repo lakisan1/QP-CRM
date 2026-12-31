@@ -31,14 +31,15 @@ def _product(regime):
         conn.close()
 
 
-def _catalog_product(name, item_type, status, tracking_regime):
+def _catalog_product(name, item_type, status, tracking_regime,
+                     brand="TestBrand", category="TestCat"):
     conn = get_db()
     try:
         cur = conn.cursor()
         cur.execute(
             "INSERT INTO products (name, item_type, brand, category, "
-            "tracking_regime, status) VALUES (?, ?, 'TestBrand', 'TestCat', ?, ?);",
-            (name, item_type, tracking_regime, status),
+            "tracking_regime, status) VALUES (?, ?, ?, ?, ?, ?);",
+            (name, item_type, brand, category, tracking_regime, status),
         )
         pid = cur.lastrowid
         conn.commit()
@@ -632,6 +633,8 @@ def test_worker_stock_uses_live_search_and_auto_location_filter():
     assert 'name="search"' in page
     assert 'name="sn"' in page
     assert 'name="location"' in page
+    assert 'name="brand"' in page
+    assert 'name="category"' in page
     assert 'data-live-search="1"' not in page
     assert "Zauzeto po proizvodu" not in page
     assert "/warehouse/worker/stock/units" not in page
@@ -683,3 +686,31 @@ def test_worker_incoming_orders_sort_by_expected_and_start_collapsed():
     assert 'id="open-orders" open' not in body
     assert body.index("ZZORDER") != -1
     assert body.index("Early") < body.index("Late")
+
+
+def test_worker_stock_brand_and_category_filters():
+    client = _client()
+    warehouse = _warehouse()
+    suffix = next(_SEQ)
+    brand_a = f"ZZBrand{suffix}A"
+    brand_b = f"ZZBrand{suffix}B"
+    category_a = f"ZZCategory{suffix}A"
+    category_b = f"ZZCategory{suffix}B"
+    product_a = _catalog_product(
+        f"ZZSTOCKFILTER {suffix} A", "deo", "aktivan", "qty",
+        brand=brand_a, category=category_a)
+    product_b = _catalog_product(
+        f"ZZSTOCKFILTER {suffix} B", "deo", "aktivan", "qty",
+        brand=brand_b, category=category_b)
+    assert stock.add_quantity_stock(product_a, 2, "warehouse", warehouse)[0]
+    assert stock.add_quantity_stock(product_b, 2, "warehouse", warehouse)[0]
+
+    page = client.get(
+        f"/warehouse/worker/stock?brand={brand_a}").get_data(as_text=True)
+    assert f"ZZSTOCKFILTER {suffix} A" in page
+    assert f"ZZSTOCKFILTER {suffix} B" not in page
+
+    page = client.get(
+        f"/warehouse/worker/stock?category={category_b}").get_data(as_text=True)
+    assert f"ZZSTOCKFILTER {suffix} B" in page
+    assert f"ZZSTOCKFILTER {suffix} A" not in page

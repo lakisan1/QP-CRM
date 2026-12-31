@@ -10,7 +10,8 @@
 </div>
 {{ worker_tabs() }}
 <div class="card">
-    <form id="stock-filter-form" method="get" action="{{ url_for('warehouse.worker_stock') }}" class="filter-row">
+    <form id="stock-filter-form" method="get" action="{{ url_for('warehouse.worker_stock') }}">
+        <div class="filter-row">
         <label>Proizvod
             <input type="text" name="search" value="{{ query }}"
                    placeholder="Naziv, šifra, alias"
@@ -21,6 +22,24 @@
                    placeholder="Serijski broj"
                    autocomplete="off">
         </label>
+        <label>Brend
+            <select name="brand" class="searchable-select" onchange="this.form.submit()">
+                <option value="">-- svi brendovi --</option>
+                {% for b in brand_options %}
+                <option value="{{ b }}" {{ 'selected' if brand_filter == b }}>{{ b }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Kategorija
+            <select name="category" class="searchable-select" onchange="this.form.submit()">
+                <option value="">-- sve kategorije --</option>
+                {% for c in category_options %}
+                <option value="{{ c }}" {{ 'selected' if category_filter == c }}>{{ c }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        </div>
+        <div class="filter-row" style="margin-top:10px;">
         <label>Lokacija
             <select name="location">
                 <option value="">Sve lokacije</option>
@@ -31,6 +50,7 @@
             </select>
         </label>
         <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_stock') }}">Reset filtera</a>
+        </div>
     </form>
 </div>
 

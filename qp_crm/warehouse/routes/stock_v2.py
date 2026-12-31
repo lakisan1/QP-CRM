@@ -401,6 +401,11 @@ def worker_stock():
         raw_search = request.args.get("q") or ""
     query = raw_search.strip()
     serial_query = (request.args.get("sn") or "").strip()
+    brand = (request.args.get("brand") or "").strip()
+    category = (request.args.get("category") or "").strip()
+    brand_options, category_options, brand, category = (
+        stock.list_stock_product_filter_options(brand, category)
+    )
 
     units = stock.list_units(
         status="in_stock", location_kind=kind, location_id=loc_id, limit=5000)
@@ -408,9 +413,10 @@ def worker_stock():
 
     # Product search uses the manager's name/alias/code matching. A serial
     # query is a separate, narrower lookup and is only meaningful for units.
-    if query:
+    if query or brand or category:
         matches = stock.list_stock_products(
-            search=query, include_empty=True, limit=5000)
+            search=query, brand=brand, category=category,
+            include_empty=True, limit=5000)
         product_ids = {p["id"] for p in matches}
         units = [u for u in units if u["product_id"] in product_ids]
         balances = [b for b in balances if b["product_id"] in product_ids]
@@ -459,6 +465,10 @@ def worker_stock():
         "selected_location": raw_location,
         "query": query,
         "serial_query": serial_query,
+        "brand_options": brand_options,
+        "category_options": category_options,
+        "brand_filter": brand,
+        "category_filter": category,
     }
     if request.args.get("partial") == "1":
         return render_template("warehouse/_worker_stock_results.html",
