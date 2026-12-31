@@ -255,7 +255,8 @@ def test_contact_stock_card_and_contact_merge_keep_stock_references():
     ok, _ = stock.deliver_unit(unit_id, drop, 0)
     assert ok
     html = client.get(f"/contacts/contacts/{drop}").get_data(as_text=True)
-    assert "Vrati nama" in html
+    assert "Vrati nama" not in html
+    assert "Na servis" not in html
     assert "UI-CONTACT-MERGE-1" in html
 
     ok, _ = contact_service.merge_contacts(keep, drop)
@@ -281,7 +282,7 @@ def test_contact_quantity_return_reduces_obligation_and_returns_to_stock():
         obligation_id=obligation_id)
     assert ok, message
     html = client.get(f"/contacts/contacts/{customer}").get_data(as_text=True)
-    assert "Vrati količinu" in html
+    assert "Vrati količinu" not in html
     token = csrf_token_for(client)
     response = client.post(
         "/warehouse/service/quantity/return",

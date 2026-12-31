@@ -209,9 +209,7 @@ def view_contact(contact_id):
     stock_obligations = []
     stock_employee_units = []
     stock_employee_balances = []
-    stock_locations = []
     if can_warehouse:
-        stock_locations = stock_service.list_internal_locations()
         if "client" in roles:
             stock_units_at_customer = stock_service.list_units(
                 location_kind="customer", location_id=contact_id, limit=500)
@@ -241,7 +239,6 @@ def view_contact(contact_id):
         countries=get_country_list(),
         can_delete=not any(delete_blockers.values()),
         can_warehouse=can_warehouse,
-        stock_locations=stock_locations,
         stock_units_at_customer=stock_units_at_customer,
         stock_units_service=stock_units_service,
         stock_obligations=stock_obligations,

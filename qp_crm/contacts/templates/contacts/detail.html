@@ -163,28 +163,12 @@
     {% if stock_units_at_customer %}
     <h3>Uređaji kod kupca</h3>
     <table class="larg-table">
-        <tr><th>Serijski broj</th><th>Proizvod</th><th>Status</th><th>Vrati nama</th></tr>
+        <tr><th>Serijski broj</th><th>Proizvod</th><th>Status</th></tr>
         {% for u in stock_units_at_customer %}
         <tr>
             <td>{{ u.serial_number }}</td>
             <td>{{ u.product_name or '' }}</td>
             <td>{{ stock_unit_status_labels.get(u.status, u.status) }}</td>
-            <td>
-                {% if stock_locations %}
-                <form method="post" action="{{ url_for('warehouse.service_return', unit_id=u.id) }}"
-                      style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="next" value="{{ url_for('contacts.view_contact', contact_id=contact.id) }}">
-                    <select name="location" required style="min-width:130px;">
-                        {% for loc in stock_locations %}
-                        <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
-                        {% endfor %}
-                    </select>
-                    <button class="btn btn-sm btn-warning" type="submit" name="action" value="permanent">Vrati nama</button>
-                    <button class="btn btn-sm btn-secondary" type="submit" name="action" value="service">Na servis</button>
-                </form>
-                {% else %}—{% endif %}
-            </td>
         </tr>
         {% endfor %}
     </table>
@@ -206,7 +190,7 @@
     {% if stock_obligations %}
     <h3>Zaduženja i količinske isporuke</h3>
     <table class="larg-table">
-        <tr><th>Proizvod</th><th>Količina</th><th>Isporučeno</th><th>Preostalo</th><th>Stanje</th><th>Plaćanje</th><th>Povrat</th></tr>
+        <tr><th>Proizvod</th><th>Količina</th><th>Isporučeno</th><th>Preostalo</th><th>Stanje</th><th>Plaćanje</th></tr>
         {% for o in stock_obligations %}
         <tr>
             <td>{{ o.product_name or '' }}</td>
@@ -215,27 +199,6 @@
             <td>{{ '%g'|format(o.remaining) }}</td>
             <td>{{ stock_obligation_state_labels.get(o.state, o.state) }}</td>
             <td>{{ payment_pill(o.payment_status, payment_status_labels) }}</td>
-            <td>
-                {% if o.tracking_regime == 'qty' and o.delivered_qty > 0 and stock_locations %}
-                <form method="post" action="{{ url_for('warehouse.service_return_quantity') }}"
-                      style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="next" value="{{ url_for('contacts.view_contact', contact_id=contact.id) }}">
-                    <input type="hidden" name="obligation_id" value="{{ o.id }}">
-                    <input type="hidden" name="product_id" value="{{ o.product_id }}">
-                    <input type="hidden" name="customer_contact_id" value="{{ contact.id }}">
-                    <input type="number" name="qty" step="1" min="1"
-                           max="{{ '%g'|format(o.delivered_qty) }}"
-                           value="{{ '%g'|format(o.delivered_qty) }}" required style="width:80px;">
-                    <select name="location" required style="min-width:130px;">
-                        {% for loc in stock_locations %}
-                        <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
-                        {% endfor %}
-                    </select>
-                    <button class="btn btn-sm btn-warning" type="submit">Vrati količinu</button>
-                </form>
-                {% else %}—{% endif %}
-            </td>
         </tr>
         {% endfor %}
     </table>
