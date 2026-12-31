@@ -886,8 +886,11 @@ def worker_transfer_qty():
 
 @bp.route("/service/")
 def service_home():
-    at_customer = [u for u in stock.list_units(location_kind="customer", limit=500)
-                   if u["status"] in ("delivered", "loaned", "test_demo")]
+    # Service is meaningful only for delivered customer-owned devices; loaned
+    # and test/demo units can only be permanently returned, not serviced.
+    at_customer = [u for u in stock.list_units(
+        status="delivered", location_kind="customer", limit=500)
+        if u["owner_contact_id"]]
     at_us = stock.list_units(status="in_service", limit=500)
     return render_template(
         "warehouse/service.html", at_customer=at_customer, at_us=at_us,

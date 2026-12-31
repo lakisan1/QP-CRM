@@ -4,44 +4,15 @@
 <div class="stock-head">
     <div>
         <h1>Servis</h1>
-        <div class="stock-muted">Uređaji kod kupca i uređaji koji su vraćeni nama na servis.</div>
+        <div class="stock-muted">Uređaji koji su trenutno na servisu kod nas i isporučeni uređaji kod kupca koji mogu da idu na servis. Trajni i količinski povrat su u Povrat od kupca.</div>
+    </div>
+    <div class="stock-actions" style="margin-top:0;">
+        <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_return') }}">Povrat od kupca</a>
     </div>
 </div>
+
 <div class="stock-section">
-    <h2>Kod kupca</h2>
-    <table class="stock-table">
-        <thead><tr><th>S/N</th><th>Proizvod</th><th>Kupac</th><th>Status</th><th>Povrat</th></tr></thead>
-        <tbody>
-        {% for u in at_customer %}
-            <tr>
-                <td>{{ u.serial_number }}</td>
-                <td>{{ u.product_name or '' }}</td>
-                <td>{{ u.owner_name or '' }}</td>
-                <td>{{ stock_unit_status_labels.get(u.status, u.status) }}</td>
-                <td>
-                    <form method="post" action="{{ url_for('warehouse.service_return', unit_id=u.id) }}" class="stock-inline-form">
-                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
-                        <select name="location" required>
-                            {% for loc in locations %}
-                            <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
-                            {% endfor %}
-                        </select>
-                        <select name="action">
-                            <option value="service">Na servis</option>
-                            <option value="permanent">Trajno nama</option>
-                        </select>
-                        <button class="btn btn-secondary" type="submit">Vrati</button>
-                    </form>
-                </td>
-            </tr>
-        {% else %}
-            <tr><td colspan="5" class="stock-muted">Nema uređaja kod kupca.</td></tr>
-        {% endfor %}
-        </tbody>
-    </table>
-</div>
-<div class="stock-section">
-    <h2>Kod nas na servisu</h2>
+    <h2>Kod nas na servisu <span class="stock-pill">{{ at_us|length }}</span></h2>
     <table class="stock-table">
         <thead><tr><th>S/N</th><th>Proizvod</th><th>Kupac</th><th>Lokacija</th><th></th></tr></thead>
         <tbody>
@@ -61,6 +32,36 @@
             </tr>
         {% else %}
             <tr><td colspan="5" class="stock-muted">Nema uređaja na servisu kod nas.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="stock-section">
+    <h2>Kod kupca — može na servis <span class="stock-pill">{{ at_customer|length }}</span></h2>
+    <table class="stock-table">
+        <thead><tr><th>S/N</th><th>Proizvod</th><th>Kupac</th><th>Na servis</th></tr></thead>
+        <tbody>
+        {% for u in at_customer %}
+            <tr>
+                <td>{{ u.serial_number }}</td>
+                <td>{{ u.product_name or '' }}</td>
+                <td>{{ u.owner_name or '' }}</td>
+                <td>
+                    <form method="post" action="{{ url_for('warehouse.service_return', unit_id=u.id) }}" class="stock-inline-form">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <select name="location" required>
+                            {% for loc in locations %}
+                            <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                            {% endfor %}
+                        </select>
+                        <input type="hidden" name="action" value="service">
+                        <button class="btn btn-primary" type="submit">Na servis</button>
+                    </form>
+                </td>
+            </tr>
+        {% else %}
+            <tr><td colspan="4" class="stock-muted">Nema isporučenih uređaja kod kupca koji mogu na servis.</td></tr>
         {% endfor %}
         </tbody>
     </table>

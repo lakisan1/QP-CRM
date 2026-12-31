@@ -5,7 +5,7 @@
 <div class="stock-head">
     <div>
         <h1>Povrat od kupca</h1>
-        <div class="stock-muted">Prvo izaberi kupca, zatim njegov proizvod. Serijski traži S/N; količinski traži količinu. Servis ostavlja kupca kao vlasnika, trajno vraća robu nama.</div>
+        <div class="stock-muted">Prvo izaberi kupca, zatim njegov proizvod. Kod serijskog uređaja biraš Servis (kupac ostaje vlasnik) ili Trajno (roba se vraća nama); količinski povrat je uvek trajan.</div>
     </div>
 </div>
 {{ worker_tabs() }}
@@ -49,13 +49,12 @@
                     <input type="number" name="qty" step="1" min="1">
                 </label>
             </div>
-            <div data-stock-return-type>
-                <label>Vrsta povrata *
-                    <select name="action">
-                        <option value="permanent">Trajno — roba se vraća nama</option>
-                        <option value="service">Servis — kupac ostaje vlasnik</option>
-                    </select>
-                </label>
+            <div data-stock-return-type class="stock-full">
+                <div class="stock-muted" style="margin-bottom:4px;">Vrsta povrata *</div>
+                <div class="stock-radio-row">
+                    <label><input type="radio" name="action" value="service"> Servis — kupac ostaje vlasnik</label>
+                    <label><input type="radio" name="action" value="permanent" checked> Trajno — roba se vraća nama</label>
+                </div>
             </div>
             <label>Na lokaciju *
                 <select name="location" required>
