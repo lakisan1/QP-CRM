@@ -125,27 +125,36 @@
             var serialBox = form.querySelector('[data-stock-serial-box]');
             var qtyBox = form.querySelector('[data-stock-qty-box]');
             var sourceBox = form.querySelector('[data-stock-qty-source]');
-            var serialInput = form.querySelector('input[name="serial_number"]');
+            var serialSelect = form.querySelector('select[data-stock-serial-select]');
+            var serialTom = serialSelect ? serialSelect._stockSerialTom : null;
             var qtyInput = form.querySelector('input[name="qty"]');
             var sourceSelect = form.querySelector('select[data-stock-source-select]');
             var customerBox = form.querySelector('[data-stock-qty-customer]');
             var returnTypeBox = form.querySelector('[data-stock-return-type]');
             var customerSelect = customerBox ? customerBox.querySelector('select') : null;
-            var serialList = serialInput && serialInput.list ? serialInput.list : null;
-            var serialListUrl = serialInput ? serialInput.dataset.stockSerialListUrl : '';
+            var serialValuesUrl = serialSelect ? serialSelect.dataset.stockSerialValuesUrl : '';
+            function clearSerials() {
+                if (!serialTom) return;
+                serialTom.clear();
+                serialTom.clearOptions();
+            }
             function loadSerials(productId) {
-                if (!serialList) return;
-                serialList.innerHTML = '';
-                if (!serialListUrl || !productId) return;
-                fetch(serialListUrl + '?product_id=' + encodeURIComponent(productId))
+                if (!serialSelect || !serialTom || !serialValuesUrl || !productId) return;
+                var url = serialValuesUrl + '?product_id=' + encodeURIComponent(productId);
+                fetch(url)
                     .then(function (response) { return response.ok ? response.json() : {items: []}; })
                     .then(function (json) {
+                        if (productSelect.value !== String(productId)) return;
+                        serialTom.clearOptions();
                         (json.items || []).forEach(function (item) {
-                            var option = document.createElement('option');
-                            option.value = item.serial_number;
-                            if (item.location_name) option.label = item.location_name;
-                            serialList.appendChild(option);
+                            serialTom.addOption({
+                                value: item.serial_number,
+                                text: item.serial_number +
+                                    (item.location_name ? ' — ' + item.location_name : '')
+                            });
                         });
+                        serialTom.refreshOptions(false);
+                        serialTom.clear();
                     })
                     .catch(function () {});
             }
@@ -158,23 +167,37 @@
                 if (customerBox) customerBox.style.display = qty ? '' : 'none';
                 if (returnTypeBox) returnTypeBox.style.display = serialized ? '' : 'none';
                 if (customerSelect) customerSelect.required = qty;
-                if (serialInput) serialInput.required = serialized;
+                if (serialSelect) serialSelect.required = serialized;
                 if (qtyInput) qtyInput.required = qty;
                 if (sourceSelect) sourceSelect.required = qty;
             }
             document.addEventListener('stock:product-change', function (event) {
                 if (event.target !== productSelect) return;
                 var regime = event.detail ? event.detail.tracking_regime : null;
-                if (serialInput) serialInput.value = '';
+                if (serialTom) serialTom.clear();
                 if (qtyInput) qtyInput.value = '';
                 sync(regime);
                 if (regime === 'serialized') {
                     loadSerials(productSelect.value);
-                } else if (serialList) {
-                    serialList.innerHTML = '';
+                } else {
+                    clearSerials();
                 }
             });
             sync(null);
+        });
+    }
+
+    function initSerialSelects() {
+        if (!window.TomSelect) return;
+        document.querySelectorAll('select[data-stock-serial-select]').forEach(function (el) {
+            if (el._stockSerialTom) return;
+            el._stockSerialTom = new TomSelect(el, {
+                create: false,
+                maxOptions: 200,
+                placeholder: '— izaberi S/N —',
+                allowEmptyOption: true,
+                sortField: {field: 'text', direction: 'asc'}
+            });
         });
     }
 
@@ -190,6 +213,7 @@
         initProductPickers();
         initContactPickers();
         initSerialLookups();
+        initSerialSelects();
         initRegimeForms();
         initSimpleSelects();
     });

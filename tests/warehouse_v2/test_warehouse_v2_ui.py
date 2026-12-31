@@ -490,7 +490,7 @@ def test_worker_serial_datalist_and_units_suggestions_for_selected_product():
         product, "UI-SERIAL-SUGGEST-1", "warehouse", warehouse)
     assert ok, unit_id
     page = client.get("/warehouse/worker/deliver").get_data(as_text=True)
-    assert 'list="deliver-serial-list"' in page
+    assert 'data-stock-serial-select' in page
     assert "api/stock/units" in page
     units = client.get(
         f"/warehouse/api/stock/units?product_id={product}").get_json()["items"]

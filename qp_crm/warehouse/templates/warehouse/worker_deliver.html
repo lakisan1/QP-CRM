@@ -19,12 +19,8 @@
             </label>
             <div data-stock-serial-box>
                 <label>Serijski broj *
-                    <input type="text" name="serial_number" list="deliver-serial-list"
-                           data-stock-serial data-stock-serial-url="{{ url_for('warehouse.api_stock_unit') }}"
-                           data-stock-serial-list-url="{{ url_for('warehouse.api_stock_units') }}"
-                           data-stock-serial-target="#deliver-serial-hint">
-                    <div id="deliver-serial-hint" class="stock-serial-hint"></div>
-                    <datalist id="deliver-serial-list"></datalist>
+                    <select name="serial_number" data-stock-serial-select
+                            data-stock-serial-values-url="{{ url_for('warehouse.api_stock_units') }}"></select>
                 </label>
             </div>
             <div data-stock-qty-box>
