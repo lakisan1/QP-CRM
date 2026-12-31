@@ -79,8 +79,9 @@ def test_new_tabs_and_empty_forms_render():
         "/warehouse/", "/warehouse/manager/unpaid",
         "/warehouse/worker/", "/warehouse/worker/stock",
         "/warehouse/worker/in/new", "/warehouse/worker/import/existing",
-        "/warehouse/worker/return/unit", "/warehouse/worker/return/qty",
-        "/warehouse/worker/deliver", "/warehouse/worker/transfer",
+        "/warehouse/worker/return", "/warehouse/worker/return/unit",
+        "/warehouse/worker/return/qty", "/warehouse/worker/deliver",
+        "/warehouse/worker/transfer",
         "/warehouse/worker/deliver/unit", "/warehouse/worker/deliver/qty",
         "/warehouse/worker/transfer/unit", "/warehouse/worker/transfer/qty",
         "/warehouse/service/",
@@ -91,6 +92,7 @@ def test_new_tabs_and_empty_forms_render():
         if path == "/warehouse/worker/":
             body = response.get_data(as_text=True)
             assert body.index(">Ulaz<") < body.index(">Izlaz<") < body.index(">Interni prenos<")
+            assert body.index(">Interni prenos<") < body.index(">Povrat od kupca<")
             assert "Novo na stanje" in body
             assert "Prijem po porudžbini" in body
             assert "Uvezi postojeći" in body
@@ -522,3 +524,71 @@ def test_worker_unified_delivery_links_existing_obligation():
     assert len(rows) == 1
     assert rows[0]["id"] == obligation_id
     assert rows[0]["delivered_qty"] == 2
+
+
+def test_worker_unified_return_searches_customer_products_and_serial_suggestions():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI RETURN SEARCH CUSTOMER")
+    product = _product("serialized")
+    empty_product = _product("serialized")
+    ok, unit_id = stock.create_unit(
+        product, "UI-RETURN-SEARCH-1", "warehouse", warehouse)
+    assert ok, unit_id
+    ok, message = stock.deliver_unit(unit_id, customer, 0)
+    assert ok, message
+    items = client.get("/warehouse/api/stock/return-products").get_json()["items"]
+    ids = {item["id"] for item in items}
+    assert product in ids
+    assert empty_product not in ids
+    units = client.get(
+        f"/warehouse/api/stock/return-units?product_id={product}").get_json()["items"]
+    assert "UI-RETURN-SEARCH-1" in {u["serial_number"] for u in units}
+
+
+def test_worker_unified_return_handles_serial_and_quantity():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI UNIFIED RETURN CUSTOMER")
+    token = csrf_token_for(client)
+    serial_product = _product("serialized")
+    ok, unit_id = stock.create_unit(
+        serial_product, "UI-UNIFIED-RETURN-1", "warehouse", warehouse)
+    assert ok, unit_id
+    ok, message = stock.deliver_unit(unit_id, customer, 0)
+    assert ok, message
+    client.post(
+        "/warehouse/worker/return",
+        data={
+            "_csrf_token": token,
+            "product_id": serial_product,
+            "serial_number": "UI-UNIFIED-RETURN-1",
+            "action": "permanent",
+            "location": f"warehouse:{warehouse}",
+        },
+        follow_redirects=False,
+    )
+    assert stock.find_unit_by_serial("UI-UNIFIED-RETURN-1")["status"] == "in_stock"
+
+    qty_product = _product("qty")
+    ok, message = stock.add_quantity_stock(qty_product, 3, "warehouse", warehouse)
+    assert ok, message
+    ok, obligation_id = stock.create_obligation(qty_product, 3, customer)
+    assert ok, obligation_id
+    ok, message = stock.deliver_quantity(
+        qty_product, 2, "warehouse", warehouse, customer, 0,
+        obligation_id=obligation_id)
+    assert ok, message
+    client.post(
+        "/warehouse/worker/return",
+        data={
+            "_csrf_token": token,
+            "product_id": qty_product,
+            "qty": "1",
+            "customer_contact_id": customer,
+            "location": f"warehouse:{warehouse}",
+        },
+        follow_redirects=False,
+    )
+    assert stock.get_obligation(obligation_id)["delivered_qty"] == 1
+    assert stock.get_obligation(obligation_id)["returned_qty"] == 1

@@ -128,6 +128,9 @@
             var serialInput = form.querySelector('input[name="serial_number"]');
             var qtyInput = form.querySelector('input[name="qty"]');
             var sourceSelect = form.querySelector('select[data-stock-source-select]');
+            var customerBox = form.querySelector('[data-stock-qty-customer]');
+            var returnTypeBox = form.querySelector('[data-stock-return-type]');
+            var customerSelect = customerBox ? customerBox.querySelector('select') : null;
             var serialList = serialInput && serialInput.list ? serialInput.list : null;
             var serialListUrl = serialInput ? serialInput.dataset.stockSerialListUrl : '';
             function loadSerials(productId) {
@@ -152,6 +155,9 @@
                 if (serialBox) serialBox.style.display = serialized ? '' : 'none';
                 if (qtyBox) qtyBox.style.display = qty ? '' : 'none';
                 if (sourceBox) sourceBox.style.display = qty ? '' : 'none';
+                if (customerBox) customerBox.style.display = qty ? '' : 'none';
+                if (returnTypeBox) returnTypeBox.style.display = serialized ? '' : 'none';
+                if (customerSelect) customerSelect.required = qty;
                 if (serialInput) serialInput.required = serialized;
                 if (qtyInput) qtyInput.required = qty;
                 if (sourceSelect) sourceSelect.required = qty;

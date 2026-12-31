@@ -100,6 +100,22 @@ def _sites(customer_id):
     return contact_service.location_choices(customer_id) if customer_id else []
 
 
+def _auto_return_obligation(product_id, customer_id, qty):
+    if not product_id or not customer_id or not qty:
+        return None
+    try:
+        need = float(qty)
+    except (TypeError, ValueError):
+        return None
+    for obligation in reversed(stock.list_obligations(
+            product_id=product_id, customer_id=customer_id)):
+        if obligation["cancelled_at"]:
+            continue
+        if float(obligation["delivered_qty"]) >= need - 1e-9:
+            return obligation["id"]
+    return None
+
+
 def _auto_delivery_obligation(product_id, customer_id, qty):
     """Oldest open obligation for this product/customer that can cover qty.
 
@@ -588,6 +604,56 @@ def worker_transfer():
     )
 
 
+@bp.route("/worker/return", methods=("GET", "POST"))
+def worker_return():
+    """Unified return form: product search decides serial vs quantity."""
+    if request.method == "POST":
+        product_id = _parse_id(request.form.get("product_id"))
+        product = _product_or_404(product_id) if product_id else None
+        if product is None:
+            flash("Izaberi proizvod.", "error")
+            return redirect(url_for("warehouse.worker_return"))
+        kind, loc_id = _parse_location(request.form.get("location"))
+        if not kind:
+            flash("Izaberi lokaciju.", "error")
+            return redirect(url_for("warehouse.worker_return"))
+        note = (request.form.get("note") or "").strip() or None
+        if product["tracking_regime"] == "serialized":
+            unit = stock.find_unit_by_serial(request.form.get("serial_number"))
+            if unit is None:
+                flash("Serijski broj nije nađen.", "error")
+                return redirect(url_for("warehouse.worker_return"))
+            if unit["product_id"] != product["id"]:
+                flash("Serijski broj pripada drugom proizvodu.", "error")
+                return redirect(url_for("warehouse.worker_return"))
+            action = request.form.get("action") or "permanent"
+            if action == "service":
+                ok, result = stock.return_unit_to_service(
+                    unit["id"], kind, loc_id, note=note, moved_by=_user_id())
+            else:
+                ok, result = stock.permanent_return_unit(
+                    unit["id"], kind, loc_id, note=note, moved_by=_user_id())
+        else:
+            customer = _parse_id(request.form.get("customer_contact_id"))
+            if not customer:
+                flash("Izaberi kupca.", "error")
+                return redirect(url_for("warehouse.worker_return"))
+            obligation_id = _auto_return_obligation(
+                product["id"], customer, request.form.get("qty"))
+            ok, result = stock.permanent_return_quantity(
+                product["id"], request.form.get("qty"), customer, kind, loc_id,
+                obligation_id=obligation_id, note=note, moved_by=_user_id())
+        flash(("Povrat je zabeležen." if ok else str(result)),
+              "success" if ok else "error")
+        if ok:
+            return redirect(url_for("warehouse.worker_home"))
+        return redirect(url_for("warehouse.worker_return"))
+    return render_template(
+        "warehouse/worker_return.html",
+        locations=stock.list_internal_locations(),
+    )
+
+
 @bp.route("/worker/return/unit", methods=("GET", "POST"))
 def worker_return_unit():
     locations = stock.list_internal_locations()
@@ -888,6 +954,31 @@ def api_stock_units():
             "location_name": u.get("location_name"),
         }
         for u in units
+    ]})
+
+
+@bp.route("/api/stock/return-products")
+def api_stock_return_products():
+    return jsonify({"items": stock.list_return_products(
+        search=request.args.get("q"), limit=50)})
+
+
+@bp.route("/api/stock/return-units")
+def api_stock_return_units():
+    """Serial numbers currently located at customers for one product."""
+    product_id = _parse_id(request.args.get("product_id"))
+    if not product_id:
+        return jsonify({"items": []})
+    units = stock.list_units(
+        product_id=product_id, location_kind="customer", limit=200)
+    return jsonify({"items": [
+        {
+            "serial_number": u["serial_number"],
+            "location_name": u.get("location_name"),
+            "status": u.get("status"),
+        }
+        for u in units
+        if u.get("status") in ("delivered", "loaned", "test_demo")
     ]})
 
 

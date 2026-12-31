@@ -682,6 +682,43 @@ def list_stock_product_filter_options(brand="", category="", item_types=None):
         conn.close()
 
 
+def list_return_products(search="", limit=50):
+    """Products that actually have something at a customer.
+
+    Serialized: a unit located at a customer. Quantity: an obligation with
+    delivered quantity. This is the picker for the separate return flow.
+    """
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        clauses = [
+            "p.merged_into IS NULL",
+            "p.status <> 'neaktivan'",
+            "p.item_type IN (" + ",".join("?" * len(STOCKABLE_ITEM_TYPES)) + ")",
+            "(EXISTS (SELECT 1 FROM stock_units u WHERE u.product_id = p.id "
+            "AND u.location_kind = 'customer' "
+            "AND u.status IN ('delivered', 'loaned', 'test_demo')) "
+            "OR EXISTS (SELECT 1 FROM stock_obligations o "
+            "WHERE o.product_id = p.id AND o.cancelled_at IS NULL "
+            "AND o.delivered_qty > 0))",
+        ]
+        params = list(STOCKABLE_ITEM_TYPES)
+        term = (search or "").strip()
+        if term:
+            condition = catalog.name_or_alias_condition("p", term, params)
+            if condition:
+                clauses.append(condition)
+        rows = cur.execute(
+            "SELECT p.id, p.name, p.brand, p.category, p.product_code, "
+            "p.item_type, p.tracking_regime, p.status FROM products p "
+            "WHERE " + " AND ".join(clauses) + " ORDER BY p.name ASC LIMIT ?;",
+            (*params, int(limit)),
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
 def list_balances(product_id=None, location_kind=None, location_id=None):
     conn = get_db()
     try:

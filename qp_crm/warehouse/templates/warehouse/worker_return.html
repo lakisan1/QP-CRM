@@ -1,0 +1,66 @@
+{% extends "warehouse/stock_base.html" %}
+{% block title %}Povrat od kupca — Magacin{% endblock %}
+{% block content %}
+{% from '_stock_subnav.html' import worker_tabs with context %}
+<div class="stock-head">
+    <div>
+        <h1>Povrat od kupca</h1>
+        <div class="stock-muted">Pretraži proizvod koji je kod kupca. Serijski traži S/N; količinski traži količinu i kupca. Servis ostavlja kupca kao vlasnika, trajno vraća robu nama.</div>
+    </div>
+</div>
+{{ worker_tabs() }}
+<div class="card">
+    <form method="post" action="{{ url_for('warehouse.worker_return') }}" data-stock-regime-form>
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="stock-form-grid cols-2">
+            <label class="stock-full">Proizvod *
+                <select name="product_id" data-stock-products
+                        data-stock-products-url="{{ url_for('warehouse.api_stock_return_products') }}" required></select>
+            </label>
+            <div data-stock-serial-box>
+                <label>Serijski broj *
+                    <input type="text" name="serial_number" list="return-serial-list"
+                           data-stock-serial data-stock-serial-url="{{ url_for('warehouse.api_stock_unit') }}"
+                           data-stock-serial-list-url="{{ url_for('warehouse.api_stock_return_units') }}"
+                           data-stock-serial-target="#return-serial-hint">
+                    <div id="return-serial-hint" class="stock-serial-hint"></div>
+                    <datalist id="return-serial-list"></datalist>
+                </label>
+            </div>
+            <div data-stock-qty-box>
+                <label>Količina *
+                    <input type="number" name="qty" step="1" min="1">
+                </label>
+            </div>
+            <div data-stock-qty-customer>
+                <label>Kupac *
+                    <select name="customer_contact_id" data-stock-contacts
+                            data-stock-contacts-url="{{ url_for('warehouse.api_contacts') }}"></select>
+                </label>
+            </div>
+            <div data-stock-return-type>
+                <label>Vrsta povrata *
+                    <select name="action">
+                        <option value="permanent">Trajno — roba se vraća nama</option>
+                        <option value="service">Servis — kupac ostaje vlasnik</option>
+                    </select>
+                </label>
+            </div>
+            <label>Na lokaciju *
+                <select name="location" required>
+                    {% for loc in locations %}
+                    <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label class="stock-full">Napomena
+                <textarea name="note" rows="2"></textarea>
+            </label>
+        </div>
+        <div class="stock-actions">
+            <button class="btn btn-success" type="submit">Zabeleži povrat</button>
+            <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Otkaži</a>
+        </div>
+    </form>
+</div>
+{% endblock %}
