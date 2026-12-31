@@ -867,3 +867,10 @@ def test_manager_ordered_filter_shows_only_products_with_open_orders():
     assert f"{prefix} NoOrder" not in page
     assert 'name="ordered"' in page
     assert "Naručeno" in page
+
+
+def test_manager_temp_products_is_a_link_not_a_filter():
+    client = _client()
+    page = client.get("/warehouse/").get_data(as_text=True)
+    assert 'name="temp"' not in page
+    assert "/pricing/products/temporary" in page

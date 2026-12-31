@@ -145,7 +145,6 @@ def manager():
     category = (request.args.get("category") or "").strip()
     shortage = request.args.get("shortage") == "1"
     ordered = request.args.get("ordered") == "1"
-    temp_filter = request.args.get("temp") == "1"
     requested_types = [
         t for t in request.args.getlist("item_type")
         if t in stock.STOCKABLE_ITEM_TYPES
@@ -159,7 +158,7 @@ def manager():
     page = max(1, request.args.get("page", 1, type=int))
     products, total_count = stock.list_stock_products(
         search=search_term, brand=brand, category=category,
-        item_types=item_type_selected, temp_only=temp_filter,
+        item_types=item_type_selected,
         only_shortage=shortage, only_ordered=ordered, include_empty=True,
         limit=per_page, offset=(page - 1) * per_page, with_total=True,
     )
@@ -168,7 +167,7 @@ def manager():
         page = total_pages
         products, total_count = stock.list_stock_products(
             search=search_term, brand=brand, category=category,
-            item_types=item_type_selected, temp_only=temp_filter,
+            item_types=item_type_selected,
             only_shortage=shortage, only_ordered=ordered, include_empty=True,
             limit=per_page, offset=(page - 1) * per_page, with_total=True,
         )
@@ -188,7 +187,6 @@ def manager():
         "item_type_labels": MANAGER_ITEM_TYPE_LABELS,
         "shortage": shortage,
         "ordered": ordered,
-        "temp_filter": temp_filter,
         "temp_count": _temp_count(),
         "unpaid_count": len(unpaid["units"]) + len(unpaid["quantities"]),
         "pricing_available": _pricing_allowed(),

@@ -9,9 +9,6 @@
     </div>
     <div class="stock-actions" style="margin-top:0;">
         <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_unpaid') }}">Isporučeno neplaćeno ({{ unpaid_count }})</a>
-        {% if pricing_available %}
-        <a class="btn btn-secondary" href="{{ url_for('pricing.temporary_products') }}">Privremeni artikli ({{ temp_count }})</a>
-        {% endif %}
     </div>
 </div>
 {{ manager_tabs() }}
@@ -47,10 +44,10 @@
         {% if brand_filter or category_filter %}
         <div class="filter-chips">
             {% if brand_filter %}
-            <a class="filter-chip" href="{{ url_for('warehouse.manager', brand='', category=category_filter or None, search=search_term or None, item_type=item_type_selected, temp=('1' if temp_filter else None), shortage=('1' if shortage else None), ordered=('1' if ordered else None)) }}">Brend: {{ brand_filter }} <span>✕</span></a>
+            <a class="filter-chip" href="{{ url_for('warehouse.manager', brand='', category=category_filter or None, search=search_term or None, item_type=item_type_selected, shortage=('1' if shortage else None), ordered=('1' if ordered else None)) }}">Brend: {{ brand_filter }} <span>✕</span></a>
             {% endif %}
             {% if category_filter %}
-            <a class="filter-chip" href="{{ url_for('warehouse.manager', category='', brand=brand_filter or None, search=search_term or None, item_type=item_type_selected, temp=('1' if temp_filter else None), shortage=('1' if shortage else None), ordered=('1' if ordered else None)) }}">Kategorija: {{ category_filter }} <span>✕</span></a>
+            <a class="filter-chip" href="{{ url_for('warehouse.manager', category='', brand=brand_filter or None, search=search_term or None, item_type=item_type_selected, shortage=('1' if shortage else None), ordered=('1' if ordered else None)) }}">Kategorija: {{ category_filter }} <span>✕</span></a>
             {% endif %}
         </div>
         {% endif %}
@@ -91,12 +88,10 @@
         <div class="itemtype-row">
             <span class="itemtype-row-label">Ostalo:</span>
             <div class="itemtype-chips">
-                <label class="type-chip">
-                    <input type="checkbox" name="temp" value="1"
-                           {% if temp_filter %}checked{% endif %}
-                           onchange="this.form.submit()">
-                    <span>Privremeni <span class="temp-count{% if temp_count > 0 %} has-items{% endif %}">{{ temp_count }}</span></span>
-                </label>
+                {% if pricing_available %}
+                <a class="btn btn-secondary btn-sm"
+                   href="{{ url_for('pricing.temporary_products') }}">Privremeni <span class="temp-count{% if temp_count > 0 %} has-items{% endif %}">{{ temp_count }}</span></a>
+                {% endif %}
                 <label class="type-chip">
                     <input type="checkbox" name="shortage" value="1"
                            {% if shortage %}checked{% endif %}
