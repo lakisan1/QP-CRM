@@ -1344,10 +1344,11 @@ MOVEMENT_REASON_LABELS = dict(MOVEMENT_REASONS)
 # Payment state of a device commitment (Excel "plać." column): the customer
 # either owes everything, paid a deposit ("kapara" / "del. plaćeno"), or paid
 # in full. Deliberately NOT an amount — the finance software is the legal
-# truth for money; the device table only needs the three states so the
+# truth for money; the device table only needs these states so the
 # commercialist can see at a glance which machines are unpaid.
 PAYMENT_STATUSES = (
     ("unpaid",  "Neplaćeno"),
+    ("loan",    "Pozajmica"),
     ("deposit", "Kapara"),
     ("paid",    "Plaćeno"),
 )
@@ -1423,7 +1424,7 @@ def create_warehouse_tables(cur):
     #   * physical events    -- arrived_at (exact time in), delivered_at (exact
     #                           time handed to the customer)
     #   * commercial promise -- customer_contact_id / customer_name (who it is
-    #                           for), payment_status (unpaid/deposit/paid),
+    #                           for), payment_status (unpaid/loan/deposit/paid),
     #                           location (which warehouse / van it sits in)
     cur.execute("""
         CREATE TABLE IF NOT EXISTS equipment (
@@ -1458,7 +1459,7 @@ def create_warehouse_tables(cur):
                                      -- No FK on purpose: id 0 is not a row.
             customer_name TEXT,
             payment_status TEXT NOT NULL DEFAULT 'unpaid',
-                                     -- unpaid | deposit | paid
+                                     -- unpaid | loan | deposit | paid
             -- P5-ROBA: the ordered lifecycle (Excel "poruč." + isporuka notes).
             -- ordered_at/expected_at are DATE strings (YYYY-MM-DD);
             -- arrived_at/delivered_at are UTC timestamps (exact time the

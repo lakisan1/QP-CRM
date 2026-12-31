@@ -55,6 +55,7 @@
 .stock-alert.warn { border-left-color: var(--accent-danger); background: rgba(231, 76, 60, .12); }
 .stock-payment-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; }
 .stock-payment-pill.unpaid { background: var(--accent-danger); color: #fff; }
+.stock-payment-pill.loan { background: #8e44ad; color: #fff; }
 .stock-payment-pill.deposit { background: var(--accent-warning); color: #222; }
 .stock-payment-pill.paid { background: var(--accent-success); color: #fff; }
 .stock-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }

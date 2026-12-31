@@ -874,3 +874,24 @@ def test_manager_temp_products_is_a_link_not_a_filter():
     page = client.get("/warehouse/").get_data(as_text=True)
     assert 'name="temp"' not in page
     assert "/pricing/products/temporary" in page
+
+
+def test_loan_payment_status_behaves_like_unpaid_and_has_purple_badge():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI LOAN PAYMENT CUSTOMER")
+    product = _product("qty")
+    assert stock.add_quantity_stock(product, 3, "warehouse", warehouse)[0]
+    ok, obligation_id = stock.create_obligation(
+        product, 2, customer, payment_status="loan")
+    assert ok, obligation_id
+    ok, message = stock.deliver_quantity(
+        product, 2, "warehouse", warehouse, customer, 0,
+        obligation_id=obligation_id)
+    assert ok, message
+    page = client.get("/warehouse/manager/unpaid").get_data(as_text=True)
+    assert "Pozajmica" in page
+    assert "stock-payment-pill loan" in page
+    product_page = client.get(
+        f"/warehouse/manager/product/{product}").get_data(as_text=True)
+    assert "Pozajmica" in product_page

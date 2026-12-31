@@ -996,6 +996,7 @@ td img {
 .badge-scrapped { background-color: #666; }
 
 .badge-payment-unpaid { background-color: transparent; border: 1px solid var(--accent-danger); color: var(--accent-danger); }
+.badge-payment-loan { background-color: #8e44ad; color: #fff; }
 .badge-payment-deposit { background-color: var(--accent-warning); color: #222; }
 .badge-payment-paid { background-color: var(--accent-success); }
 
