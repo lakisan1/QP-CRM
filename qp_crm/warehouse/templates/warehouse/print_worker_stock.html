@@ -1,0 +1,35 @@
+{% extends "warehouse/print_base.html" %}
+{% block title %}Stanje magacina{% endblock %}
+{% block heading %}Stanje magacina{% endblock %}
+{% block subtitle %}<div class="print-subtitle">Uređaji i količinske stavke na internim lokacijama</div>{% endblock %}
+{% block meta %}<div class="print-meta">Ukupno stavki: <strong>{{ rows|length }}</strong></div>{% endblock %}
+{% block content %}
+<table>
+    <thead>
+        <tr>
+            <th>Tip</th>
+            <th>Proizvod</th>
+            <th>S/N</th>
+            <th>Lokacija</th>
+            <th>Količina</th>
+            <th>Zaduženo</th>
+            <th>Na stanju</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+        <tr>
+            <td>{{ r.tip }}</td>
+            <td>{{ r.product_name }}</td>
+            <td>{{ r.serial_number or '—' }}</td>
+            <td>{{ r.location_name or '—' }}</td>
+            <td>{{ '%g'|format(r.qty) }}</td>
+            <td>{{ '%g'|format(r.obligations) }}</td>
+            <td>{{ '%g'|format(r.stock) }}</td>
+        </tr>
+    {% else %}
+        <tr><td colspan="7" class="empty">Nema stavki za izabrane filtere.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

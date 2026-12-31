@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="sr">
+<head>
+    <meta charset="utf-8">
+    <title>{% block title %}Štampa{% endblock %}</title>
+    <style>
+        @page { size: A4 landscape; margin: 12mm; }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; color: #111; background: #fff;
+            font-family: "DejaVu Sans", Arial, sans-serif; font-size: 9.5pt;
+        }
+        .print-header {
+            display: flex; justify-content: space-between; align-items: flex-start;
+            gap: 20px; border-bottom: 2px solid #333; padding-bottom: 8px;
+        }
+        .print-title { font-size: 16pt; font-weight: 700; }
+        .print-subtitle { margin-top: 4px; font-size: 9pt; color: #555; }
+        .print-generated {
+            text-align: right; font-size: 10pt; font-weight: 700; white-space: nowrap;
+        }
+        .print-generated span { display: block; margin-top: 3px; font-size: 12pt; }
+        .print-meta { margin-top: 8px; font-size: 9pt; color: #333; }
+        .filter-line { margin-top: 8px; font-size: 8.5pt; color: #333; }
+        .filter-line strong { color: #111; }
+        .section { margin-top: 14px; }
+        .section h2 { margin: 0 0 6px; font-size: 11pt; }
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th {
+            background: #e8eaed; text-align: left; vertical-align: bottom;
+            padding: 6px 5px; border: 1px solid #c7cbd1;
+            font-size: 8pt; text-transform: uppercase; letter-spacing: .02em;
+        }
+        td { padding: 5px; border: 1px solid #d6d9de; vertical-align: top; }
+        tr { page-break-inside: avoid; }
+        thead { display: table-header-group; }
+        .muted { color: #666; }
+        .empty { text-align: center; color: #666; }
+        .pill {
+            display: inline-block; padding: 1px 6px; border: 1px solid #888;
+            border-radius: 10px; font-size: 8pt;
+        }
+        .summary td { font-size: 11pt; font-weight: 700; text-align: center; }
+        .summary th { text-align: center; }
+        .right { text-align: right; }
+        .nowrap { white-space: nowrap; }
+    </style>
+</head>
+<body>
+    <div class="print-header">
+        <div>
+            <div class="print-title">{% block heading %}Štampa{% endblock %}</div>
+            {% block subtitle %}{% endblock %}
+        </div>
+        <div class="print-generated">
+            Datum i vreme generisanja
+            <span>{{ generated_at }}</span>
+        </div>
+    </div>
+    {% block meta %}{% endblock %}
+    {% if filter_summary %}
+    <div class="filter-line"><strong>Filteri:</strong> {{ filter_summary|join(' · ') }}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+</body>
+</html>

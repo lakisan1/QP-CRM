@@ -1,0 +1,112 @@
+{% extends "warehouse/print_base.html" %}
+{% block title %}{{ product.name }} — kartica proizvoda{% endblock %}
+{% block heading %}{{ product.name }}{% endblock %}
+{% block subtitle %}
+<div class="print-subtitle">
+    Kartica proizvoda
+    {% if product.brand %} · {{ product.brand }}{% endif %}
+    {% if product.category %} · {{ product.category }}{% endif %}
+    {% if product.product_code %} · šifra: {{ product.product_code }}{% endif %}
+    {% if product.status == 'privremen' %} · privremen{% elif product.status == 'neaktivan' %} · neaktivan{% endif %}
+</div>
+{% endblock %}
+{% block content %}
+<div class="section">
+    <table class="summary">
+        <thead>
+            <tr>
+                <th>Na stanju</th>
+                <th>Potražnja</th>
+                <th>Naručeno (u dolasku)</th>
+                <th>Nedostaje</th>
+                <th>Treba još naručiti</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>{{ '%g'|format(summary.stock) }}</td>
+                <td>{{ '%g'|format(summary.obligations) }}</td>
+                <td>{{ '%g'|format(summary.incoming) }}</td>
+                <td>{% if summary.shortage > 0 %}{{ '%g'|format(summary.shortage) }}{% else %}0{% endif %}</td>
+                <td>{% if summary.shortage > 0 %}Da — još {{ '%g'|format(summary.shortage) }}{% else %}Ne{% endif %}</td>
+            </tr>
+        </tbody>
+    </table>
+    {% if summary.shortage > 0 %}
+    <div class="print-meta"><strong>Potražnja nije pokrivena.</strong> Nedostaje još {{ '%g'|format(summary.shortage) }}.</div>
+    {% endif %}
+</div>
+
+<div class="section">
+    <h2>Zaduženja</h2>
+    <table>
+        <thead><tr><th>Kupac</th><th>Količina</th><th>Preostalo</th><th>Stanje</th><th>Plaćanje</th></tr></thead>
+        <tbody>
+        {% for o in obligations %}
+            <tr>
+                <td>{{ o.customer_name or '' }}</td>
+                <td>{{ '%g'|format(o.qty) }}</td>
+                <td>{{ '%g'|format(o.remaining) }}</td>
+                <td>{% if o.cancelled_at %}Otkazano{% else %}{{ stock_obligation_state_labels.get(o.state, o.state) }}{% endif %}</td>
+                <td>{{ payment_status_labels.get(o.payment_status, o.payment_status) }}</td>
+            </tr>
+        {% else %}
+            <tr><td colspan="5" class="empty">Nema zaduženja.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="section">
+    <h2>Porudžbine / ture</h2>
+    <table>
+        <thead><tr><th>Naručeno</th><th>Očekivano</th><th>Količina</th><th>Primljeno</th><th>Preostalo</th><th>Stanje</th></tr></thead>
+        <tbody>
+        {% for o in orders %}
+            <tr>
+                <td>{{ o.ordered_at or '' }}</td>
+                <td>{{ o.expected_at or '—' }}</td>
+                <td>{{ '%g'|format(o.qty) }}</td>
+                <td>{{ '%g'|format(o.received_qty) }}</td>
+                <td>{{ '%g'|format(o.remaining) }}</td>
+                <td>{% if o.cancelled_at %}Otkazana{% elif o.received_qty >= o.qty %}Primljena{% elif o.received_qty > 0 %}Delimično primljena{% else %}Otvorena{% endif %}</td>
+            </tr>
+        {% else %}
+            <tr><td colspan="6" class="empty">Nema porudžbina.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="section">
+    <h2>{% if product.tracking_regime == 'serialized' %}Uređaji{% else %}Stanje po lokacijama{% endif %}</h2>
+    {% if product.tracking_regime == 'serialized' %}
+    <table>
+        <thead><tr><th>S/N</th><th>Status</th><th>Lokacija</th><th>Vlasnik</th></tr></thead>
+        <tbody>
+        {% for u in units %}
+            <tr>
+                <td>{{ u.serial_number }}</td>
+                <td>{{ stock_unit_status_labels.get(u.status, u.status) }}</td>
+                <td>{{ u.location_name or '—' }}</td>
+                <td>{{ u.owner_name or '—' }}</td>
+            </tr>
+        {% else %}
+            <tr><td colspan="4" class="empty">Nema uređaja.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <table>
+        <thead><tr><th>Lokacija</th><th>Količina</th></tr></thead>
+        <tbody>
+        {% for b in balances %}
+            <tr><td>{{ b.location_name or '—' }}</td><td>{{ '%g'|format(b.qty) }}</td></tr>
+        {% else %}
+            <tr><td colspan="2" class="empty">Nema zalihe.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</div>
+{% endblock %}

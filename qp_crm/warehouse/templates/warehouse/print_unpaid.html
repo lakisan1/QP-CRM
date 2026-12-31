@@ -1,0 +1,33 @@
+{% extends "warehouse/print_base.html" %}
+{% block title %}Isporučeno neplaćeno{% endblock %}
+{% block heading %}Isporučeno neplaćeno{% endblock %}
+{% block subtitle %}<div class="print-subtitle">Neplaćene isporučene stavke — uređaji i količinski proizvodi</div>{% endblock %}
+{% block meta %}<div class="print-meta">Ukupno stavki: <strong>{{ rows|length }}</strong></div>{% endblock %}
+{% block content %}
+<table>
+    <thead>
+        <tr>
+            <th>Tip</th>
+            <th>Proizvod</th>
+            <th>S/N</th>
+            <th>Količina</th>
+            <th>Kupac</th>
+            <th>Plaćanje</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for r in rows %}
+        <tr>
+            <td>{{ r.tip }}</td>
+            <td>{{ r.product_name }}</td>
+            <td>{{ r.serial_number or '—' }}</td>
+            <td>{{ '%g'|format(r.quantity) }}</td>
+            <td>{{ r.customer_name }}</td>
+            <td>{{ payment_status_labels.get(r.payment_status, r.payment_status) }}</td>
+        </tr>
+    {% else %}
+        <tr><td colspan="6" class="empty">Nema neplaćenih isporuka.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

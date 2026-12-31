@@ -4,11 +4,14 @@ The old device-table routes stay in place until the final cleanup phase;
 these routes are the new model's UI and use ``stock_service`` only.
 """
 
+import io
 import math
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from flask import (abort, flash, jsonify, redirect, render_template, request,
-                   session, url_for)
+                   send_file, session, url_for)
+from weasyprint import HTML
 
 from ..app import bp
 from qp_crm.services import contact_service, device_service as legacy_devices
@@ -65,6 +68,61 @@ def _temp_count():
 def _unpaid_count():
     data = stock.list_unpaid_delivered()
     return len(data["units"]) + len(data["quantities"])
+
+
+def _unpaid_rows():
+    data = stock.list_unpaid_delivered()
+    rows = []
+    for u in data["units"]:
+        rows.append({
+            "tip": "Uređaj",
+            "product_id": u["product_id"],
+            "product_name": u.get("product_name") or "",
+            "serial_number": u.get("serial_number") or "",
+            "quantity": 1.0,
+            "customer_name": u.get("customer_name") or "",
+            "payment_status": u["payment_status"],
+            "obligation_id": u["linked_obligation_id"],
+        })
+    for o in data["quantities"]:
+        rows.append({
+            "tip": "Količina",
+            "product_id": o["product_id"],
+            "product_name": o.get("product_name") or "",
+            "serial_number": "",
+            "quantity": float(o.get("delivered_qty") or 0),
+            "customer_name": o.get("customer_name") or "",
+            "payment_status": o["payment_status"],
+            "obligation_id": o["id"],
+        })
+    rows.sort(key=lambda r: (
+        r["product_name"].casefold(),
+        0 if r["tip"] == "Uređaj" else 1,
+        r["serial_number"].casefold(),
+        r["customer_name"].casefold(),
+    ))
+    return rows
+
+
+def _pdf_response(template, filename, **context):
+    """Render a warehouse print template straight to an in-memory PDF."""
+    context.setdefault(
+        "generated_at",
+        datetime.now(ZoneInfo("Europe/Belgrade")).strftime("%d.%m.%Y. %H:%M"),
+    )
+    html = render_template(template, **context)
+    pdf = HTML(string=html).write_pdf()
+    return send_file(
+        io.BytesIO(pdf), mimetype="application/pdf",
+        as_attachment=False, download_name=filename,
+    )
+
+
+def _location_filter_label(locations, raw_location):
+    for loc in locations:
+        if f'{loc["kind"]}:{loc["id"]}' == raw_location:
+            return loc["label"]
+    return raw_location
 
 
 def _items_per_page():
@@ -211,41 +269,67 @@ def manager_redirect():
 
 @bp.route("/manager/unpaid")
 def manager_unpaid():
-    data = stock.list_unpaid_delivered()
-    rows = []
-    for u in data["units"]:
-        rows.append({
-            "tip": "Uređaj",
-            "product_id": u["product_id"],
-            "product_name": u.get("product_name") or "",
-            "serial_number": u.get("serial_number") or "",
-            "quantity": 1.0,
-            "customer_name": u.get("customer_name") or "",
-            "payment_status": u["payment_status"],
-            "obligation_id": u["linked_obligation_id"],
-        })
-    for o in data["quantities"]:
-        rows.append({
-            "tip": "Količina",
-            "product_id": o["product_id"],
-            "product_name": o.get("product_name") or "",
-            "serial_number": "",
-            "quantity": float(o.get("delivered_qty") or 0),
-            "customer_name": o.get("customer_name") or "",
-            "payment_status": o["payment_status"],
-            "obligation_id": o["id"],
-        })
-    rows.sort(key=lambda r: (
-        r["product_name"].casefold(),
-        0 if r["tip"] == "Uređaj" else 1,
-        r["serial_number"].casefold(),
-        r["customer_name"].casefold(),
-    ))
+    rows = _unpaid_rows()
     return render_template(
         "warehouse/manager_unpaid.html",
         rows=rows,
         payment_values=PAYMENT_STATUSES,
         unpaid_count=len(rows),
+    )
+
+
+@bp.route("/manager/unpaid/print")
+def manager_unpaid_print():
+    rows = _unpaid_rows()
+    return _pdf_response(
+        "warehouse/print_unpaid.html", "isporuceno-neplaceno.pdf",
+        rows=rows, filter_summary=["Sve neplaćene isporuke"],
+    )
+
+
+@bp.route("/print")
+def manager_print():
+    raw_search = request.args.get("search")
+    if raw_search is None:
+        raw_search = request.args.get("q") or ""
+    search_term = raw_search.strip()
+    brand = (request.args.get("brand") or "").strip()
+    category = (request.args.get("category") or "").strip()
+    shortage = request.args.get("shortage") == "1"
+    ordered = request.args.get("ordered") == "1"
+    item_type_selected = [
+        t for t in request.args.getlist("item_type")
+        if t in stock.STOCKABLE_ITEM_TYPES
+    ] or list(stock.STOCKABLE_ITEM_TYPES)
+    _brands, _categories, brand, category = (
+        stock.list_stock_product_filter_options(
+            brand, category, item_type_selected)
+    )
+    products = stock.list_stock_products(
+        search=search_term, brand=brand, category=category,
+        item_types=item_type_selected, only_shortage=shortage,
+        only_ordered=ordered, include_empty=True, limit=100000,
+    )
+    filters = []
+    if search_term:
+        filters.append("Pretraga: " + search_term)
+    if brand:
+        filters.append("Brend: " + brand)
+    if category:
+        filters.append("Kategorija: " + category)
+    if item_type_selected != list(stock.STOCKABLE_ITEM_TYPES):
+        filters.append("Vrsta: " + ", ".join(
+            MANAGER_ITEM_TYPE_LABELS.get(t, t) for t in item_type_selected))
+    if shortage:
+        filters.append("Treba poručiti")
+    if ordered:
+        filters.append("Naručeno")
+    if not filters:
+        filters.append("Svi proizvodi")
+    return _pdf_response(
+        "warehouse/print_manager.html", "proizvodi.pdf",
+        products=products, filter_summary=filters,
+        item_type_labels=MANAGER_ITEM_TYPE_LABELS,
     )
 
 
@@ -263,6 +347,22 @@ def manager_product(product_id):
         payment_values=PAYMENT_STATUSES,
         pricing_available=_pricing_allowed(),
         unpaid_count=_unpaid_count(),
+    )
+
+
+@bp.route("/manager/product/<int:product_id>/print")
+def manager_product_print(product_id):
+    product = _product_or_404(product_id)
+    return _pdf_response(
+        "warehouse/print_product.html",
+        f"kartica-proizvoda-{product_id}.pdf",
+        product=product,
+        summary=stock.product_summary(product_id),
+        obligations=stock.list_obligations(product_id=product_id),
+        orders=stock.list_orders(product_id=product_id),
+        units=stock.list_units(product_id=product_id, limit=500),
+        balances=stock.list_balances(product_id=product_id),
+        payment_values=PAYMENT_STATUSES,
     )
 
 
@@ -431,8 +531,7 @@ def worker_home():
     )
 
 
-@bp.route("/worker/stock")
-def worker_stock():
+def _worker_stock_query():
     raw_location = request.args.get("location") or ""
     kind, loc_id = _parse_location(raw_location)
     raw_search = request.args.get("search")
@@ -497,22 +596,12 @@ def worker_stock():
         r["location_name"].casefold(),
         r["serial_number"].casefold(),
     ))
-    total_count = len(rows)
-    per_page = _items_per_page()
-    page = max(1, request.args.get("page", 1, type=int))
-    total_pages = math.ceil(total_count / per_page) if total_count else 1
-    if page > total_pages:
-        page = total_pages
-    start = (page - 1) * per_page
-    page_rows = rows[start:start + per_page]
-
-    context = {
-        "rows": page_rows,
-        "total_count": total_count,
-        "current_page": page,
-        "total_pages": total_pages,
+    return {
+        "rows": rows,
         "locations": stock.list_internal_locations(),
         "selected_location": raw_location,
+        "location_filter_label": _location_filter_label(
+            stock.list_internal_locations(), raw_location),
         "query": query,
         "serial_query": serial_query,
         "brand_options": brand_options,
@@ -520,10 +609,53 @@ def worker_stock():
         "brand_filter": brand,
         "category_filter": category,
     }
+
+
+@bp.route("/worker/stock")
+def worker_stock():
+    context = _worker_stock_query()
+    rows = context["rows"]
+    total_count = len(rows)
+    per_page = _items_per_page()
+    page = max(1, request.args.get("page", 1, type=int))
+    total_pages = math.ceil(total_count / per_page) if total_count else 1
+    if page > total_pages:
+        page = total_pages
+    start = (page - 1) * per_page
+    context.update({
+        "rows": rows[start:start + per_page],
+        "total_count": total_count,
+        "current_page": page,
+        "total_pages": total_pages,
+    })
     if request.args.get("partial") == "1":
         return render_template("warehouse/_worker_stock_results.html",
                                **context)
     return render_template("warehouse/worker_stock.html", **context)
+
+
+
+
+@bp.route("/worker/stock/print")
+def worker_stock_print():
+    context = _worker_stock_query()
+    filters = []
+    if context["query"]:
+        filters.append("Proizvod: " + context["query"])
+    if context["serial_query"]:
+        filters.append("S/N: " + context["serial_query"])
+    if context["brand_filter"]:
+        filters.append("Brend: " + context["brand_filter"])
+    if context["category_filter"]:
+        filters.append("Kategorija: " + context["category_filter"])
+    if context["selected_location"]:
+        filters.append("Lokacija: " + context["location_filter_label"])
+    if not filters:
+        filters.append("Sve lokacije")
+    return _pdf_response(
+        "warehouse/print_worker_stock.html", "stanje-magacina.pdf",
+        rows=context["rows"], filter_summary=filters,
+    )
 
 
 @bp.route("/worker/in/new", methods=("GET", "POST"))
@@ -994,6 +1126,15 @@ def worker_transfer_qty():
 def service_home():
     at_us = stock.list_units(status="in_service", limit=500)
     return render_template("warehouse/service.html", at_us=at_us)
+
+
+@bp.route("/service/print")
+def service_print():
+    at_us = stock.list_units(status="in_service", limit=500)
+    return _pdf_response(
+        "warehouse/print_service.html", "servis.pdf",
+        at_us=at_us, filter_summary=["Uređaji na servisu"],
+    )
 
 
 @bp.route("/service/unit/<int:unit_id>/return", methods=("POST",))

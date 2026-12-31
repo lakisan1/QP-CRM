@@ -1,5 +1,8 @@
 """Route smoke tests for the new Magacin tabs."""
+import io
 import itertools
+
+from pypdf import PdfReader
 
 from conftest import csrf_token_for, login_client
 
@@ -916,3 +919,37 @@ def test_manager_unpaid_count_is_on_the_tab_not_a_duplicate_header_button():
     page = client.get("/warehouse/").get_data(as_text=True)
     assert "Isporučeno neplaćeno (" in page
     assert page.count('href="/warehouse/manager/unpaid"') == 1
+
+
+def test_warehouse_print_buttons_and_pdf_forms():
+    client = _client()
+    product = _product("serialized")
+    paths = (
+        "/warehouse/worker/stock/print",
+        "/warehouse/print",
+        "/warehouse/manager/unpaid/print",
+        "/warehouse/service/print",
+        f"/warehouse/manager/product/{product}/print",
+    )
+    for path in paths:
+        response = client.get(path)
+        assert response.status_code == 200, path
+        assert response.mimetype == "application/pdf", path
+        assert response.data.startswith(b"%PDF-"), path
+
+    text = "\n".join(
+        (page.extract_text() or "")
+        for page in PdfReader(io.BytesIO(
+            client.get("/warehouse/worker/stock/print").data)).pages
+    )
+    assert "Datum i vreme generisanja" in text
+
+    for page_path, link in (
+        ("/warehouse/worker/stock", "/warehouse/worker/stock/print"),
+        ("/warehouse/", "/warehouse/print"),
+        ("/warehouse/manager/unpaid", "/warehouse/manager/unpaid/print"),
+        ("/warehouse/service/", "/warehouse/service/print"),
+        (f"/warehouse/manager/product/{product}", f"/warehouse/manager/product/{product}/print"),
+    ):
+        page = client.get(page_path).get_data(as_text=True)
+        assert link in page, page_path

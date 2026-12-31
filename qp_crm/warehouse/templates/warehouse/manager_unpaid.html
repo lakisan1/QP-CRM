@@ -8,6 +8,10 @@
         <h1>Isporučeno neplaćeno</h1>
         <div class="stock-muted">Ovi uređaji/komadi ostaju aktivni dok plaćanje nije „Plaćeno“.</div>
     </div>
+    <div class="stock-actions" style="margin-top:0;">
+        <a class="btn btn-secondary" target="_blank" rel="noopener"
+           href="{{ url_for('warehouse.manager_unpaid_print') }}">Štampaj PDF</a>
+    </div>
 </div>
 {{ manager_tabs() }}
 <div class="stock-section">

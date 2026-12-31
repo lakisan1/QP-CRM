@@ -1,0 +1,39 @@
+{% extends "warehouse/print_base.html" %}
+{% block title %}Proizvodi — Menadžer{% endblock %}
+{% block heading %}Proizvodi — Menadžer{% endblock %}
+{% block subtitle %}<div class="print-subtitle">Filtrirana lista proizvoda sa stanjem, potražnjom i porudžbinama</div>{% endblock %}
+{% block meta %}<div class="print-meta">Ukupno prikazanih proizvoda: <strong>{{ products|length }}</strong></div>{% endblock %}
+{% block content %}
+<table>
+    <thead>
+        <tr>
+            <th>Proizvod</th>
+            <th>Na stanju</th>
+            <th>Potražnja</th>
+            <th>Naručeno</th>
+            <th>Nedostaje</th>
+            <th>Treba još</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for p in products %}
+        <tr>
+            <td>
+                <strong>{{ p.name }}</strong>
+                <div class="muted">{{ p.brand or '' }}{% if p.category %} · {{ p.category }}{% endif %}{% if p.product_code %} · {{ p.product_code }}{% endif %}</div>
+                {% if p.status == 'privremen' or (p.item_type and p.item_type != 'proizvod') %}
+                <div class="muted">{% if p.status == 'privremen' %}privremen{% endif %}{% if p.status == 'privremen' and p.item_type and p.item_type != 'proizvod' %} · {% endif %}{% if p.item_type and p.item_type != 'proizvod' %}{{ item_type_labels.get(p.item_type, p.item_type) }}{% endif %}</div>
+                {% endif %}
+            </td>
+            <td>{{ '%g'|format(p.stock) }}</td>
+            <td>{{ '%g'|format(p.obligations) }}</td>
+            <td>{{ '%g'|format(p.incoming) }}</td>
+            <td>{% if p.shortage > 0 %}{{ '%g'|format(p.shortage) }}{% else %}—{% endif %}</td>
+            <td>{% if p.shortage > 0 %}Da — još {{ '%g'|format(p.shortage) }}{% else %}Ne{% endif %}</td>
+        </tr>
+    {% else %}
+        <tr><td colspan="6" class="empty">Nema proizvoda za izabrane filtere.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endblock %}
