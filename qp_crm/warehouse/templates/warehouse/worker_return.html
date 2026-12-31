@@ -83,6 +83,7 @@
 
 <div class="card" style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:15px;">
     <span>Prodaja starija od softvera i nije u bazi? Za stariji uređaj:</span>
-    <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_import_existing') }}">Uvezi postojeći</a>
+    <a class="btn btn-warning" href="{{ url_for('warehouse.worker_import_existing') }}"
+       onclick="return confirm('Da li ste sigurni da ovaj uređaj nije u bazi?');">Uvezi postojeći</a>
 </div>
 {% endblock %}

@@ -1120,3 +1120,16 @@ def test_quick_product_form_hides_brand_category_and_requires_type():
         assert row["product_code"] == "TEST-KOD"
     finally:
         conn.close()
+
+
+def test_import_existing_link_with_confirmation_on_deliver_transfer_return():
+    client = _client()
+    for path in (
+        "/warehouse/worker/deliver",
+        "/warehouse/worker/transfer",
+        "/warehouse/worker/return",
+    ):
+        page = client.get(path).get_data(as_text=True)
+        assert "Uvezi postojeći" in page, path
+        assert "btn btn-warning" in page, path
+        assert "Da li ste sigurni da ovaj uređaj nije u bazi?" in page, path
