@@ -407,6 +407,8 @@ def list_units(product_id=None, status=None, location_kind=None,
         ).fetchone()[0]
         rows = conn.execute(
             "SELECT u.*, p.name AS product_name, c.display_name AS owner_name, "
+            "(SELECT MAX(l.moved_at) FROM stock_ledger l "
+            " WHERE l.unit_id = u.id AND l.reason = 'service_in') AS service_in_at, "
             "CASE u.location_kind "
             " WHEN 'warehouse' THEN (SELECT name FROM warehouses WHERE id = u.location_id) "
             " WHEN 'employee' THEN (SELECT display_name FROM contacts WHERE id = u.location_id) "

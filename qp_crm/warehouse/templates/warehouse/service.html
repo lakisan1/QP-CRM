@@ -14,7 +14,7 @@
 <div class="stock-section">
     <h2>Kod nas na servisu <span class="stock-pill">{{ at_us|length }}</span></h2>
     <table class="stock-table">
-        <thead><tr><th>S/N</th><th>Proizvod</th><th>Kupac</th><th>Lokacija</th><th></th></tr></thead>
+        <thead><tr><th>S/N</th><th>Proizvod</th><th>Kupac</th><th>Lokacija</th><th>Ušlo na servis</th><th></th></tr></thead>
         <tbody>
         {% for u in at_us %}
             <tr>
@@ -22,6 +22,7 @@
                 <td>{{ u.product_name or '' }}</td>
                 <td>{{ u.owner_name or '' }}</td>
                 <td>{{ u.location_name or '—' }}</td>
+                <td>{{ format_date(u.service_in_at[:10]) if u.service_in_at else '—' }}</td>
                 <td>
                     <form method="post" action="{{ url_for('warehouse.service_to_customer', unit_id=u.id) }}" class="stock-inline-form"
                           onsubmit="return confirm('Da li si siguran da želiš da vratiš uređaj kod kupca?');">
@@ -32,7 +33,7 @@
                 </td>
             </tr>
         {% else %}
-            <tr><td colspan="5" class="stock-muted">Nema uređaja na servisu kod nas.</td></tr>
+            <tr><td colspan="6" class="stock-muted">Nema uređaja na servisu kod nas.</td></tr>
         {% endfor %}
         </tbody>
     </table>
