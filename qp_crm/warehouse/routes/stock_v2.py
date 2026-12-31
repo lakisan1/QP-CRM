@@ -4,7 +4,6 @@ The old device-table routes stay in place until the final cleanup phase;
 these routes are the new model's UI and use ``stock_service`` only.
 """
 
-import difflib
 import io
 import math
 from datetime import date, datetime, timezone
@@ -604,25 +603,13 @@ def _worker_stock_query():
         units = [u for u in units if u["product_id"] in product_ids]
         balances = [b for b in balances if b["product_id"] in product_ids]
     if serial_query:
+        # Serial numbers are compared ONLY after stripping separators and
+        # case; edit-distance matching would confuse two different devices.
         needle = stock.normalize_serial(serial_query)
-        exact = [u for u in units
+        units = [u for u in units
                  if needle and needle in (
                      u.get("serial_norm")
                      or stock.normalize_serial(u.get("serial_number") or ""))]
-        if exact:
-            units = exact
-        else:
-            scored = []
-            for u in units:
-                serial = (u.get("serial_norm")
-                          or stock.normalize_serial(u.get("serial_number") or ""))
-                if not serial or len(needle) < 4:
-                    continue
-                ratio = difflib.SequenceMatcher(None, needle, serial).ratio()
-                if ratio >= 0.78:
-                    scored.append((ratio, u))
-            scored.sort(key=lambda pair: -pair[0])
-            units = [u for _ratio, u in scored]
         balances = []
 
     product_ids = ({u["product_id"] for u in units}

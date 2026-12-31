@@ -694,9 +694,6 @@ def test_worker_stock_unified_rows_and_serial_filter():
         f"/warehouse/worker/stock?sn={prefix}-SN-1").get_data(as_text=True)
     assert f"{prefix} Pumpa" in serial_page
     assert f"{prefix} Filter" not in serial_page
-    typo_serial_page = client.get(
-        f"/warehouse/worker/stock?sn={prefix}-SN-9").get_data(as_text=True)
-    assert f"{prefix} Pumpa" in typo_serial_page
 
 
 def test_worker_incoming_orders_sort_by_expected_and_start_collapsed():

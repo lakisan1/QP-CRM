@@ -18,7 +18,7 @@ Nema migracije starih magacinskih redova.
 ### `stock_obligations` — zaduženja (proizvod, ne S/N)
 
 - `product_id`, `qty`, `delivered_qty`, `returned_qty`
-- `customer_contact_id`, `payment_status` (`unpaid` / `deposit` / `paid`)
+- `customer_contact_id`, `payment_status` (`unpaid` / `loan` / `deposit` / `paid`; `loan` = Pozajmica, dodato 31.12.2026)
 - `state` (`open` / `ordered`), `ordered_at`
 - `note`, `created_at`, `created_by`
 - nema veze sa konkretnom turom; `open qty = qty - delivered_qty - returned_qty`

@@ -2,6 +2,7 @@
 
 Datum: 2026-12-30 (poslednje ažuriranje posle UI/UX pregleda)
 Status: dogovorene odluke pre implementacije; finalne UI sitnice mogu da se menjaju kad UI postoji.
+Napomena: odluke koje su kasnije promenjene tokom implementacije su navedene u odeljku 11; tamo navedeno ima prednost nad ranijim opisom.
 Izvori: ovaj chat (30.12.2026) i raniji chatovi **Magacin i UI FIX 1** (10–11.12.2026) i **Magacin2** (14–15.12.2026).
 
 Legenda:
@@ -67,7 +68,7 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 - **Dogovoreno:** kupac i plaćanje se vode na zaduženju, ne na uređaju/S/N, do isporuke.
 - Plaćanje prati obavezu, ne komad. Kod zamene A→B: A-ova uplata ostaje na A-ovom zaduženju, a B dobija svoje; fizički komad se veže tek na isporuci.
 - **Dogovoreno (ranije):** zamena „daj B-u, naruči novi za A“ je jedan potez; A ostaje u obavezi i ulazi u „Treba poručiti“, a fizički komad se dodeljuje B-u. Plaćanje se ne prenosi na B.
-- Statusi plaćanja: **Neplaćeno / Kapara / Plaćeno**.
+- Statusi plaćanja: **Neplaćeno / Pozajmica / Kapara / Plaćeno**. Pozajmica je ljubičasta i ponaša se kao Neplaćeno.
 - Ako nema kupca, nema ni plaćanja (N/A).
 - Kupac je obavezan za statuse kod kupca (isporuka, test, pozajmica, servis). Za naručeno / u magacinu može bez kupca.
 - Kupac je uvek iz Imenika (bez slobodnog teksta). Lokacija kupca se uvek bira pri isporuci/izdavanju; ako je nema, dodaje se inline. Ne postoji podrazumevana lokacija po kupcu.
@@ -110,12 +111,10 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 ### 4.6 Servis
 
 - **Dogovoreno:** servis je odvojen u poseban **Servis tab**.
-- U njemu su:
-  - **Kod kupca** — spisak uređaja kod kupca koji mogu da se vrate na servis; akcija „Vrati na servis”.
-  - **Kod nas na servisu** — lokacija = naš magacin, vlasnik = kupac, oznaka „Na servisu (kod nas)”.
-- Posle servisa: „Vrati kod kupca” vraća lokaciju kupcu; vlasnik ostaje kupac.
+- U njemu je samo tabela **Kod nas na servisu** — lokacija = naš magacin, vlasnik = kupac, oznaka „Na servisu (kod nas)”, sa datumom i vremenom ulaska.
+- Uređaj se šalje na servis kroz **Povrat od kupca** (opcija „Servis”); Servis tab više ne prikazuje listu uređaja svih kupaca.
+- Posle servisa: „Vrati kod kupca” vraća lokaciju kupcu; vlasnik ostaje kupac. Akcija traži potvrdu.
 - Servis se ne meša u „Aktivni” prodajni deo i ne utiče na plaćanje.
-- **Dogovoreno:** magacioner može da vidi šta je kod kupca ako treba da se vrati na servis.
 - **Dogovoreno:** i „na servisu (kod nas)” treba jasno da piše, ne samo da se vidi lokacija.
 
 ### 4.7 Istorijski uređaji
@@ -151,7 +150,7 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 - **Dogovoreno:** za serijske se bira S/N, za količinske količina; kupac/vlasnik se skida, lokacija = magacin, roba postaje naše stanje.
 - **Dogovoreno:** servis i trajni povrat su dve različite stvari: servis → kupac ostaje vlasnik, u Servis tabu; trajni povrat → roba se vraća u naše stanje.
 - **Dogovoreno:** povrat je samo stanje — nema novog dokumenta/entiteta ni knjiženja; upisuje se samo kretanje/istorija (kao i za svaki drugi ulaz/izlaz). Finansije se vode u drugom programu. Kao da je roba data na test i vraćena.
-- **Dogovoreno:** opcija „Vrati nama“ na kartici kupca u Imeniku (Stanje), pored „Vrati na servis“; ista akcija na uređaju; sve u istoriji.
+- **Dogovoreno:** povrati se rade isključivo u Magacinu; kartica kupca u Imeniku je samo pregled (nema „Vrati nama“ / „Na servis“ / „Vrati količinu“).
 - **Dogovoreno:** posle povrata nova isporuka je zasebna radnja; plaćanje može ručno da se označi kao plaćeno.
 - **Predlog:** ako je roba loša, menadžer kasnije može da je rashoduje.
 - **Predlog:** shortcut „Vrati i zameni“ — vrati stari komad i odmah isporuči drugi kupcu, sa ručnim plaćeno/neplaćeno; ako nije potreban, ostaju dve odvojene akcije.
@@ -165,7 +164,7 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 - Isti podaci i isti servisi; tabovi menjaju pogled, kolone i akcije.
 - Ista osoba može da menja i u menadžerskom i u magacinskom delu (svi imaju ispravke).
 - Nema skenera ni specijalnih telefonskih tokova; UI treba da radi i na telefonu i na računaru.
-- Pretraga: naziv, šifra, brend/kategorija, serijski, kupac — server-side; ne učitavati ceo katalog.
+- Pretraga: naziv, šifra, brend/kategorija, serijski, kupac — server-side; precizni deo je SQL, a fuzzy fallback može skenirati kandidatski katalog kada nema preciznog pogotka.
 - Deep link iz uređaja/kontakta treba da otvori pravi tab/filter.
 
 ### 5.2 Menadžer tab
@@ -203,7 +202,7 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 ### 5.4 Servis tab
 
 - Vidi odeljak 4.6.
-- Pored njega: „Kod kupca” (za povratak) i „Kod nas na servisu”.
+- Tabela „Kod nas na servisu” (servis se pokreće kroz Povrat od kupca).
 
 ### 5.5 Obavezna polja
 
@@ -213,8 +212,8 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 ### 5.6 Dogovoren raspored (da ne bude overwhelming)
 
 - **Menadžer:** pretraga + lista proizvoda sa tri broja (`Na stanju / Zaduženo / U dolasku`). Klik na proizvod otvara detalj sa tabovima `Stanje`, `Zaduženja`, `Porudžbine`. „Treba poručiti“ je čip/lista iz istog taba — ne deset sekcija na jednoj strani.
-- **Magacioner:** dva pod-taba: `Ulaz/Izlaz` i `Stanje`. `Stanje` je jedna lista svih lokacija (magacini, vozila, zaposleni/spoljni saradnici) sa filterom po lokaciji.
-- **Servis:** dva pod-taba: `Kod kupca` i `Kod nas`; akcije `Vrati na servis` / `Vrati kod kupca`.
+- **Magacioner:** dva pod-taba: `Ulaz/Izlaz` i `Stanje`. `Stanje` je jedna tabela svih lokacija (magacini, vozila, zaposleni/spoljni saradnici) sa proizvodom, S/N, lokacijom, količinom, zaduženim i stanjem; filteri proizvod/S/N/brend/kategorija/lokacija, paginacija i print.
+- **Servis:** samo tabela `Kod nas`; akcija `Vrati kod kupca`. Uređaj na servis ide kroz `Povrat od kupca`.
 - **Popis:** nije planiran za sada — imamo live stanje.
 - **Na servisu:** nije u prodajnom „Na stanju“; prikazuje se u Servis tabu.
 - **Minimum:** ne prikazivati u novom UI; polje ostaje u bazi bez uticaja.
@@ -248,17 +247,17 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 - **Spajanje kontakata:** mora da preusmeri uređaje, zaduženja, servis i kretanja na novi kontakt; bez siročića.
 - **Magacini:** rename/deaktivacija ne sme da pokida uređaje; uređaji ostaju vezani za ID.
 - **Zaposleni i spoljni saradnici kao lokacija:** koriste postojeći šifarnik; stanje kod njih mora biti vidljivo kao lokacija.
-- **SQLite + dve osobe:** kratke transakcije, unique index na normalizovanom S/N, serverska zaštita od duplog unosa, pretraga/paginacija bez učitavanja celog kataloga.
+- **SQLite + dve osobe:** kratke transakcije, unique index na normalizovanom S/N, serverska zaštita od duplog unosa, pretraga/paginacija sa fuzzy fallbackom koji se aktivira kada nema preciznog pogotka.
 - **Bez minusa stanja:** storno/ispravka ne sme da napravi minus; manjak je odvojen zapis (potražnja).
 - **Akcije po dozvolama:** skloniti/onemogućiti akciju koju korisnik nema (npr. rešavanje temp artikla bez Cenovnika).
 
 ## 9. Stanje koda (30.12.2026)
 
 - **Novi model je implementiran na grani `magacin-v2`**: fizičko stanje (S/N po jedinici + količina po internoj lokaciji), zaduženja za kupca (količina/plaćanje, bez S/N i bez ture), porudžbine/ture sa delimičnim prijemom i istorija kretanja.
-- Menadžer pretraga je usklađena sa Cenovnikom: auto-pretraga posle 3 znaka i kaskadni filteri (brend, kategorija, vrsta stavke, TEMP, nedostaci) — bez usluga, softvera i arhiviranih proizvoda.
+- Menadžer pretraga je usklađena sa Cenovnikom: auto-pretraga posle 3 znaka, fuzzy tolerancija i kaskadni filteri (brend, kategorija, vrsta stavke, „Treba poručiti“, „Naručeno“) — bez usluga, softvera i arhiviranih proizvoda. TEMP više nije filter, već dugme ka `/pricing/products/temporary`.
 - Tabovi su u kodu: **Menadžer** (`/warehouse/`), **Magacioner** (`/warehouse/worker/`) i **Servis** (`/warehouse/service/`). Svi sa pristupom Magacinu vide sve tabove.
-- „U magacinu“ obuhvata magacine, vozila, zaposlene i spoljne saradnike; roba kod kupca se vidi u Servisu i u kartici kontakta u Imeniku.
-- U Imeniku postoji kartica **Magacin**: stanje kod kupca/zaposlenog, zaduženja, „Vrati nama“, „Na servis“ i količinski povrat.
+- „U magacinu“ obuhvata magacine, vozila, zaposlene i spoljne saradnike; roba kod kupca se vidi u kartici kontakta u Imeniku i kroz Povrat od kupca.
+- U Imeniku postoji kartica **Magacin** kao pregled: stanje kod kupca/zaposlenog, zaduženja i servis; akcije povrata su uklonjene iz Imenika i rade se u Magacinu.
 - „Uvezi postojeći“ radi pojedinačno za stare uređaje (isporučeno, plaćeno po defaultu, datum uvođenja = danas, napomena „Postojeće stanje“).
 - Spajanje kontakata i proizvoda preusmerava nove magacinske reference; Admin → Magacini ima vrstu lokacije (magacin/vozilo) i broj komada/količine.
 - Stare Magacin UI rute i šabloni su uklonjeni. Stare tabele/servisi (`equipment`, `stock_movements`, `reservations`, `equipment_shortfalls`, `warehouse_service`, `device_service`) još postoje kao legacy/audit sloj i van su novog UI-ja; njihovo potpuno uklanjanje je odvojen korak.
@@ -270,3 +269,22 @@ Za lager deo nema kupca ni plaćanja i ne vezuje se za S/N; u UI se prikazuje ka
 - Za sada su sve odluke iz chata ugrađene; nema pitanja koja blokiraju početak implementacije.
 - **Za kasnije:** uloge/prava vezane za tabove (sada svi vide sve); predračuni/eventi nose iznos i vezu na više uređaja, magacin ostaje samo status plaćanja.
 - **Terminologija:** u chatu se „zaduženje“ koristilo i za naručeno za lager; u ovom dokumentu je razdvojeno na **zaduženje za kupca** i **slobodnu količinu u dolasku (lager)**. Ako u praksi treba drugačije ime, to je kozmetika.
+
+
+## 11. Izmene posle implementacije (31.12.2026)
+
+Ove odluke su donete kasnije i zamenjuju ranije opisane detalje gde se razlikuju:
+
+- **Plaćanje:** dodat status **Pozajmica** (ljubičasta), ponaša se kao Neplaćeno i ulazi u neplaćene isporuke.
+- **Menadžer:** privremeni artikli se više ne filtriraju; dugme **Privremeni (N)** vodi u `/pricing/products/temporary`. Dodat je filter **Naručeno**. Broj neplaćenih je na tabu „Isporučeno neplaćeno (N)”.
+- **Menadžer / Isporučeno neplaćeno:** uređaji i količinski proizvodi su u jednoj tabeli; kolona **Isporučeno** (datum), sortiranje po datumu (najnovije prvo), filteri plaćanja kao višekratni checkbox dugmići.
+- **Magacioner / Stanje:** jedna tabela sa kolonom **Tip**, uključenim S/N, lokacijom, količinom, zaduženim i stanjem; live pretraga proizvoda/S/N, filteri brend/kategorija/lokacija, paginacija, spinner i deblja linija između proizvoda.
+- **Isporuka i premeštanje:** za količinske proizvode biraju se samo izvorne lokacije sa zalihom, sa količinom u nazivu; količina je ograničena stanjem lokacije. Za premeštanje je i dalje odvojen izbor vrste ciljne lokacije.
+- **Povrat od kupca:** kupac prvo, pa proizvod; serijski bira **Servis** / **Trajno**; količinski povrat je trajan i ograničen količinom koju kupac drži.
+- **Servis:** više nema liste „Kod kupca — može na servis”; ostaje samo „Kod nas na servisu”, sa datumom i vremenom ulaska i potvrdom pri vraćanju kupcu.
+- **Imenik:** Magacin kartica je read-only pregled; svi povrati idu kroz Magacin.
+- **Print:** sve Magacin print forme generišu PDF na klik, ne čuvaju se, imaju datum/vreme generisanja na vrhu i A4 landscape; print dugmad su levo ispod filtera.
+- **Fuzzy pretraga:** proizvodi se pretražuju i po brendu, kategoriji i sličnim nazivima, sa tolerancijom tipfelera i formatiranja; kontakti su takođe fuzzy. S/N se ne poredi fuzzy, samo normalizovano.
+- **Brzi unos:** brend/kategorija su uklonjeni; vrsta stavke je N/A / Proizvod (SN) / Deo (količina) / Dodatna oprema (količina) i obavezna je; šifra je opciona i nije serijski broj; dok se kuca prikazuju postojeći artikli, a duplirana šifra/naziv blokiraju snimanje; snimanje traži potvrdu.
+- **Uvezi postojeći:** žuto dugme sa potvrdom je na dnu Povrata, Isporuke i Premeštanja; više nije u polju proizvoda na „Novo na stanje”/„Uvezi postojeći”. Privremeni artikal je na dnu tih formi kao žuto dugme.
+- **S/N prijem:** serijski brojevi se unose u pojedinačna polja (jedno po komadu), broj polja prati količinu.
