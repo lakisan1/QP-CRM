@@ -955,3 +955,61 @@ def test_warehouse_print_buttons_and_pdf_forms():
     ):
         page = client.get(page_path).get_data(as_text=True)
         assert link in page, page_path
+
+
+def test_manager_unpaid_sorts_by_delivery_date_and_filters_payment_statuses():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI UNPAID SORT CUSTOMER")
+    suffix = next(_SEQ)
+
+    older_name = f"ZZUNPAIDSORT {suffix} Older"
+    newer_name = f"ZZUNPAIDSORT {suffix} Newer"
+    older_product = _catalog_product(
+        older_name, "proizvod", "aktivan", "serialized")
+    newer_product = _catalog_product(
+        newer_name, "proizvod", "aktivan", "serialized")
+    for product, serial, delivered in (
+        (older_product, f"UI-UNPAID-OLD-{suffix}", "2027-01-01T08:00:00+00:00"),
+        (newer_product, f"UI-UNPAID-NEW-{suffix}", "2027-02-01T08:00:00+00:00"),
+    ):
+        ok, unit_id = stock.create_unit(
+            product, serial, "warehouse", warehouse)
+        assert ok, unit_id
+        ok, _ = stock.deliver_unit(unit_id, customer, 0)
+        assert ok
+        conn = get_db()
+        try:
+            conn.execute(
+                "UPDATE stock_units SET delivered_at = ? WHERE id = ?;",
+                (delivered, unit_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    page = client.get("/warehouse/manager/unpaid").get_data(as_text=True)
+    assert page.index(newer_name) < page.index(older_name)
+
+    loan_name = f"ZZUNPAIDFILTER {suffix} Loan"
+    unpaid_name = f"ZZUNPAIDFILTER {suffix} Unpaid"
+    for name, payment in ((loan_name, "loan"), (unpaid_name, "unpaid")):
+        product = _catalog_product(
+            name, "deo", "aktivan", "qty")
+        assert stock.add_quantity_stock(
+            product, 2, "warehouse", warehouse)[0]
+        ok, obligation_id = stock.create_obligation(
+            product, 1, customer, payment_status=payment)
+        assert ok, obligation_id
+        ok, message = stock.deliver_quantity(
+            product, 1, "warehouse", warehouse, customer, 0,
+            obligation_id=obligation_id)
+        assert ok, message
+
+    page = client.get(
+        "/warehouse/manager/unpaid?payment_status=loan").get_data(as_text=True)
+    assert loan_name in page
+    assert unpaid_name not in page
+    page = client.get(
+        "/warehouse/manager/unpaid?payment_status=loan&payment_status=unpaid"
+    ).get_data(as_text=True)
+    assert loan_name in page and unpaid_name in page

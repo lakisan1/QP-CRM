@@ -12,6 +12,7 @@
             <th>S/N</th>
             <th>Količina</th>
             <th>Kupac</th>
+            <th>Isporučeno</th>
             <th>Plaćanje</th>
         </tr>
     </thead>
@@ -23,10 +24,11 @@
             <td>{{ r.serial_number or '—' }}</td>
             <td>{{ '%g'|format(r.quantity) }}</td>
             <td>{{ r.customer_name }}</td>
+            <td>{{ format_date(r.delivered_at[:10]) if r.delivered_at else '—' }}</td>
             <td>{{ payment_status_labels.get(r.payment_status, r.payment_status) }}</td>
         </tr>
     {% else %}
-        <tr><td colspan="6" class="empty">Nema neplaćenih isporuka.</td></tr>
+        <tr><td colspan="7" class="empty">Nema neplaćenih isporuka.</td></tr>
     {% endfor %}
     </tbody>
 </table>

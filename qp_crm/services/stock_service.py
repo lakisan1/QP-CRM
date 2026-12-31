@@ -895,7 +895,10 @@ def list_unpaid_delivered():
             "ORDER BY u.id DESC;"
         ).fetchall()]
         quantities = [dict(r) for r in conn.execute(
-            "SELECT o.*, p.name AS product_name, c.display_name AS customer_name "
+            "SELECT o.*, p.name AS product_name, "
+            "c.display_name AS customer_name, "
+            "(SELECT MAX(l.moved_at) FROM stock_ledger l "
+            " WHERE l.obligation_id = o.id AND l.reason = 'sale') AS delivered_at "
             "FROM stock_obligations o "
             "LEFT JOIN products p ON p.id = o.product_id "
             "LEFT JOIN contacts c ON c.id = o.customer_contact_id "

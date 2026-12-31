@@ -82,6 +82,7 @@ def _unpaid_rows():
             "quantity": 1.0,
             "customer_name": u.get("customer_name") or "",
             "payment_status": u["payment_status"],
+            "delivered_at": u.get("delivered_at") or "",
             "obligation_id": u["linked_obligation_id"],
         })
     for o in data["quantities"]:
@@ -93,6 +94,7 @@ def _unpaid_rows():
             "quantity": float(o.get("delivered_qty") or 0),
             "customer_name": o.get("customer_name") or "",
             "payment_status": o["payment_status"],
+            "delivered_at": o.get("delivered_at") or "",
             "obligation_id": o["id"],
         })
     rows.sort(key=lambda r: (
@@ -101,7 +103,19 @@ def _unpaid_rows():
         r["serial_number"].casefold(),
         r["customer_name"].casefold(),
     ))
+    # Newest deliveries first; rows without a recorded delivery date go last.
+    rows.sort(key=lambda r: r["delivered_at"] or "", reverse=True)
     return rows
+
+
+def _unpaid_status_selection():
+    selected = list(dict.fromkeys(
+        value for value in request.args.getlist("payment_status")
+        if value in PAYMENT_STATUS_VALUES and value != "paid"
+    ))
+    options = [(value, label) for value, label in PAYMENT_STATUSES
+               if value != "paid"]
+    return selected, options
 
 
 def _pdf_response(template, filename, **context):
@@ -287,21 +301,33 @@ def manager_redirect():
 
 @bp.route("/manager/unpaid")
 def manager_unpaid():
+    selected, options = _unpaid_status_selection()
     rows = _unpaid_rows()
+    if selected:
+        rows = [r for r in rows if r["payment_status"] in selected]
     return render_template(
         "warehouse/manager_unpaid.html",
         rows=rows,
         payment_values=PAYMENT_STATUSES,
-        unpaid_count=len(rows),
+        status_options=options,
+        selected_statuses=selected,
+        unpaid_count=_unpaid_count(),
     )
 
 
 @bp.route("/manager/unpaid/print")
 def manager_unpaid_print():
+    selected, options = _unpaid_status_selection()
     rows = _unpaid_rows()
+    if selected:
+        rows = [r for r in rows if r["payment_status"] in selected]
+    labels = dict(PAYMENT_STATUSES)
+    filters = [
+        "Plaćanje: " + ", ".join(labels.get(value, value) for value in selected)
+    ] if selected else ["Sve neplaćene isporuke"]
     return _pdf_response(
         "warehouse/print_unpaid.html", "isporuceno-neplaceno.pdf",
-        rows=rows, filter_summary=["Sve neplaćene isporuke"],
+        rows=rows, filter_summary=filters,
     )
 
 
