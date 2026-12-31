@@ -133,6 +133,8 @@
             var serialTom = serialSelect ? serialSelect._stockSerialTom : null;
             var qtyInput = form.querySelector('input[name="qty"]');
             var sourceSelect = form.querySelector('select[data-stock-source-select]');
+            var qtyAvailable = form.querySelector('[data-stock-qty-available]');
+            var qtyLocationsUrl = form.dataset.stockQtyLocationsUrl || '';
             var customerBox = form.querySelector('[data-stock-qty-customer]');
             var returnTypeBox = form.querySelector('[data-stock-return-type]');
             var customerSelect = customerBox ? customerBox.querySelector('select') : null;
@@ -163,6 +165,77 @@
                     })
                     .catch(function () {});
             }
+            function qtyNumber(value) {
+                var n = Number(value);
+                return isFinite(n) ? String(n) : '';
+            }
+            function clearQtyLocations() {
+                if (!qtyLocationsUrl || !sourceSelect) return;
+                sourceSelect.innerHTML = '';
+                if (qtyAvailable) qtyAvailable.textContent = '';
+                if (qtyInput) {
+                    qtyInput.removeAttribute('max');
+                    qtyInput.setCustomValidity('');
+                }
+            }
+            function updateQtyLimit() {
+                if (!qtyLocationsUrl || !qtyInput || !sourceSelect) return;
+                var option = sourceSelect.selectedOptions[0];
+                var available = option && option.dataset.qty
+                    ? parseFloat(option.dataset.qty) : 0;
+                if (available > 0) {
+                    qtyInput.max = String(available);
+                } else {
+                    qtyInput.removeAttribute('max');
+                }
+                var value = parseFloat(qtyInput.value);
+                if (isFinite(value) && value > available) {
+                    qtyInput.setCustomValidity(
+                        'Na izabranoj lokaciji ima samo ' + qtyNumber(available) + ' kom.');
+                } else {
+                    qtyInput.setCustomValidity('');
+                }
+                if (qtyAvailable) {
+                    qtyAvailable.textContent = option && option.value
+                        ? 'Dostupno na lokaciji: ' + qtyNumber(available) + ' kom'
+                        : '';
+                }
+            }
+            function loadQtyLocations(productId) {
+                if (!qtyLocationsUrl || !sourceSelect || !productId) {
+                    clearQtyLocations();
+                    return;
+                }
+                clearQtyLocations();
+                var url = appendQuery(qtyLocationsUrl,
+                    'product_id=' + encodeURIComponent(productId));
+                fetch(url)
+                    .then(function (response) { return response.ok ? response.json() : {items: []}; })
+                    .then(function (json) {
+                        if (productSelect.value !== String(productId)) return;
+                        sourceSelect.innerHTML = '';
+                        var items = json.items || [];
+                        if (!items.length) {
+                            var none = document.createElement('option');
+                            none.value = '';
+                            none.textContent = '— nema na stanju —';
+                            none.disabled = true;
+                            none.selected = true;
+                            sourceSelect.appendChild(none);
+                        } else {
+                            items.forEach(function (item) {
+                                var option = document.createElement('option');
+                                option.value = item.value;
+                                option.textContent = (item.label || 'Lokacija') +
+                                    ' (' + qtyNumber(item.qty) + ' kom)';
+                                option.dataset.qty = String(item.qty);
+                                sourceSelect.appendChild(option);
+                            });
+                        }
+                        updateQtyLimit();
+                    })
+                    .catch(function () {});
+            }
             function sync(regime) {
                 var serialized = regime === 'serialized';
                 var qty = regime === 'qty';
@@ -176,16 +249,30 @@
                 if (qtyInput) qtyInput.required = qty;
                 if (sourceSelect) sourceSelect.required = qty;
             }
+            if (qtyInput && qtyLocationsUrl) {
+                qtyInput.addEventListener('input', updateQtyLimit);
+            }
+            if (sourceSelect && qtyLocationsUrl) {
+                sourceSelect.addEventListener('change', updateQtyLimit);
+            }
             document.addEventListener('stock:product-change', function (event) {
                 if (event.target !== productSelect) return;
                 var regime = event.detail ? event.detail.tracking_regime : null;
                 if (serialTom) serialTom.clear();
-                if (qtyInput) qtyInput.value = '';
+                if (qtyInput) {
+                    qtyInput.value = '';
+                    qtyInput.setCustomValidity('');
+                }
                 sync(regime);
                 if (regime === 'serialized') {
+                    clearQtyLocations();
                     loadSerials(productSelect.value);
+                } else if (regime === 'qty') {
+                    clearSerials();
+                    loadQtyLocations(productSelect.value);
                 } else {
                     clearSerials();
+                    clearQtyLocations();
                 }
             });
             sync(null);

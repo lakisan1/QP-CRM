@@ -10,7 +10,8 @@
 </div>
 {{ worker_tabs() }}
 <div class="card">
-    <form method="post" action="{{ url_for('warehouse.worker_deliver') }}" data-stock-regime-form>
+    <form method="post" action="{{ url_for('warehouse.worker_deliver') }}" data-stock-regime-form
+          data-stock-qty-locations-url="{{ url_for('warehouse.api_stock_qty_locations') }}">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <div class="stock-form-grid cols-2">
             <label class="stock-full">Proizvod *
@@ -23,11 +24,6 @@
                             data-stock-serial-values-url="{{ url_for('warehouse.api_stock_units') }}"></select>
                 </label>
             </div>
-            <div data-stock-qty-box>
-                <label>Količina *
-                    <input type="number" name="qty" step="1" min="1">
-                </label>
-            </div>
             <div data-stock-qty-source>
                 <label>Izvorna lokacija *
                     <select name="location" data-stock-source-select>
@@ -35,6 +31,12 @@
                         <option value="{{ loc.kind }}:{{ loc.id }}">{{ loc.label }}</option>
                         {% endfor %}
                     </select>
+                </label>
+                <div class="stock-muted" data-stock-qty-available></div>
+            </div>
+            <div data-stock-qty-box>
+                <label>Količina *
+                    <input type="number" name="qty" step="1" min="1">
                 </label>
             </div>
             <label>Kupac *

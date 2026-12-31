@@ -772,3 +772,25 @@ def test_worker_stock_pagination_uses_admin_page_size():
             conn.commit()
         finally:
             conn.close()
+
+
+def test_worker_deliver_qty_locations_api_and_form_order():
+    client = _client()
+    warehouse = _warehouse()
+    employee = _contact("TEST UI QTY LOCATION EMP", role="employee")
+    product = _product("qty")
+    assert stock.add_quantity_stock(product, 4, "warehouse", warehouse)[0]
+    assert stock.add_quantity_stock(product, 2, "employee", employee)[0]
+    items = client.get(
+        f"/warehouse/api/stock/qty-locations?product_id={product}"
+    ).get_json()["items"]
+    values = {item["value"] for item in items}
+    quantities = {item["qty"] for item in items}
+    assert quantities == {4.0, 2.0}
+    assert f"warehouse:{warehouse}" in values
+    assert f"employee:{employee}" in values
+    assert all("kom" not in item["label"] for item in items)
+
+    page = client.get("/warehouse/worker/deliver").get_data(as_text=True)
+    assert "data-stock-qty-locations-url" in page
+    assert page.index("data-stock-qty-source") < page.index("data-stock-qty-box")

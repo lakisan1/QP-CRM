@@ -1030,6 +1030,27 @@ def api_stock_products():
     return jsonify({"items": rows})
 
 
+@bp.route("/api/stock/qty-locations")
+def api_stock_qty_locations():
+    """Internal locations where one quantity product currently has stock."""
+    product_id = _parse_id(request.args.get("product_id"))
+    if not product_id:
+        return jsonify({"items": []})
+    items = []
+    for b in stock.list_balances(product_id=product_id):
+        if b["location_kind"] not in ("warehouse", "employee"):
+            continue
+        qty = float(b["qty"] or 0)
+        if qty <= 0:
+            continue
+        items.append({
+            "value": f'{b["location_kind"]}:{b["location_id"]}',
+            "label": b["location_name"] or "",
+            "qty": qty,
+        })
+    return jsonify({"items": items})
+
+
 @bp.route("/api/stock/units")
 def api_stock_units():
     """In-stock serial numbers for one serialized product."""
