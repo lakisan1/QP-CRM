@@ -17,13 +17,21 @@
                 load: function (query, callback) {
                     var url = appendQuery(el.dataset.stockProductsUrl,
                         'limit=100&trackable=1&q=' + encodeURIComponent(query || ''));
+                    var picker = this;
                     fetch(url).then(function (r) { return r.ok ? r.json() : {items: []}; })
                         .then(function (json) {
                             var items = json.items || [];
                             var text = (query || '').trim();
-                            if (text) {
-                                items.forEach(function (item) { item.search_match = text; });
-                            }
+                            Object.keys(picker.options).forEach(function (key) {
+                                var option = picker.options[key];
+                                if (option.search_match) option.search_match = '';
+                            });
+                            items.forEach(function (item) {
+                                if (!text) return;
+                                item.search_match = text;
+                                var existing = picker.options[String(item.id)];
+                                if (existing) existing.search_match = text;
+                            });
                             callback(items);
                         })
                         .catch(function () { callback(); });
@@ -91,13 +99,21 @@
                 load: function (query, callback) {
                     var url = el.dataset.stockContactsUrl +
                         '?limit=100&q=' + encodeURIComponent(query || '');
+                    var picker = this;
                     fetch(url).then(function (r) { return r.ok ? r.json() : {items: []}; })
                         .then(function (json) {
                             var items = json.items || [];
                             var text = (query || '').trim();
-                            if (text) {
-                                items.forEach(function (item) { item.search_match = text; });
-                            }
+                            Object.keys(picker.options).forEach(function (key) {
+                                var option = picker.options[key];
+                                if (option.search_match) option.search_match = '';
+                            });
+                            items.forEach(function (item) {
+                                if (!text) return;
+                                item.search_match = text;
+                                var existing = picker.options[String(item.id)];
+                                if (existing) existing.search_match = text;
+                            });
                             callback(items);
                         })
                         .catch(function () { callback(); });
