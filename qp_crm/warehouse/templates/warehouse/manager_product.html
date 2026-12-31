@@ -12,13 +12,15 @@
         </div>
     </div>
     <div class="stock-actions" style="margin-top:0;">
-        <a class="btn btn-secondary" target="_blank" rel="noopener"
-           href="{{ url_for('warehouse.manager_product_print', product_id=product.id) }}">Štampaj karticu</a>
         {% if pricing_available %}<a class="btn btn-secondary" href="{{ url_for('pricing.edit_product', product_id=product.id) }}">Cenovnik</a>{% endif %}
         <a class="btn btn-secondary" href="{{ url_for('warehouse.manager') }}">← Proizvodi</a>
     </div>
 </div>
 {{ manager_tabs() }}
+<div class="stock-actions" style="margin-top:0;">
+    <a class="btn btn-secondary" target="_blank" rel="noopener"
+       href="{{ url_for('warehouse.manager_product_print', product_id=product.id) }}">Štampaj karticu</a>
+</div>
 <div class="stock-section" style="margin-top:14px;">
     <table class="stock-table">
         <thead>

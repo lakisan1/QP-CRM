@@ -7,10 +7,6 @@
         <h1>Stanje</h1>
         <div class="stock-muted">Uređaji i količinske stavke na svim internim lokacijama.</div>
     </div>
-    <div class="stock-actions" style="margin-top:0;">
-        <a class="btn btn-secondary" target="_blank" rel="noopener"
-           href="{{ url_for('warehouse.worker_stock_print', search=query or None, sn=serial_query or None, brand=brand_filter or None, category=category_filter or None, location=selected_location or None) }}">Štampaj PDF</a>
-    </div>
 </div>
 {{ worker_tabs() }}
 <div class="card products-filter-card">
@@ -77,6 +73,10 @@
             <a href="{{ url_for('warehouse.worker_stock') }}" class="btn btn-secondary" style="font-size:14px;">Reset filtera</a>
         </div>
     </form>
+</div>
+<div class="stock-actions" style="margin-top:12px;">
+    <a class="btn btn-secondary" target="_blank" rel="noopener"
+       href="{{ url_for('warehouse.worker_stock_print', search=query or None, sn=serial_query or None, brand=brand_filter or None, category=category_filter or None, location=selected_location or None) }}">Štampaj PDF</a>
 </div>
 
 <script>
