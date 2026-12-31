@@ -603,9 +603,11 @@ def _worker_stock_query():
         units = [u for u in units if u["product_id"] in product_ids]
         balances = [b for b in balances if b["product_id"] in product_ids]
     if serial_query:
-        needle = serial_query.casefold()
+        needle = stock.normalize_serial(serial_query)
         units = [u for u in units
-                 if needle in (u.get("serial_number") or "").casefold()]
+                 if needle and needle in (
+                     u.get("serial_norm")
+                     or stock.normalize_serial(u.get("serial_number") or ""))]
         balances = []
 
     product_ids = ({u["product_id"] for u in units}
@@ -1257,12 +1259,12 @@ def service_to_customer(unit_id):
 @bp.route("/api/stock/products")
 def api_stock_products():
     """Product picker for worker exit/transfer: only products with stock."""
-    limit = _parse_id(request.args.get("limit")) or 30
+    limit = _parse_id(request.args.get("limit")) or 80
     rows = stock.list_stock_products(
         search=request.args.get("q"),
         item_types=stock.STOCKABLE_ITEM_TYPES,
         include_empty=False, only_in_stock=True,
-        limit=max(1, min(limit, 50)),
+        limit=max(1, min(limit, 120)),
     )
     return jsonify({"items": rows})
 
@@ -1325,7 +1327,7 @@ def api_stock_return_products():
     return jsonify({"items": stock.list_return_products(
         search=request.args.get("q"),
         customer_id=_parse_id(request.args.get("customer_id")),
-        limit=50)})
+        limit=100)})
 
 
 @bp.route("/api/stock/return-units")

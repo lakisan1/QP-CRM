@@ -595,9 +595,12 @@ def list_stock_products(search="", brand=None, category=None,
                 params.extend(selected)
         if temp_only:
             clauses.append("p.status = 'privremen'")
+        base_clauses = list(clauses)
+        base_params = list(params)
         term = (search or "").strip()
         if term:
-            condition = catalog.name_or_alias_condition("p", term, params)
+            condition = catalog.name_or_alias_condition(
+                "p", term, params, include_brand_category=True)
             if condition:
                 clauses.append(condition)
         rows = cur.execute(
@@ -606,6 +609,28 @@ def list_stock_products(search="", brand=None, category=None,
             " AND ".join(clauses) + " ORDER BY p.name ASC;",
             params,
         ).fetchall()
+        if term and not rows:
+            rows = cur.execute(
+                "SELECT p.id, p.name, p.brand, p.category, p.product_code, "
+                "p.item_type, p.tracking_regime, p.status FROM products p WHERE " +
+                " AND ".join(base_clauses) + " ORDER BY p.name ASC;",
+                base_params,
+            ).fetchall()
+            aliases = {}
+            for alias_row in cur.execute(
+                    "SELECT product_id, alias FROM product_aliases;"):
+                aliases.setdefault(alias_row["product_id"], []).append(
+                    alias_row["alias"])
+            scored = []
+            for row in rows:
+                score = catalog.fuzzy_product_score(
+                    term, row["name"], row["brand"], row["category"],
+                    row["product_code"], aliases.get(row["id"], []), row["id"],
+                )
+                if score:
+                    scored.append((score, row))
+            scored.sort(key=lambda pair: (-pair[0], pair[1]["name"].casefold()))
+            rows = [row for _score, row in scored]
 
         stock = {}
         for row in cur.execute(
@@ -724,9 +749,12 @@ def list_return_products(search="", customer_id=None, limit=50):
             "AND o.cancelled_at IS NULL AND o.delivered_qty > 0))",
         ]
         params = list(STOCKABLE_ITEM_TYPES) + [customer_id, customer_id]
+        base_clauses = list(clauses)
+        base_params = list(params)
         term = (search or "").strip()
         if term:
-            condition = catalog.name_or_alias_condition("p", term, params)
+            condition = catalog.name_or_alias_condition(
+                "p", term, params, include_brand_category=True)
             if condition:
                 clauses.append(condition)
         rows = cur.execute(
@@ -735,6 +763,29 @@ def list_return_products(search="", customer_id=None, limit=50):
             "WHERE " + " AND ".join(clauses) + " ORDER BY p.name ASC LIMIT ?;",
             (*params, int(limit)),
         ).fetchall()
+        if term and not rows:
+            rows = cur.execute(
+                "SELECT p.id, p.name, p.brand, p.category, p.product_code, "
+                "p.item_type, p.tracking_regime, p.status FROM products p "
+                "WHERE " + " AND ".join(base_clauses) +
+                " ORDER BY p.name ASC;",
+                base_params,
+            ).fetchall()
+            aliases = {}
+            for alias_row in cur.execute(
+                    "SELECT product_id, alias FROM product_aliases;"):
+                aliases.setdefault(alias_row["product_id"], []).append(
+                    alias_row["alias"])
+            scored = []
+            for row in rows:
+                score = catalog.fuzzy_product_score(
+                    term, row["name"], row["brand"], row["category"],
+                    row["product_code"], aliases.get(row["id"], []), row["id"],
+                )
+                if score:
+                    scored.append((score, row))
+            scored.sort(key=lambda pair: (-pair[0], pair[1]["name"].casefold()))
+            rows = [row for _score, row in scored[:int(limit)]]
         return [dict(row) for row in rows]
     finally:
         conn.close()

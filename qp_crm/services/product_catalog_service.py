@@ -12,6 +12,7 @@ the explicit functions.  Audit rows are produced by the schema triggers; the
 queue only READS the 'created' row to show who/when entered a temporary item.
 """
 
+import difflib
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -173,7 +174,71 @@ def brand_category_filter_options(cur, brand="", category="", *,
     return brand_options, category_options, brand, category
 
 
-def name_or_alias_condition(alias, term, params):
+def _fuzzy_word_score(term, word):
+    if not term or not word:
+        return 0
+    if term == word:
+        return 100
+    if len(term) >= 2 and word.startswith(term):
+        return 90
+    if len(word) >= 2 and term.startswith(word):
+        return 85
+    if len(term) >= 4 and len(word) >= 4:
+        ratio = difflib.SequenceMatcher(None, term, word).ratio()
+        if ratio >= 0.72:
+            return int(ratio * 80)
+    return 0
+
+
+def fuzzy_product_score(term, name, brand="", category="", product_code="",
+                        aliases=(), product_id=None):
+    """Soft score for typo- and formatting-tolerant product search.
+
+    Every normalized query word must hit some field word (or compact field
+    when the user concatenated words); aliases, brand, category, code and id
+    are all searchable.  Returns 0 when the query does not match.
+    """
+    raw = _sql_norm(term)
+    if not raw:
+        return 0
+    terms = raw.split()
+    if not terms:
+        return 0
+    values = [name, brand, category, product_code, product_id]
+    values.extend(list(aliases or []))
+    normalized = [
+        _sql_norm(value) for value in values
+        if value is not None and str(value).strip()
+    ]
+    if not normalized:
+        return 0
+    compact_fields = [value.replace(" ", "") for value in normalized]
+    word_set = set()
+    for value in normalized:
+        word_set.update(value.split())
+    score = 0
+    for term in terms:
+        best = 0
+        for word in word_set:
+            best = max(best, _fuzzy_word_score(term, word))
+        if best < 60:
+            for field in compact_fields:
+                if term in field:
+                    best = max(best, 85)
+                elif len(term) >= 5 and len(field) >= 5:
+                    ratio = difflib.SequenceMatcher(None, term, field).ratio()
+                    if ratio >= 0.78:
+                        best = max(best, int(ratio * 70))
+        if not best:
+            return 0
+        score += best
+    compact_query = raw.replace(" ", "")
+    if compact_query and any(compact_query in field for field in compact_fields):
+        score += 20
+    return score
+
+
+def name_or_alias_condition(alias, term, params, include_brand_category=False):
     """Search by product name, alias, product code, or numeric product id.
 
     Matching is done on the shared `norm()` key (casefolded, diacritics,
@@ -205,6 +270,12 @@ def name_or_alias_condition(alias, term, params):
         f"LIKE ? ESCAPE '\\'",
     ]
     params.extend([pattern, pattern, pattern])
+    if include_brand_category:
+        conditions.extend([
+            f"REPLACE(norm(COALESCE({alias}.brand, '')), ' ', '') LIKE ? ESCAPE '\\'",
+            f"REPLACE(norm(COALESCE({alias}.category, '')), ' ', '') LIKE ? ESCAPE '\\'",
+        ])
+        params.extend([pattern, pattern])
     if term.isdigit():
         conditions.append(f"{alias}.id = ?")
         params.append(int(term))

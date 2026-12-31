@@ -2,6 +2,7 @@
 import io
 import itertools
 import re
+from urllib.parse import quote
 
 from pypdf import PdfReader
 
@@ -1017,3 +1018,50 @@ def test_manager_unpaid_sorts_by_delivery_date_and_filters_payment_statuses():
         "/warehouse/manager/unpaid?payment_status=loan&payment_status=unpaid"
     ).get_data(as_text=True)
     assert loan_name in page and unpaid_name in page
+
+
+def test_warehouse_search_is_fuzzy_and_searches_all_product_fields():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI FUZZY CUSTOMER")
+    suffix = next(_SEQ)
+    prefix = f"ZZFUZZ{suffix}"
+    product = _catalog_product(
+        f"{prefix} Pumpa P-201", "deo", "aktivan", "qty",
+        brand=f"Brend{suffix}", category=f"Kategorija{suffix}")
+    assert stock.add_quantity_stock(product, 5, "warehouse", warehouse)[0]
+    product_name = f"{prefix} Pumpa P-201"
+
+    typo_query = quote(f"{prefix} Pumppa P-201")
+    page = client.get(f"/warehouse/?search={typo_query}").get_data(as_text=True)
+    assert product_name in page
+    page = client.get(f"/warehouse/?search=Brend{suffix}").get_data(as_text=True)
+    assert product_name in page
+    page = client.get(
+        f"/warehouse/worker/stock?search={typo_query}").get_data(as_text=True)
+    assert product_name in page
+
+    for path in (
+        f"/warehouse/api/stock/products?q={quote(prefix + ' Pumppa')}",
+        f"/warehouse/api/products?q={quote(prefix + ' Pumppa')}&trackable=1",
+    ):
+        items = client.get(path).get_json()["items"]
+        assert product_name in {item["name"] for item in items}, path
+
+    ok, obligation_id = stock.create_obligation(product, 2, customer)
+    assert ok, obligation_id
+    ok, message = stock.deliver_quantity(
+        product, 2, "warehouse", warehouse, customer, 0,
+        obligation_id=obligation_id)
+    assert ok, message
+    items = client.get(
+        f"/warehouse/api/stock/return-products?q={quote(prefix + ' Pumppa')}"
+        f"&customer_id={customer}").get_json()["items"]
+    assert product_name in {item["name"] for item in items}
+
+    contact_name = f"ZZFUZZCONTACT{suffix} Marko"
+    _contact(contact_name)
+    items = client.get(
+        f"/warehouse/api/contacts?q={quote('ZZFUZZCONTACT' + str(suffix) + ' Mrko')}"
+    ).get_json()["items"]
+    assert contact_name in {item["display_name"] for item in items}

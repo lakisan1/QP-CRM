@@ -84,65 +84,64 @@ def search_products(term="", limit=30, trackable_only=False,
         where.append("tracking_regime IN ('qty', 'serialized')")
     if not include_inactive:
         where.append("status IN ('aktivan', 'privremen')")
+    base_where = list(where)
+    base_params = list(params)
     if term:
-        # norm() strips punctuation, so the LIKE pattern must be built on the
-        # ALREADY-normalized term (passing '%x%' through norm() would delete
-        # the wildcards).
-        pattern = f"%{_sql_norm(term)}%"
-        clauses = [
-            "norm(name) LIKE ?",
-            "norm(COALESCE(brand, '')) LIKE ?",
-            "norm(COALESCE(category, '')) LIKE ?",
-            "norm(COALESCE(product_code, '')) LIKE ?",
-            "EXISTS (SELECT 1 FROM product_aliases pa "
-            "WHERE pa.product_id = products.id AND pa.alias LIKE ?)",
-        ]
-        values = [pattern, pattern, pattern, pattern, pattern]
-        if term.isdigit():
-            clauses.append("id = ?")
-            values.append(int(term))
-        where.append("(" + " OR ".join(clauses) + ")")
-        params.extend(values)
+        from qp_crm.services import product_catalog_service as catalog
+        condition = catalog.name_or_alias_condition(
+            "products", term, params, include_brand_category=True)
+        if condition:
+            where.append(condition)
     sql = ("SELECT id, name, brand, category, product_code, tracking_regime, status, "
            "CASE WHEN tracking_regime = 'untracked' THEN 'qty' "
            "     ELSE tracking_regime END AS effective_regime "
            "FROM products")
-    if where:
-        sql += " WHERE " + " AND ".join(where)
-    sql += " ORDER BY COALESCE(brand, ''), COALESCE(category, ''), name LIMIT ?"
-    params.append(limit)
+    where_sql = (" WHERE " + " AND ".join(where)) if where else ""
     conn = get_db()
     try:
-        return [dict(row) for row in conn.execute(sql, params).fetchall()]
+        rows = conn.execute(
+            sql + where_sql +
+            " ORDER BY COALESCE(brand, ''), COALESCE(category, ''), name LIMIT ?;",
+            (*params, limit),
+        ).fetchall()
+        if term and not rows:
+            from qp_crm.services import product_catalog_service as catalog
+            rows = conn.execute(
+                sql + (" WHERE " + " AND ".join(base_where)
+                       if base_where else "") +
+                " ORDER BY COALESCE(brand, ''), COALESCE(category, ''), name;",
+                base_params,
+            ).fetchall()
+            aliases = {}
+            for alias_row in conn.execute(
+                    "SELECT product_id, alias FROM product_aliases;"):
+                aliases.setdefault(alias_row["product_id"], []).append(
+                    alias_row["alias"])
+            scored = []
+            for row in rows:
+                score = catalog.fuzzy_product_score(
+                    term, row["name"], row["brand"], row["category"],
+                    row["product_code"], aliases.get(row["id"], []), row["id"])
+                if score:
+                    scored.append((score, row))
+            scored.sort(key=lambda pair: (-pair[0], pair[1]["name"].casefold()))
+            rows = [row for _score, row in scored[:limit]]
+        return [dict(row) for row in rows]
     finally:
         conn.close()
 
 
 def search_contacts(term="", limit=30):
     """Imenik search for the customer picker (companies AND persons)."""
-    term = (term or "").strip()
+    from qp_crm.services import contact_service
     limit = max(1, min(int(limit or 30), 100))
-    conn = get_db()
-    try:
-        if term:
-            pattern = f"%{_sql_norm(term)}%"
-            rows = conn.execute(
-                """
-                SELECT id, display_name, kind
-                FROM contacts
-                WHERE norm(display_name) LIKE ?
-                ORDER BY display_name
-                LIMIT ?;
-                """,
-                (pattern, limit),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT id, display_name, kind FROM contacts "
-                "ORDER BY display_name LIMIT ?;", (limit,)).fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
+    rows, _total = contact_service.list_contacts(
+        search=(term or "").strip(), page=1, per_page=limit)
+    return [
+        {"id": row["id"], "display_name": row["display_name"],
+         "kind": row["kind"]}
+        for row in rows
+    ]
 
 
 def filter_options(brand=None, category=None):

@@ -12,13 +12,20 @@
             var ts;
             ts = new TomSelect(el, {
                 valueField: 'id', labelField: 'name',
-                searchField: ['name', 'brand', 'category', 'product_code', 'id'],
-                preload: true, maxOptions: 30,
+                searchField: ['name', 'brand', 'category', 'product_code', 'id', 'search_match'],
+                preload: true, maxOptions: 100,
                 load: function (query, callback) {
                     var url = appendQuery(el.dataset.stockProductsUrl,
-                        'limit=30&trackable=1&q=' + encodeURIComponent(query || ''));
+                        'limit=100&trackable=1&q=' + encodeURIComponent(query || ''));
                     fetch(url).then(function (r) { return r.ok ? r.json() : {items: []}; })
-                        .then(function (json) { callback(json.items || []); })
+                        .then(function (json) {
+                            var items = json.items || [];
+                            var text = (query || '').trim();
+                            if (text) {
+                                items.forEach(function (item) { item.search_match = text; });
+                            }
+                            callback(items);
+                        })
                         .catch(function () { callback(); });
                 },
                 onChange: function (value) {
@@ -79,10 +86,10 @@
             if (el.tomselect) return;
             var ts = new TomSelect(el, {
                 valueField: 'id', labelField: 'display_name',
-                searchField: ['display_name'], preload: true, maxOptions: 30,
+                searchField: ['display_name'], preload: true, maxOptions: 100,
                 load: function (query, callback) {
                     var url = el.dataset.stockContactsUrl +
-                        '?limit=30&q=' + encodeURIComponent(query || '');
+                        '?limit=100&q=' + encodeURIComponent(query || '');
                     fetch(url).then(function (r) { return r.ok ? r.json() : {items: []}; })
                         .then(function (json) { callback(json.items || []); })
                         .catch(function () { callback(); });
