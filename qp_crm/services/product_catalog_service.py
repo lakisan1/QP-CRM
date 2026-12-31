@@ -617,6 +617,24 @@ def find_similar_products(name, brand=None, category=None, product_code=None,
             conn.close()
 
 
+def product_code_key(value):
+    """Formatting-insensitive key for duplicate catalog-code checks."""
+    return _sql_norm(value).replace(" ", "")
+
+
+def find_product_by_code(cur, product_code):
+    """Return the live (non-merged) product already carrying this code."""
+    key = product_code_key(product_code)
+    if not key:
+        return None
+    rows = cur.execute(
+        "SELECT * FROM products WHERE merged_into IS NULL;").fetchall()
+    for row in rows:
+        if product_code_key(row["product_code"]) == key:
+            return row
+    return None
+
+
 def find_exact_product(cur, name, brand=None, category=None, product_code=None):
     """Resolve an exact existing name/alias or return None.
 
@@ -682,6 +700,12 @@ def create_temporary(name, item_type, brand=None, category=None, product_code=No
                 "name": existing["name"], "status": existing["status"],
                 "message": "Artikal sa tim nazivom već postoji.",
             }
+        code_existing = find_product_by_code(cur, product_code)
+        if code_existing is not None:
+            return False, (
+                f"Artikal sa šifrom „{product_code}“ već postoji: "
+                f"{code_existing['name']}."
+            )
         similar = find_similar_products(
             name, brand, category, product_code,
             statuses=(PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_TEMP),

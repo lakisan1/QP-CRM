@@ -57,6 +57,12 @@
 .stock-collapse-body { margin-top: 8px; }
 .stock-alert { margin-top: 12px; padding: 10px 14px; border-radius: 8px; border-left: 4px solid var(--accent-primary); background: var(--bg-input); color: var(--text-main); font-size: 14px; }
 .stock-alert.warn { border-left-color: var(--accent-danger); background: rgba(231, 76, 60, .12); }
+.quick-suggestions { margin-top: 10px; border: 1px solid var(--border-color, #333); border-radius: 8px; overflow: hidden; }
+.quick-suggestions[hidden], .stock-alert[hidden] { display: none; }
+.quick-suggestion { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-bottom: 1px solid var(--border-color, #333); color: var(--text-main); text-decoration: none; }
+.quick-suggestion:last-child { border-bottom: 0; }
+a.quick-suggestion:hover { background: var(--bg-input); }
+.quick-suggestion small { color: var(--text-muted); white-space: nowrap; }
 .stock-payment-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #fff; white-space: nowrap; }
 .stock-payment-pill.unpaid { background: var(--accent-danger); color: #fff; }
 .stock-payment-pill.loan { background: #8e44ad; color: #fff; }

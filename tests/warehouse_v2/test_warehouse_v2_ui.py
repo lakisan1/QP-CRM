@@ -1082,6 +1082,9 @@ def test_quick_product_form_hides_brand_category_and_requires_type():
     assert 'name="item_type" required' in html
     assert 'placeholder="Šifra artikla iz kataloga, nije serijski broj uređaja."' in html
     assert '<small>Šifra artikla iz kataloga' not in html
+    assert 'id="quick-suggestions"' in html
+    assert 'id="quick-duplicate"' in html
+    assert "onsubmit=\"return confirm(" in html
 
     token = csrf_token_for(client)
     name = f"TEST QUICK NO TYPE {next(_SEQ)}"
@@ -1146,3 +1149,56 @@ def test_temp_product_link_is_yellow_at_bottom_of_new_and_import_forms():
         assert "btn btn-warning" in page, path
         assert "+ privremeni artikal" in page, path
         assert page.index("</form>") < page.index("Proizvod nije u katalogu?"), path
+
+
+def test_quick_product_live_suggestions_and_duplicate_code_guard():
+    client = _client()
+    suffix = next(_SEQ)
+    name = f"ZZQUICKSUGGEST{suffix} Pumpa"
+    code = f"ZZQCODE-{suffix}"
+    token = csrf_token_for(client)
+    response = client.post(
+        "/warehouse/products/quick",
+        data={"_csrf_token": token, "name": name, "item_type": "deo",
+              "product_code": code,
+              "return_to": "/warehouse/worker/in/new"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 302
+    conn = get_db()
+    try:
+        existing = conn.execute(
+            "SELECT id FROM products WHERE name = ?;", (name,)).fetchone()
+        assert existing is not None
+    finally:
+        conn.close()
+
+    typo = quote(name.replace("Pumpa", "Pumppa"))
+    items = client.get(
+        f"/warehouse/products/quick/suggest?q={typo}&code={quote(code)}"
+        f"&return_to=/warehouse/worker/in/new"
+    ).get_json()["items"]
+    match = next(item for item in items if item["name"] == name)
+    assert match["code_exact"] is True
+    assert match["use_url"]
+    assert "product_id=" in match["use_url"]
+
+    duplicate_name = f"ZZQUICKSUGGEST{suffix} Duplicate"
+    response = client.post(
+        "/warehouse/products/quick",
+        data={"_csrf_token": token, "name": duplicate_name,
+              "item_type": "deo", "product_code": code,
+              "return_to": "/warehouse/worker/in/new"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "već postoji" in body
+    assert name in body
+    conn = get_db()
+    try:
+        assert conn.execute(
+            "SELECT 1 FROM products WHERE name = ?;", (duplicate_name,)
+        ).fetchone() is None
+    finally:
+        conn.close()

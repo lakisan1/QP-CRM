@@ -28,12 +28,15 @@
 </div>
 {% endif %}
 
-<form method="post" class="card" style="max-width:720px;">
+<form method="post" class="card" style="max-width:720px;" id="quick-product-form"
+      data-quick-suggest-url="{{ url_for('warehouse.quick_product_suggest') }}"
+      onsubmit="return confirm('Da li si siguran da želiš da sačuvaš privremeni artikal?');">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="return_to" value="{{ return_to }}">
     <label>
         Naziv artikla *
-        <input type="text" name="name" required class="long-input" value="{{ product.name or '' }}">
+        <input type="text" name="name" id="quick-name" required class="long-input"
+               value="{{ product.name or '' }}" autocomplete="off">
     </label>
     <label>
         Vrsta stavke *
@@ -47,9 +50,13 @@
     </label>
     <label>
         Šifra / kataloški broj (opciono)
-        <input type="text" name="product_code" value="{{ product.product_code or '' }}"
-               placeholder="Šifra artikla iz kataloga, nije serijski broj uređaja.">
+        <input type="text" name="product_code" id="quick-code"
+               value="{{ product.product_code or '' }}"
+               placeholder="Šifra artikla iz kataloga, nije serijski broj uređaja."
+               autocomplete="off">
     </label>
+    <div id="quick-suggestions" class="quick-suggestions" hidden></div>
+    <div id="quick-duplicate" class="stock-alert warn" hidden></div>
     {% if needs_confirm %}
     <label style="display:flex;gap:8px;align-items:center;">
         <input type="checkbox" name="confirm_similar" value="1" required style="width:auto;margin:0;">
@@ -57,7 +64,7 @@
     </label>
     {% endif %}
     <div style="display:flex;gap:10px;">
-        <button type="submit" class="btn btn-success">Sačuvaj privremeni artikal</button>
+        <button type="submit" class="btn btn-success" id="quick-save">Sačuvaj privremeni artikal</button>
         {% if return_to %}
         <a href="{{ return_to }}" class="btn btn-secondary">Otkaži</a>
         {% else %}
@@ -65,4 +72,108 @@
         {% endif %}
     </div>
 </form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    var form = document.getElementById('quick-product-form');
+    if (!form) return;
+    var name = document.getElementById('quick-name');
+    var code = document.getElementById('quick-code');
+    var box = document.getElementById('quick-suggestions');
+    var warning = document.getElementById('quick-duplicate');
+    var save = document.getElementById('quick-save');
+    var timer = null;
+    var controller = null;
+
+    function setDuplicate(items) {
+        var exact = items.filter(function (item) {
+            return item.name_exact || item.code_exact;
+        });
+        if (!exact.length) {
+            warning.hidden = true;
+            warning.textContent = '';
+            if (save) save.disabled = false;
+            return;
+        }
+        var first = exact[0];
+        var parts = [];
+        if (first.code_exact) {
+            parts.push('Artikal sa šifrom „' + (first.product_code || code.value.trim()) +
+                '“ već postoji: ' + first.name + '.');
+        }
+        if (first.name_exact) {
+            parts.push('Artikal sa nazivom „' + first.name + '“ već postoji.');
+        }
+        warning.textContent = parts.join(' ');
+        warning.hidden = false;
+        if (save) save.disabled = true;
+    }
+
+    function render(json) {
+        var items = (json && json.items) || [];
+        box.innerHTML = '';
+        if (!items.length) {
+            box.hidden = true;
+            setDuplicate([]);
+            return;
+        }
+        items.forEach(function (item) {
+            var row = document.createElement(item.use_url ? 'a' : 'div');
+            row.className = 'quick-suggestion';
+            if (item.use_url) row.href = item.use_url;
+            var title = document.createElement('span');
+            title.textContent = item.name;
+            var meta = document.createElement('small');
+            var bits = [];
+            if (item.product_code) bits.push('Šifra: ' + item.product_code);
+            if (item.status) bits.push(item.status);
+            meta.textContent = bits.join(' · ');
+            row.appendChild(title);
+            row.appendChild(meta);
+            box.appendChild(row);
+        });
+        box.hidden = false;
+        setDuplicate(items);
+    }
+
+    function refresh() {
+        var q = name.value.trim();
+        var c = code.value.trim();
+        if (!q && !c) {
+            render({items: []});
+            return;
+        }
+        if (controller) controller.abort();
+        controller = new AbortController();
+        var url = new URL(form.dataset.quickSuggestUrl, window.location.origin);
+        url.searchParams.set('q', q);
+        url.searchParams.set('code', c);
+        var returnTo = form.querySelector('input[name="return_to"]');
+        if (returnTo && returnTo.value) {
+            url.searchParams.set('return_to', returnTo.value);
+        }
+        fetch(url.toString(), {
+            credentials: 'same-origin',
+            headers: {'X-Requested-With': 'XMLHttpRequest'},
+            signal: controller.signal
+        }).then(function (response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+        }).then(render).catch(function (error) {
+            if (error && error.name === 'AbortError') return;
+        });
+    }
+
+    function schedule() {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(refresh, 250);
+    }
+
+    name.addEventListener('input', schedule);
+    code.addEventListener('input', schedule);
+    if (name.value.trim() || code.value.trim()) refresh();
+})();
+</script>
 {% endblock %}

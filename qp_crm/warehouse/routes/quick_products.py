@@ -8,7 +8,7 @@ The actual resolution (merge/activate/deactivate) lives in the pricing queue.
 
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from flask import flash, redirect, render_template, request, url_for
+from flask import flash, jsonify, redirect, render_template, request, url_for
 
 from ..app import bp
 from qp_crm.services import product_catalog_service as catalog
@@ -70,6 +70,82 @@ def _quick_context(data=None, similar=None, error=None, needs_confirm=False):
     }
 
 
+@bp.route("/products/quick/suggest")
+def quick_product_suggest():
+    """Live name/code suggestions for the temporary-product form."""
+    name = (request.args.get("q") or "").strip()
+    code = (request.args.get("code") or "").strip()
+    if not name and not code:
+        return jsonify({"items": []})
+    return_to = _safe_return_to()
+    name_key = catalog.normalize(name)
+    code_key = catalog.product_code_key(code)
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT id, name, brand, category, product_code, item_type, "
+            "tracking_regime, status FROM products "
+            "WHERE merged_into IS NULL;"
+        ).fetchall()
+        aliases = {}
+        for alias_row in conn.execute(
+                "SELECT product_id, alias FROM product_aliases;"):
+            aliases.setdefault(alias_row["product_id"], []).append(
+                alias_row["alias"])
+    finally:
+        conn.close()
+
+    scored = []
+    for row in rows:
+        active = row["status"] in (PRODUCT_STATUS_ACTIVE, PRODUCT_STATUS_TEMP)
+        name_exact = bool(
+            name_key and (
+                catalog.normalize(row["name"]) == name_key
+                or name_key in aliases.get(row["id"], [])
+            )
+        )
+        name_score = catalog.fuzzy_product_score(
+            name, row["name"], row["brand"], row["category"],
+            row["product_code"], aliases.get(row["id"], []), row["id"],
+        ) if name else 0
+        row_code_key = catalog.product_code_key(row["product_code"])
+        code_match = bool(code_key and row_code_key and code_key in row_code_key)
+        code_exact = bool(code_key and row_code_key and code_key == row_code_key)
+        if name and not (name_score or name_exact):
+            name_hit = False
+        elif name and not active and not name_exact:
+            name_hit = False
+        else:
+            name_hit = bool(name and (name_score or name_exact))
+        code_hit = bool(
+            code and code_match and (active or code_exact)
+        )
+        if not name_hit and not code_hit:
+            continue
+        scored.append({
+            "id": row["id"],
+            "name": row["name"],
+            "brand": row["brand"],
+            "category": row["category"],
+            "product_code": row["product_code"],
+            "item_type": row["item_type"],
+            "status": row["status"],
+            "name_exact": name_exact,
+            "code_exact": code_exact,
+            "name_score": name_score,
+            "use_url": (_with_product(return_to, row["id"])
+                        if active else None),
+        })
+    scored.sort(key=lambda item: (
+        not (item["code_exact"] or item["name_exact"]),
+        not item["code_exact"],
+        not item["name_exact"],
+        -item["name_score"],
+        item["name"].casefold(),
+    ))
+    return jsonify({"items": scored[:10]})
+
+
 @bp.route("/products/quick", methods=["GET", "POST"])
 def quick_product():
     # The quick form is intentionally available to the warehouse grant only;
@@ -114,6 +190,15 @@ def quick_product():
                 return render_template(
                     "warehouse/quick_product.html",
                     **_quick_context(error="Izaberi drugi naziv ili ispravi postojeći artikal."),
+                )
+            code_existing = catalog.find_product_by_code(cur, product_code)
+            if code_existing is not None:
+                return render_template(
+                    "warehouse/quick_product.html",
+                    **_quick_context(error=(
+                        f"Artikal sa šifrom „{product_code}“ već postoji: "
+                        f"{code_existing['name']}."
+                    )),
                 )
             if not confirm_similar:
                 similar = catalog.find_similar_products(
