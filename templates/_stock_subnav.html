@@ -3,7 +3,7 @@
     <a class="stat-chip {{ 'active' if request.endpoint in ('warehouse.manager', 'warehouse.manager_product') and request.args.get('shortage') != '1' }}"
        href="{{ url_for('warehouse.manager') }}">Proizvodi</a>
     <a class="stat-chip {{ 'active' if request.endpoint == 'warehouse.manager_unpaid' }}"
-       href="{{ url_for('warehouse.manager_unpaid') }}">Isporučeno neplaćeno</a>
+       href="{{ url_for('warehouse.manager_unpaid') }}">Isporučeno neplaćeno{% if unpaid_count is defined %} ({{ unpaid_count }}){% endif %}</a>
 </div>
 {%- endmacro %}
 {% macro worker_tabs() -%}

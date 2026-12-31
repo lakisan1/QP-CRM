@@ -7,9 +7,6 @@
         <h1>Menadžer</h1>
         <div class="stock-muted">Pretraga proizvoda i pregled stanja, zaduženja i porudžbina. Klik na proizvod otvara detalj.</div>
     </div>
-    <div class="stock-actions" style="margin-top:0;">
-        <a class="btn btn-secondary" href="{{ url_for('warehouse.manager_unpaid') }}">Isporučeno neplaćeno ({{ unpaid_count }})</a>
-    </div>
 </div>
 {{ manager_tabs() }}
 <div class="card products-filter-card">

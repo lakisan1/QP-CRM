@@ -62,6 +62,11 @@ def _temp_count():
         conn.close()
 
 
+def _unpaid_count():
+    data = stock.list_unpaid_delivered()
+    return len(data["units"]) + len(data["quantities"])
+
+
 def _items_per_page():
     conn = get_db()
     try:
@@ -240,6 +245,7 @@ def manager_unpaid():
         "warehouse/manager_unpaid.html",
         rows=rows,
         payment_values=PAYMENT_STATUSES,
+        unpaid_count=len(rows),
     )
 
 
@@ -256,6 +262,7 @@ def manager_product(product_id):
         balances=stock.list_balances(product_id=product_id),
         payment_values=PAYMENT_STATUSES,
         pricing_available=_pricing_allowed(),
+        unpaid_count=_unpaid_count(),
     )
 
 
@@ -316,6 +323,7 @@ def manager_edit_obligation(obligation_id):
         obligation=obligation, product=product,
         consumed=float(obligation["delivered_qty"]) + float(
             obligation["returned_qty"]),
+        unpaid_count=_unpaid_count(),
     )
 
 
@@ -357,6 +365,7 @@ def manager_edit_order(order_id):
     return render_template(
         "warehouse/manager_edit_order.html",
         order=order, product=product,
+        unpaid_count=_unpaid_count(),
     )
 
 

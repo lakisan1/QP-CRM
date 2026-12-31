@@ -895,3 +895,20 @@ def test_loan_payment_status_behaves_like_unpaid_and_has_purple_badge():
     product_page = client.get(
         f"/warehouse/manager/product/{product}").get_data(as_text=True)
     assert "Pozajmica" in product_page
+
+
+def test_manager_unpaid_count_is_on_the_tab_not_a_duplicate_header_button():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI UNPAID TAB CUSTOMER")
+    product = _product("qty")
+    assert stock.add_quantity_stock(product, 2, "warehouse", warehouse)[0]
+    ok, obligation_id = stock.create_obligation(product, 1, customer)
+    assert ok, obligation_id
+    ok, message = stock.deliver_quantity(
+        product, 1, "warehouse", warehouse, customer, 0,
+        obligation_id=obligation_id)
+    assert ok, message
+    page = client.get("/warehouse/").get_data(as_text=True)
+    assert "Isporučeno neplaćeno (" in page
+    assert page.count('href="/warehouse/manager/unpaid"') == 1
