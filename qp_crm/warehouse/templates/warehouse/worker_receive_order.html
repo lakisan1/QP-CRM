@@ -22,12 +22,20 @@
                 </select>
             </label>
             <label>Količina koja stiže *
-                <input type="number" name="qty" step="1" min="1" value="{{ '%g'|format(remaining) }}" required>
+                <input type="number" name="qty" id="receive-qty" step="1" min="1" value="{{ '%g'|format(remaining) }}" required>
             </label>
             {% if product.tracking_regime == 'serialized' %}
-            <label class="stock-full">Serijski brojevi (jedan po liniji) *
-                <textarea name="serials" rows="4" placeholder="S/N 1&#10;S/N 2"></textarea>
-            </label>
+            <div class="stock-full">
+                <div class="stock-muted" style="margin-bottom:6px;">Unesi jedan serijski broj po polju. Broj polja prati količinu.</div>
+                <div id="serial-fields" class="stock-form-grid cols-2" data-serial-fields>
+                    {% for i in range(remaining_count) %}
+                    <label>
+                        <span data-serial-title>Serijski broj {{ i + 1 }} *</span>
+                        <input type="text" name="serials" required autocomplete="off" placeholder="S/N {{ i + 1 }}">
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
             {% endif %}
             <label class="stock-full">Napomena
                 <textarea name="note" rows="2"></textarea>
@@ -43,4 +51,52 @@
     <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_home') }}">Nazad</a>
     {% endif %}
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+    var qty = document.getElementById('receive-qty');
+    var container = document.getElementById('serial-fields');
+    if (!qty || !container) return;
+
+    function renumber() {
+        Array.prototype.forEach.call(container.querySelectorAll('label'), function (label, index) {
+            var title = label.querySelector('[data-serial-title]');
+            var input = label.querySelector('input');
+            if (title) title.textContent = 'Serijski broj ' + (index + 1) + ' *';
+            if (input) input.placeholder = 'S/N ' + (index + 1);
+        });
+    }
+
+    function sync() {
+        var count = parseInt(qty.value, 10);
+        if (isNaN(count) || count < 0) count = 0;
+        var current = container.querySelectorAll('label').length;
+        while (current < count) {
+            var label = document.createElement('label');
+            var title = document.createElement('span');
+            title.setAttribute('data-serial-title', '');
+            title.textContent = 'Serijski broj ' + (current + 1) + ' *';
+            var input = document.createElement('input');
+            input.type = 'text';
+            input.name = 'serials';
+            input.required = true;
+            input.autocomplete = 'off';
+            input.placeholder = 'S/N ' + (current + 1);
+            label.appendChild(title);
+            label.appendChild(input);
+            container.appendChild(label);
+            current++;
+        }
+        while (current > count) {
+            container.removeChild(container.lastElementChild);
+            current--;
+        }
+        renumber();
+    }
+
+    qty.addEventListener('input', sync);
+    qty.addEventListener('change', sync);
+})();
+</script>
 {% endblock %}

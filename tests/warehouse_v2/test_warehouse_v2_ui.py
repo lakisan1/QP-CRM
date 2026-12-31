@@ -148,6 +148,10 @@ def test_manager_order_then_worker_receives_partial():
     )
     assert response.status_code == 302
     order = stock.list_orders(product_id=product)[0]
+    page = client.get(
+        f"/warehouse/worker/order/{order['id']}/receive").get_data(as_text=True)
+    assert page.count('name="serials"') == 2
+    assert "Serijski broj 1" in page and "Serijski broj 2" in page
     response = client.post(
         f"/warehouse/worker/order/{order['id']}/receive",
         data={

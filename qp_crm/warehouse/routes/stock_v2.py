@@ -5,7 +5,6 @@ these routes are the new model's UI and use ``stock_service`` only.
 """
 
 import math
-import re
 from datetime import date
 
 from flask import (abort, flash, jsonify, redirect, render_template, request,
@@ -50,10 +49,6 @@ def _product_or_404(product_id):
     if product is None:
         abort(404)
     return dict(product)
-
-
-def _serial_lines(value):
-    return [line.strip() for line in re.split(r"[\n,;]+", value or "") if line.strip()]
 
 
 def _temp_count():
@@ -508,7 +503,7 @@ def worker_receive_order(order_id):
             return redirect(url_for("warehouse.worker_receive_order", order_id=order_id))
         ok, result = stock.receive_order(
             order_id, request.form.get("qty"), kind, loc_id,
-            serials=_serial_lines(request.form.get("serials")),
+            serials=request.form.getlist("serials"),
             note=(request.form.get("note") or "").strip() or None,
             moved_by=_user_id(),
         )
@@ -519,6 +514,7 @@ def worker_receive_order(order_id):
         "warehouse/worker_receive_order.html",
         order=order, product=product, locations=locations,
         remaining=float(order["qty"]) - float(order["received_qty"]),
+        remaining_count=max(0, int(float(order["qty"]) - float(order["received_qty"]))),
     )
 
 
