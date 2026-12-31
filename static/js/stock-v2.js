@@ -177,6 +177,7 @@
                 if (!serialTom) return;
                 serialTom.clear();
                 serialTom.clearOptions();
+                serialTom.loadedSearches = {};
             }
             function loadSerials(productId) {
                 if (!serialSelect || !serialTom || !serialValuesUrl || !productId) return;
@@ -187,6 +188,7 @@
                     .then(function (json) {
                         if (productSelect.value !== String(productId)) return;
                         serialTom.clearOptions();
+                        serialTom.loadedSearches = {};
                         (json.items || []).forEach(function (item) {
                             serialTom.addOption({
                                 value: item.serial_number,
@@ -392,12 +394,45 @@
         if (!window.TomSelect) return;
         document.querySelectorAll('select[data-stock-serial-select]').forEach(function (el) {
             if (el._stockSerialTom) return;
+            var form = el.closest('form');
+            var productSelect = form
+                ? form.querySelector('select[data-stock-products]') : null;
             el._stockSerialTom = new TomSelect(el, {
                 create: false,
                 maxOptions: 200,
                 placeholder: '— izaberi S/N —',
                 allowEmptyOption: true,
-                sortField: {field: 'text', direction: 'asc'}
+                sortField: {field: 'text', direction: 'asc'},
+                load: function (query, callback) {
+                    var productId = productSelect ? productSelect.value : '';
+                    var valuesUrl = el.dataset.stockSerialValuesUrl;
+                    if (!productId || !valuesUrl) {
+                        callback();
+                        return;
+                    }
+                    var url = appendQuery(valuesUrl,
+                        'product_id=' + encodeURIComponent(productId) +
+                        '&q=' + encodeURIComponent(query || ''));
+                    fetch(url)
+                        .then(function (response) {
+                            return response.ok ? response.json() : {items: []};
+                        })
+                        .then(function (json) {
+                            if (productSelect && productSelect.value !== productId) {
+                                callback();
+                                return;
+                            }
+                            callback((json.items || []).map(function (item) {
+                                return {
+                                    value: item.serial_number,
+                                    text: item.serial_number +
+                                        (item.location_name
+                                            ? ' — ' + item.location_name : '')
+                                };
+                            }));
+                        })
+                        .catch(function () { callback(); });
+                }
             });
         });
     }

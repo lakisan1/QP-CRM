@@ -1199,3 +1199,59 @@ def test_quick_product_live_suggestions_and_duplicate_code_guard():
         ).fetchone() is None
     finally:
         conn.close()
+
+
+def test_worker_stock_is_not_truncated_at_5000_units():
+    client = _client()
+    warehouse = _warehouse()
+    prefix = f"ZZSTOCKBIG{next(_SEQ)}"
+    product = _catalog_product(f"{prefix} Serial", "proizvod", "aktivan", "serialized")
+    total = 5001
+    conn = get_db()
+    try:
+        conn.executemany(
+            "INSERT INTO stock_units (product_id, serial_number, serial_norm, "
+            "status, location_kind, location_id) VALUES (?, ?, ?, 'in_stock', "
+            "'warehouse', ?);",
+            [(product, f"{prefix}-SN-{i}", f"{prefix.lower()}sn{i}", warehouse)
+             for i in range(1, total + 1)],
+        )
+        row = conn.execute(
+            "SELECT value FROM global_settings "
+            "WHERE key = 'default_items_per_page';").fetchone()
+        previous = row["value"] if row else None
+        conn.execute(
+            "INSERT OR REPLACE INTO global_settings (key, value) "
+            "VALUES ('default_items_per_page', '1');")
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        page = client.get(
+            f"/warehouse/worker/stock?search={prefix}").get_data(as_text=True)
+        assert f"Strana 1 od {total}" in page
+        page = client.get(
+            f"/warehouse/worker/stock?search={prefix}&page=2").get_data(as_text=True)
+        assert f"Strana 2 od {total}" in page
+        items = client.get(
+            f"/warehouse/api/stock/units?product_id={product}"
+            f"&q={prefix}-SN-{total}").get_json()["items"]
+        assert [item["serial_number"] for item in items] == [
+            f"{prefix}-SN-{total}"]
+    finally:
+        conn = get_db()
+        try:
+            conn.execute(
+                "DELETE FROM stock_units WHERE product_id = ?;", (product,))
+            conn.execute("DELETE FROM products WHERE id = ?;", (product,))
+            if previous is None:
+                conn.execute(
+                    "DELETE FROM global_settings "
+                    "WHERE key = 'default_items_per_page';")
+            else:
+                conn.execute(
+                    "INSERT OR REPLACE INTO global_settings (key, value) "
+                    "VALUES ('default_items_per_page', ?);", (previous,))
+            conn.commit()
+        finally:
+            conn.close()

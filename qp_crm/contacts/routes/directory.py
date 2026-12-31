@@ -212,10 +212,10 @@ def view_contact(contact_id):
     if can_warehouse:
         if "client" in roles:
             stock_units_at_customer = stock_service.list_units(
-                location_kind="customer", location_id=contact_id, limit=500)
+                location_kind="customer", location_id=contact_id, limit=None)
             stock_units_service = [
                 u for u in stock_service.list_units(
-                    owner_contact_id=contact_id, limit=500)
+                    owner_contact_id=contact_id, limit=None)
                 if u["status"] == "in_service"
             ]
             stock_obligations = [
@@ -224,7 +224,7 @@ def view_contact(contact_id):
             ]
         if roles & {"employee", "external_collaborator"}:
             stock_employee_units = stock_service.list_units(
-                location_kind="employee", location_id=contact_id, limit=500)
+                location_kind="employee", location_id=contact_id, limit=None)
             stock_employee_balances = stock_service.list_balances(
                 location_kind="employee", location_id=contact_id)
     return render_template(

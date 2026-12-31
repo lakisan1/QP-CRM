@@ -9,7 +9,7 @@ Grana: `magacin-v2` (od `main`). `main` i `Dev` nisu dirani.
 - `qp_crm/services/stock_service.py`: fizičko stanje po internim lokacijama, zaduženja za kupca (količina/plaćanje), porudžbine/ture sa delimičnim prijemom, servis, trajni povrat, normalizovan S/N, istorija kretanja, bez negativnog stanja.
 - Statusi plaćanja: **Neplaćeno**, **Pozajmica**, **Kapara**, **Plaćeno**. Pozajmica je ljubičasta i ponaša se kao Neplaćeno (ulazi u neplaćene isporuke).
 - Statusi zaduženja: `open` / `ordered`; porudžbine/ture ostaju zasebni zapisi sa delimičnim prijemom.
-- Servis: uređaj kod kupca → „Kod nas na servisu“ (status `in_service`), vraćanje kupcu; datum/vreme ulaska se čita iz poslednjeg `service_in` kretanja.
+- Servis: uređaj kod kupca → „Kod nas na servisu“ (status `in_service`), vraćanje kupcu; datum/vreme ulaska se čita iz poslednjeg `service_in` kretanja. Servis lista je paginirana po admin podešavanju, a print uzima sve stavke.
 - S/N normalizacija briše separatore i case; **ne koristi se edit-distance** za S/N.
 
 ### Menadžer (`/warehouse/`)
@@ -24,10 +24,10 @@ Grana: `magacin-v2` (od `main`). `main` i `Dev` nisu dirani.
 ### Magacioner (`/warehouse/worker/`)
 - Početna: grupisane kartice **Ulaz** (Novo na stanje, Uvezi postojeći), **Izlaz** (Isporuka kupcu), **Interni prenos** (Premeštanje), **Povrat od kupca** (Novi povrat).
 - „Porudžbine u dolasku“ su sklopljen meni (zatvoren po defaultu), sortiran po očekivanom datumu.
-- `/worker/stock`: jedna tabela sa kolonom **Tip** (Uređaj/Količina), proizvodom, S/N, lokacijom, količinom, **Zaduženo** i **Na stanju**; filteri proizvod/S/N/brend/kategorija/lokacija, live pretraga, spinner, paginacija, deblja linija između proizvoda. Pretraga proizvoda je fuzzy; S/N se poredi samo normalizovano (bez fuzzy).
-- `/worker/deliver`: za količinski proizvod izvorne lokacije se nude samo gde ima robe, sa količinom u nazivu; količina je ograničena maksimumom lokacije. Za serijski se bira S/N. Kupac → lokacija kupca → napomena.
+- `/worker/stock`: jedna tabela sa kolonom **Tip** (Uređaj/Količina), proizvodom, S/N, lokacijom, količinom, **Zaduženo** i **Na stanju**; filteri proizvod/S/N/brend/kategorija/lokacija, live pretraga, spinner, deblja linija između proizvoda. Paginacija je prava SQL `LIMIT/OFFSET` (ne učitava ceo skup i ne seče u Pythonu); nema više limita od 5000 uređaja. Pretraga proizvoda je fuzzy; S/N se poredi samo normalizovano (bez fuzzy).
+- `/worker/deliver`: za količinski proizvod izvorne lokacije se nude samo gde ima robe, sa količinom u nazivu; količina je ograničena maksimumom lokacije. Za serijski se bira S/N. Kupac → lokacija kupca → napomena. S/N select prvih 200 opcija učitava odmah, a ostale traži sa servera dok se kuca (nema skrivenog limita od 200).
 - `/worker/transfer`: isti princip za količinski izvor (samo lokacije sa zalihom, količina + maksimum); cilj ostaje vrsta lokacije + lokacija. Serijski: S/N + cilj.
-- `/worker/return`: kupac prvo, pa proizvod; serijski ima radio opcije **Servis** / **Trajno**, količinski povrat je trajan. Kod količinskog povrata prikazuje se „Kod kupca ima: X kom“ i polje je ograničeno tom količinom.
+- `/worker/return`: kupac prvo, pa proizvod; serijski ima radio opcije **Servis** / **Trajno**, količinski povrat je trajan. Kod količinskog povrata prikazuje se „Kod kupca ima: X kom“ i polje je ograničeno tom količinom. Količinski povrat se automatski raspoređuje kroz više zaduženja (najstarije prvo), sa odvojenim kretanjem za svako zaduženje.
 - Na dnu `/worker/return`, `/worker/deliver` i `/worker/transfer` je žuto dugme **Uvezi postojeći** sa potvrdom; na `/worker/in/new` i `/worker/import/existing` je na dnu žuto dugme **+ privremeni artikal**.
 - `/worker/order/<id>/receive`: serijski brojevi se unose u pojedinačna polja (jedno po komadu), broj polja prati količinu.
 - `/worker/in/new` i `/worker/import/existing` ne sadrže više link za „uvezi postojeći“ u polju proizvoda.
@@ -73,7 +73,7 @@ Grana: `magacin-v2` (od `main`). `main` i `Dev` nisu dirani.
 - Stare tabele/servisi (`equipment`, `stock_movements`, `reservations`, `equipment_shortfalls`, `warehouse_service`, `device_service`) ostaju kao legacy/audit sloj; `device_service` se još koristi za stare product/contact picker API-je, ali novi model UI koristi `stock_service` i `product_catalog_service`.
 
 ## Testovi
-- `venv/bin/python -m pytest tests/ -q`: **958 passed, 3 skipped** (31.12.2026).
+- `venv/bin/python -m pytest tests/ -q`: **960 passed, 3 skipped** (31.12.2026).
 - Novi testovi: `tests/warehouse_v2/` (servis, rute, Imenik, legacy uvoz, spajanje kontakata/proizvoda, print PDF, fuzzy pretraga, paginacija, quick unos).
 
 ## Deploy
@@ -85,5 +85,5 @@ Grana: `magacin-v2` (od `main`). `main` i `Dev` nisu dirani.
 1. Legacy tabele i servisi još nisu uklonjeni; to je odvojen korak.
 2. Shortcut „Vrati i zameni“ nije implementiran.
 3. Role-gating po tabovima nije rađen (svi sa pristupom Magacinu vide sve).
-4. Povrat količine i dalje bira najstarije zaduženje koje pokriva traženu količinu; ako nijedno pojedinačno zaduženje ne pokriva celu količinu, vraća se bez veze na konkretno zaduženje.
+4. Menadžer lista još učitava katalog u Pythonu i tek onda seče stranicu; kod velikog kataloga treba prebaciti i nju na SQL paginaciju. Isto važi za neplaćene isporuke (nemaju paginaciju).
 5. Fuzzy pretraga proizvoda/quick predloga skenira katalog u fallback slučaju (kada precizna pretraga nema pogodaka); pri velikom katalogu treba pratiti performanse.

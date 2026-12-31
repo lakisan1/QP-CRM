@@ -190,22 +190,6 @@ def _sites(customer_id):
     return contact_service.location_choices(customer_id) if customer_id else []
 
 
-def _auto_return_obligation(product_id, customer_id, qty):
-    if not product_id or not customer_id or not qty:
-        return None
-    try:
-        need = float(qty)
-    except (TypeError, ValueError):
-        return None
-    for obligation in reversed(stock.list_obligations(
-            product_id=product_id, customer_id=customer_id)):
-        if obligation["cancelled_at"]:
-            continue
-        if float(obligation["delivered_qty"]) >= need - 1e-9:
-            return obligation["id"]
-    return None
-
-
 def _auto_delivery_obligation(product_id, customer_id, qty):
     """Oldest open obligation for this product/customer that can cover qty.
 
@@ -386,7 +370,7 @@ def manager_product(product_id):
         summary=stock.product_summary(product_id),
         obligations=stock.list_obligations(product_id=product_id),
         orders=stock.list_orders(product_id=product_id),
-        units=stock.list_units(product_id=product_id, limit=500),
+        units=stock.list_units(product_id=product_id, limit=None),
         balances=stock.list_balances(product_id=product_id),
         payment_values=PAYMENT_STATUSES,
         pricing_available=_pricing_allowed(),
@@ -404,7 +388,7 @@ def manager_product_print(product_id):
         summary=stock.product_summary(product_id),
         obligations=stock.list_obligations(product_id=product_id),
         orders=stock.list_orders(product_id=product_id),
-        units=stock.list_units(product_id=product_id, limit=500),
+        units=stock.list_units(product_id=product_id, limit=None),
         balances=stock.list_balances(product_id=product_id),
         payment_values=PAYMENT_STATUSES,
     )
@@ -589,96 +573,57 @@ def _worker_stock_query():
         stock.list_stock_product_filter_options(brand, category)
     )
 
-    units = stock.list_units(
-        status="in_stock", location_kind=kind, location_id=loc_id, limit=5000)
-    balances = stock.list_balances(location_kind=kind, location_id=loc_id)
-
     # Product search uses the manager's name/alias/code matching. A serial
     # query is a separate, narrower lookup and is only meaningful for units.
+    product_ids = None
     if query or brand or category:
         matches = stock.list_stock_products(
             search=query, brand=brand, category=category,
-            include_empty=True, limit=5000)
+            include_empty=True, limit=1_000_000)
         product_ids = {p["id"] for p in matches}
-        units = [u for u in units if u["product_id"] in product_ids]
-        balances = [b for b in balances if b["product_id"] in product_ids]
-    if serial_query:
-        # Serial numbers are compared ONLY after stripping separators and
-        # case; edit-distance matching would confuse two different devices.
-        needle = stock.normalize_serial(serial_query)
-        units = [u for u in units
-                 if needle and needle in (
-                     u.get("serial_norm")
-                     or stock.normalize_serial(u.get("serial_number") or ""))]
-        balances = []
-
-    product_ids = ({u["product_id"] for u in units}
-                   | {b["product_id"] for b in balances})
-    totals = stock.totals_by_product(product_ids)
-    rows = []
-    for u in units:
-        total = totals.get(u["product_id"], {})
-        rows.append({
-            "tip": "Uređaj",
-            "product_id": u["product_id"],
-            "product_name": u.get("product_name") or "",
-            "serial_number": u.get("serial_number") or "",
-            "location_name": u.get("location_name") or "",
-            "qty": 1.0,
-            "obligations": total.get("obligations", 0.0),
-            "stock": total.get("stock", 0.0),
-        })
-    for b in balances:
-        total = totals.get(b["product_id"], {})
-        rows.append({
-            "tip": "Količina",
-            "product_id": b["product_id"],
-            "product_name": b.get("product_name") or "",
-            "serial_number": "",
-            "location_name": b.get("location_name") or "",
-            "qty": float(b.get("qty") or 0.0),
-            "obligations": total.get("obligations", 0.0),
-            "stock": total.get("stock", 0.0),
-        })
-    rows.sort(key=lambda r: (
-        r["product_name"].casefold(),
-        r["product_id"],
-        0 if r["tip"] == "Uređaj" else 1,
-        r["location_name"].casefold(),
-        r["serial_number"].casefold(),
-    ))
-    previous_product = None
-    for row in rows:
-        row["group_start"] = row["product_id"] != previous_product
-        previous_product = row["product_id"]
+    locations = stock.list_internal_locations()
     return {
-        "rows": rows,
-        "locations": stock.list_internal_locations(),
+        "product_ids": product_ids,
+        "location_kind": kind,
+        "location_id": loc_id,
         "selected_location": raw_location,
         "location_filter_label": _location_filter_label(
-            stock.list_internal_locations(), raw_location),
+            locations, raw_location),
         "query": query,
         "serial_query": serial_query,
         "brand_options": brand_options,
         "category_options": category_options,
         "brand_filter": brand,
         "category_filter": category,
+        "locations": locations,
     }
+
+
+def _worker_stock_rows(context, limit=None, offset=0, with_total=False):
+    return stock.list_stock_view(
+        product_ids=context["product_ids"],
+        location_kind=context["location_kind"],
+        location_id=context["location_id"],
+        serial_search=context["serial_query"],
+        limit=limit, offset=offset, with_total=with_total,
+    )
 
 
 @bp.route("/worker/stock")
 def worker_stock():
     context = _worker_stock_query()
-    rows = context["rows"]
-    total_count = len(rows)
     per_page = _items_per_page()
     page = max(1, request.args.get("page", 1, type=int))
+    rows, total_count = _worker_stock_rows(
+        context, limit=per_page, offset=(page - 1) * per_page,
+        with_total=True)
     total_pages = math.ceil(total_count / per_page) if total_count else 1
     if page > total_pages:
         page = total_pages
-    start = (page - 1) * per_page
+        rows = _worker_stock_rows(
+            context, limit=per_page, offset=(page - 1) * per_page)
     context.update({
-        "rows": rows[start:start + per_page],
+        "rows": rows,
         "total_count": total_count,
         "current_page": page,
         "total_pages": total_pages,
@@ -694,6 +639,7 @@ def worker_stock():
 @bp.route("/worker/stock/print")
 def worker_stock_print():
     context = _worker_stock_query()
+    rows = _worker_stock_rows(context)
     filters = []
     if context["query"]:
         filters.append("Proizvod: " + context["query"])
@@ -709,7 +655,7 @@ def worker_stock_print():
         filters.append("Sve lokacije")
     return _pdf_response(
         "warehouse/print_worker_stock.html", "stanje-magacina.pdf",
-        rows=context["rows"], filter_summary=filters,
+        rows=rows, filter_summary=filters,
     )
 
 
@@ -960,12 +906,9 @@ def worker_return():
                 ok, result = stock.permanent_return_unit(
                     unit["id"], kind, loc_id, note=note, moved_by=_user_id())
         else:
-            obligation_id = _auto_return_obligation(
-                product["id"], customer_id, request.form.get("qty"))
             ok, result = stock.permanent_return_quantity(
                 product["id"], request.form.get("qty"), customer_id,
-                kind, loc_id, obligation_id=obligation_id, note=note,
-                moved_by=_user_id())
+                kind, loc_id, note=note, moved_by=_user_id())
         flash(("Povrat je zabeležen." if ok else str(result)),
               "success" if ok else "error")
         if ok:
@@ -1179,15 +1122,27 @@ def worker_transfer_qty():
 
 @bp.route("/service/")
 def service_home():
-    at_us = _decorate_service_times(
-        stock.list_units(status="in_service", limit=500))
-    return render_template("warehouse/service.html", at_us=at_us)
+    per_page = _items_per_page()
+    page = max(1, request.args.get("page", 1, type=int))
+    rows, total_count = stock.list_units(
+        status="in_service", limit=per_page,
+        offset=(page - 1) * per_page, with_total=True)
+    total_pages = math.ceil(total_count / per_page) if total_count else 1
+    if page > total_pages:
+        page = total_pages
+        rows = stock.list_units(
+            status="in_service", limit=per_page,
+            offset=(page - 1) * per_page)
+    at_us = _decorate_service_times(rows)
+    return render_template(
+        "warehouse/service.html", at_us=at_us, total_count=total_count,
+        current_page=page, total_pages=total_pages)
 
 
 @bp.route("/service/print")
 def service_print():
     at_us = _decorate_service_times(
-        stock.list_units(status="in_service", limit=500))
+        stock.list_units(status="in_service", limit=None))
     return _pdf_response(
         "warehouse/print_service.html", "servis.pdf",
         at_us=at_us, filter_summary=["Uređaji na servisu"],
@@ -1314,7 +1269,9 @@ def api_stock_units():
     product_id = _parse_id(request.args.get("product_id"))
     if not product_id:
         return jsonify({"items": []})
-    units = stock.list_units(product_id=product_id, status="in_stock", limit=200)
+    units = stock.list_units(
+        product_id=product_id, status="in_stock",
+        search=request.args.get("q") or None, limit=200)
     return jsonify({"items": [
         {
             "serial_number": u["serial_number"],
@@ -1341,7 +1298,8 @@ def api_stock_return_units():
         return jsonify({"items": []})
     units = stock.list_units(
         product_id=product_id, location_kind="customer",
-        location_id=customer_id, limit=200)
+        location_id=customer_id, search=request.args.get("q") or None,
+        limit=200)
     return jsonify({"items": [
         {
             "serial_number": u["serial_number"],

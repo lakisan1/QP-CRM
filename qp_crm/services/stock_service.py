@@ -405,7 +405,7 @@ def list_units(product_id=None, status=None, location_kind=None,
             "LEFT JOIN products p ON p.id = u.product_id" + where,
             params,
         ).fetchone()[0]
-        rows = conn.execute(
+        query = (
             "SELECT u.*, p.name AS product_name, c.display_name AS owner_name, "
             "(SELECT MAX(l.moved_at) FROM stock_ledger l "
             " WHERE l.unit_id = u.id AND l.reason = 'service_in') AS service_in_at, "
@@ -417,9 +417,13 @@ def list_units(product_id=None, status=None, location_kind=None,
             "FROM stock_units u "
             "LEFT JOIN products p ON p.id = u.product_id "
             "LEFT JOIN contacts c ON c.id = u.owner_contact_id" + where +
-            " ORDER BY u.id DESC LIMIT ? OFFSET ?;",
-            (*params, int(limit), int(offset)),
-        ).fetchall()
+            " ORDER BY u.id DESC"
+        )
+        query_params = list(params)
+        if limit is not None:
+            query += " LIMIT ? OFFSET ?"
+            query_params.extend([int(limit), int(offset)])
+        rows = conn.execute(query, query_params).fetchall()
         result = [dict(r) for r in rows]
         if with_total:
             return result, total
@@ -817,6 +821,124 @@ def list_balances(product_id=None, location_kind=None, location_id=None):
         return [dict(r) for r in rows]
     finally:
         conn.close()
+
+
+def list_stock_view(product_ids=None, location_kind=None, location_id=None,
+                    serial_search=None, limit=500, offset=0, with_total=False):
+    """Unified paginated rows for the worker Stanje screen.
+
+    The old screen loaded up to 5000 units plus every balance and sliced in
+    Python.  This query does filtering, ordering and LIMIT/OFFSET in SQLite;
+    product totals are fetched only for the rows on the requested page.
+    Serial search stays deterministic (normalized substring, no fuzzy).
+    """
+    if product_ids is not None:
+        filter_ids = sorted({int(pid) for pid in product_ids if pid})
+        if not filter_ids:
+            return ([], 0) if with_total else []
+    else:
+        filter_ids = None
+    needle = normalize_serial(serial_search) if serial_search else ""
+    if serial_search and not needle:
+        return ([], 0) if with_total else []
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        if filter_ids is not None:
+            cur.execute("DROP TABLE IF EXISTS _stock_view_filter;")
+            cur.execute(
+                "CREATE TEMP TABLE _stock_view_filter (id INTEGER PRIMARY KEY);")
+            cur.executemany(
+                "INSERT INTO _stock_view_filter (id) VALUES (?);",
+                [(pid,) for pid in filter_ids],
+            )
+        unit_clauses = [
+            "u.status = 'in_stock'",
+            "u.location_kind IN ('warehouse', 'employee')",
+        ]
+        balance_clauses = [
+            "b.qty > 0",
+            "b.location_kind IN ('warehouse', 'employee')",
+        ]
+        unit_params, balance_params = [], []
+        if location_kind:
+            unit_clauses.append("u.location_kind = ?")
+            unit_params.append(location_kind)
+            balance_clauses.append("b.location_kind = ?")
+            balance_params.append(location_kind)
+        if location_id:
+            unit_clauses.append("u.location_id = ?")
+            unit_params.append(location_id)
+            balance_clauses.append("b.location_id = ?")
+            balance_params.append(location_id)
+        if filter_ids is not None:
+            unit_clauses.append(
+                "u.product_id IN (SELECT id FROM _stock_view_filter)")
+            balance_clauses.append(
+                "b.product_id IN (SELECT id FROM _stock_view_filter)")
+        if needle:
+            unit_clauses.append("COALESCE(u.serial_norm, '') LIKE ?")
+            unit_params.append(f"%{needle}%")
+
+        unit_sql = (
+            "SELECT u.product_id, COALESCE(p.name, '') AS product_name, "
+            "'' AS serial_number, "
+            "CASE u.location_kind "
+            " WHEN 'warehouse' THEN (SELECT name FROM warehouses WHERE id = u.location_id) "
+            " WHEN 'employee' THEN (SELECT display_name FROM contacts WHERE id = u.location_id) "
+            " ELSE NULL END AS location_name, "
+            "'Uređaj' AS tip, 0 AS tip_order, u.location_kind, u.location_id, "
+            "1.0 AS qty "
+            "FROM stock_units u LEFT JOIN products p ON p.id = u.product_id "
+            "WHERE " + " AND ".join(unit_clauses)
+        )
+        parts = [unit_sql]
+        params = list(unit_params)
+        if not needle:
+            balance_sql = (
+                "SELECT b.product_id, COALESCE(p.name, '') AS product_name, "
+                "'' AS serial_number, "
+                "CASE b.location_kind "
+                " WHEN 'warehouse' THEN (SELECT name FROM warehouses WHERE id = b.location_id) "
+                " WHEN 'employee' THEN (SELECT display_name FROM contacts WHERE id = b.location_id) "
+                " ELSE NULL END AS location_name, "
+                "'Količina' AS tip, 1 AS tip_order, b.location_kind, b.location_id, "
+                "b.qty AS qty "
+                "FROM stock_balances b LEFT JOIN products p ON p.id = b.product_id "
+                "WHERE " + " AND ".join(balance_clauses)
+            )
+            parts.append(balance_sql)
+            params.extend(balance_params)
+        union_sql = " UNION ALL ".join(parts)
+        total = None
+        if with_total:
+            total = cur.execute(
+                "SELECT COUNT(*) FROM (" + union_sql + ");", params
+            ).fetchone()[0]
+        order_sql = (
+            " ORDER BY product_name COLLATE NOCASE, product_id, tip_order, "
+            "location_name COLLATE NOCASE, serial_number COLLATE NOCASE"
+        )
+        query_sql = "SELECT * FROM (" + union_sql + ")" + order_sql
+        row_params = list(params)
+        if limit is not None:
+            query_sql += " LIMIT ? OFFSET ?"
+            row_params.extend([int(limit), int(offset or 0)])
+        rows = [dict(row) for row in cur.execute(query_sql, row_params).fetchall()]
+    finally:
+        conn.close()
+
+    totals = totals_by_product({row["product_id"] for row in rows})
+    previous_product = None
+    for row in rows:
+        total_info = totals.get(row["product_id"], {})
+        row["obligations"] = total_info.get("obligations", 0.0)
+        row["stock"] = total_info.get("stock", 0.0)
+        row["group_start"] = row["product_id"] != previous_product
+        previous_product = row["product_id"]
+    if with_total:
+        return rows, total
+    return rows
 
 
 def totals_by_product(product_ids):
@@ -1690,6 +1812,7 @@ def permanent_return_quantity(product_id, qty, customer_id, to_kind, to_id,
         qty = _number(qty)
         _customer(cur, customer_id)
         _internal_location(cur, to_kind, to_id)
+        allocations = []
         if obligation_id:
             obligation = _obligation_by_id(cur, obligation_id)
             if obligation["cancelled_at"]:
@@ -1706,11 +1829,41 @@ def permanent_return_quantity(product_id, qty, customer_id, to_kind, to_id,
                 "returned_qty = returned_qty + ? WHERE id = ?;",
                 (qty, qty, obligation_id),
             )
+            allocations.append((obligation_id, qty))
+        else:
+            obligations = cur.execute(
+                "SELECT id, delivered_qty FROM stock_obligations "
+                "WHERE product_id = ? AND customer_contact_id = ? "
+                "AND cancelled_at IS NULL AND delivered_qty > 0 "
+                "ORDER BY id ASC;",
+                (product_id, customer_id),
+            ).fetchall()
+            available = sum(float(row["delivered_qty"]) for row in obligations)
+            if available + 1e-9 < qty:
+                raise StockError("Kupac nema dovoljno isporučene količine za povrat.")
+            remaining = qty
+            for row in obligations:
+                if remaining <= 1e-9:
+                    break
+                take = min(float(row["delivered_qty"]), remaining)
+                if take <= 0:
+                    continue
+                cur.execute(
+                    "UPDATE stock_obligations "
+                    "SET delivered_qty = delivered_qty - ?, "
+                    "returned_qty = returned_qty + ? WHERE id = ?;",
+                    (take, take, row["id"]),
+                )
+                allocations.append((row["id"], take))
+                remaining -= take
+            if remaining > 1e-9:
+                raise StockError("Kupac nema dovoljno isporučene količine za povrat.")
         _change_balance(cur, product_id, to_kind, to_id, qty)
-        _ledger(cur, product_id=product_id, qty=qty,
-                from_kind="customer", from_id=customer_id,
-                to_kind=to_kind, to_id=to_id, reason="permanent_return",
-                obligation_id=obligation_id, note=note, moved_by=moved_by)
+        for allocated_id, allocated_qty in allocations:
+            _ledger(cur, product_id=product_id, qty=allocated_qty,
+                    from_kind="customer", from_id=customer_id,
+                    to_kind=to_kind, to_id=to_id, reason="permanent_return",
+                    obligation_id=allocated_id, note=note, moved_by=moved_by)
         conn.commit()
         return True, True
     except StockError as exc:

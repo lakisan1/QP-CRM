@@ -206,6 +206,48 @@ def test_deliver_unit_links_obligation_and_permanent_return():
     assert stock.product_summary(product)["stock"] == 1
 
 
+def test_permanent_return_quantity_splits_across_oldest_obligations():
+    customer = _contact("TEST MULTI RETURN CUSTOMER", "client")
+    product = _product("qty")
+    warehouse = _warehouse()
+    assert stock.add_quantity_stock(product, 10, "warehouse", warehouse)[0]
+    ok, first = stock.create_obligation(product, 3, customer, payment_status="deposit")
+    assert ok, first
+    ok, second = stock.create_obligation(product, 3, customer, payment_status="deposit")
+    assert ok, second
+    ok, result = stock.deliver_quantity(
+        product, 3, "warehouse", warehouse, customer, 0, obligation_id=first)
+    assert ok, result
+    ok, result = stock.deliver_quantity(
+        product, 3, "warehouse", warehouse, customer, 0, obligation_id=second)
+    assert ok, result
+    assert stock.quantity_balance(product, "warehouse", warehouse) == 4
+
+    ok, result = stock.permanent_return_quantity(
+        product, 4, customer, "warehouse", warehouse)
+    assert ok, result
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT id, delivered_qty, returned_qty FROM stock_obligations "
+            "WHERE id IN (?, ?) ORDER BY id;", (first, second),
+        ).fetchall()
+        linked = conn.execute(
+            "SELECT obligation_id, qty FROM stock_ledger "
+            "WHERE product_id = ? AND reason = 'permanent_return' "
+            "ORDER BY obligation_id;", (product,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert rows[0]["delivered_qty"] == 0
+    assert rows[0]["returned_qty"] == 3
+    assert rows[1]["delivered_qty"] == 2
+    assert rows[1]["returned_qty"] == 1
+    assert [(row["obligation_id"], row["qty"]) for row in linked] == [
+        (first, 3), (second, 1)]
+    assert stock.quantity_balance(product, "warehouse", warehouse) == 8
+
+
 def test_deliver_quantity_partial_and_permanent_return():
     customer = _contact("TEST QTY CUSTOMER", "client")
     product = _product("qty")
