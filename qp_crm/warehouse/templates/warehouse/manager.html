@@ -58,6 +58,7 @@
                     data-live-search="1"
                     data-live-results="#live-results"
                     data-live-count="#product-total-count"
+                    data-live-spinner="#product-search-spinner"
                     autocomplete="off"
                     style="margin-bottom: 0; width: 240px;">
             </label>
@@ -65,6 +66,7 @@
                 <span style="background: var(--accent-primary, #3498db); color: white; padding: 4px 12px; border-radius: 20px; font-weight: bold; font-size: 14px;">
                     <span id="product-total-count">{{ total_count }}</span> proizvoda
                 </span>
+                <span id="product-search-spinner" class="search-spinner" hidden></span>
             </div>
         </div>
 

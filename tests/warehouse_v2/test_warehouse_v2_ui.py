@@ -325,6 +325,8 @@ def test_manager_live_search_filters_and_excludes_non_warehouse_products():
 
     full = client.get(f"/warehouse/?search={prefix}").get_data(as_text=True)
     assert 'data-live-search="1"' in full
+    assert 'data-live-spinner="#product-search-spinner"' in full
+    assert 'id="product-search-spinner"' in full
     assert "live_search.js" in full
     assert f"{prefix} Active" in full
     assert f"{prefix} Part" in full
@@ -654,6 +656,7 @@ def test_worker_stock_uses_live_search_and_auto_location_filter():
     assert 'name="brand"' in page
     assert 'name="category"' in page
     assert 'data-live-search="1"' not in page
+    assert 'id="stock-search-spinner"' in page
     assert "Zauzeto po proizvodu" not in page
     assert "/warehouse/worker/stock/units" not in page
     partial = client.get(

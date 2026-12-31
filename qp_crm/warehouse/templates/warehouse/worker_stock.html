@@ -66,6 +66,7 @@
                 <span style="background: var(--accent-primary, #3498db); color: white; padding: 4px 12px; border-radius: 20px; font-weight: bold; font-size: 14px;">
                     <span id="stock-total-count">{{ total_count }}</span> stavki
                 </span>
+                <span id="stock-search-spinner" class="search-spinner" hidden></span>
             </div>
         </div>
 
@@ -98,10 +99,15 @@
     var results = document.getElementById('live-results');
     var productInput = form.querySelector('input[name="search"]');
     var serialInput = form.querySelector('input[name="sn"]');
+    var spinner = document.getElementById('stock-search-spinner');
     if (!results || !productInput || !serialInput) return;
 
     var timer = null;
     var controller = null;
+
+    function setLoading(loading) {
+        if (spinner) spinner.hidden = !loading;
+    }
 
     function formUrl(partial) {
         var url = new URL(form.action || window.location.href, window.location.origin);
@@ -116,6 +122,7 @@
         var sn = serialInput.value.trim();
         if ((q.length > 0 && q.length < 3)
                 || (sn.length > 0 && sn.length < 3)) {
+            setLoading(false);
             return;
         }
         if (controller) controller.abort();
@@ -143,12 +150,16 @@
         }).catch(function () {
             // Keep the current results; the browser's normal form submit still works.
         }).finally(function () {
-            if (controller === request) controller = null;
+            if (controller === request) {
+                controller = null;
+                setLoading(false);
+            }
         });
     }
 
     function schedule() {
         if (timer) clearTimeout(timer);
+        setLoading(true);
         timer = setTimeout(refresh, 250);
     }
 

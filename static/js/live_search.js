@@ -22,9 +22,17 @@
         }
         var resultsSelector = input.getAttribute('data-live-results') || '#live-results';
         var countSelector = input.getAttribute('data-live-count') || '';
+        var spinnerSelector = input.getAttribute('data-live-spinner') || '';
         var timer = null;
+        var spinnerTimer = null;
         var controller = null;
         var lastQuery = input.value.trim();
+
+        function setLoading(loading) {
+            if (!spinnerSelector) return;
+            var spinner = document.querySelector(spinnerSelector);
+            if (spinner) spinner.hidden = !loading;
+        }
 
         var inlineChange = input.onchange;
         if (typeof inlineChange === 'function') {
@@ -52,6 +60,10 @@
                 clearTimeout(timer);
                 timer = null;
             }
+            if (spinnerTimer) {
+                clearTimeout(spinnerTimer);
+                spinnerTimer = null;
+            }
             if (controller) {
                 controller.abort();
                 controller = null;
@@ -61,12 +73,18 @@
         function schedule() {
             abortPending();
             var value = input.value.trim();
-            // Empty means "show everything"; 1-2 characters keep the old
-            // onchange/Enter path instead of firing a request per keystroke.
+            // Show feedback immediately on typing; short terms do not trigger
+            // a request, so their spinner clears after the debounce window.
+            setLoading(true);
             if (value.length > 0 && value.length < MIN_CHARS) {
+                spinnerTimer = setTimeout(function () {
+                    spinnerTimer = null;
+                    setLoading(false);
+                }, DEBOUNCE_MS);
                 return;
             }
             if (value === lastQuery) {
+                setLoading(false);
                 return;
             }
             timer = setTimeout(fetchResults, DEBOUNCE_MS);
@@ -76,9 +94,11 @@
             timer = null;
             var value = input.value.trim();
             if (value.length > 0 && value.length < MIN_CHARS) {
+                setLoading(false);
                 return;
             }
             if (value === lastQuery) {
+                setLoading(false);
                 return;
             }
 
@@ -131,6 +151,7 @@
             }).finally(function () {
                 if (controller === request) {
                     controller = null;
+                    setLoading(false);
                 }
             });
         }
