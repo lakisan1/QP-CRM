@@ -135,6 +135,9 @@
             var sourceSelect = form.querySelector('select[data-stock-source-select]');
             var qtyAvailable = form.querySelector('[data-stock-qty-available]');
             var qtyLocationsUrl = form.dataset.stockQtyLocationsUrl || '';
+            var returnQtyUrl = form.dataset.stockReturnQtyUrl || '';
+            var returnQtyAvailable = form.querySelector('[data-stock-return-qty-available]');
+            var customerIdInput = form.querySelector('input[name="customer_contact_id"]');
             var customerBox = form.querySelector('[data-stock-qty-customer]');
             var returnTypeBox = form.querySelector('[data-stock-return-type]');
             var customerSelect = customerBox ? customerBox.querySelector('select') : null;
@@ -236,6 +239,52 @@
                     })
                     .catch(function () {});
             }
+            var returnQtyMax = 0;
+            function clearReturnQtyLimit() {
+                if (!returnQtyUrl || !qtyInput) return;
+                returnQtyMax = 0;
+                qtyInput.removeAttribute('max');
+                qtyInput.setCustomValidity('');
+                if (returnQtyAvailable) returnQtyAvailable.textContent = '';
+            }
+            function updateReturnQtyLimit() {
+                if (!returnQtyUrl || !qtyInput) return;
+                if (returnQtyMax > 0) {
+                    qtyInput.max = String(returnQtyMax);
+                } else {
+                    qtyInput.removeAttribute('max');
+                }
+                var value = parseFloat(qtyInput.value);
+                if (isFinite(value) && value > returnQtyMax) {
+                    qtyInput.setCustomValidity(
+                        'Kod kupca ima samo ' + qtyNumber(returnQtyMax) + ' kom.');
+                } else {
+                    qtyInput.setCustomValidity('');
+                }
+                if (returnQtyAvailable) {
+                    returnQtyAvailable.textContent =
+                        'Kod kupca ima: ' + qtyNumber(returnQtyMax) + ' kom';
+                }
+            }
+            function loadReturnQty(productId) {
+                var customerId = customerIdInput ? customerIdInput.value : '';
+                if (!returnQtyUrl || !qtyInput || !productId || !customerId) {
+                    clearReturnQtyLimit();
+                    return;
+                }
+                clearReturnQtyLimit();
+                var url = appendQuery(returnQtyUrl,
+                    'product_id=' + encodeURIComponent(productId) +
+                    '&customer_id=' + encodeURIComponent(customerId));
+                fetch(url)
+                    .then(function (response) { return response.ok ? response.json() : {qty: 0}; })
+                    .then(function (json) {
+                        if (productSelect.value !== String(productId)) return;
+                        returnQtyMax = parseFloat(json.qty || 0) || 0;
+                        updateReturnQtyLimit();
+                    })
+                    .catch(function () {});
+            }
             function sync(regime) {
                 var serialized = regime === 'serialized';
                 var qty = regime === 'qty';
@@ -255,6 +304,9 @@
             if (sourceSelect && qtyLocationsUrl) {
                 sourceSelect.addEventListener('change', updateQtyLimit);
             }
+            if (qtyInput && returnQtyUrl) {
+                qtyInput.addEventListener('input', updateReturnQtyLimit);
+            }
             document.addEventListener('stock:product-change', function (event) {
                 if (event.target !== productSelect) return;
                 var regime = event.detail ? event.detail.tracking_regime : null;
@@ -266,13 +318,16 @@
                 sync(regime);
                 if (regime === 'serialized') {
                     clearQtyLocations();
+                    clearReturnQtyLimit();
                     loadSerials(productSelect.value);
                 } else if (regime === 'qty') {
                     clearSerials();
                     loadQtyLocations(productSelect.value);
+                    loadReturnQty(productSelect.value);
                 } else {
                     clearSerials();
                     clearQtyLocations();
+                    clearReturnQtyLimit();
                 }
             });
             sync(null);

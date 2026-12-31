@@ -144,6 +144,7 @@ def manager():
     brand = (request.args.get("brand") or "").strip()
     category = (request.args.get("category") or "").strip()
     shortage = request.args.get("shortage") == "1"
+    ordered = request.args.get("ordered") == "1"
     temp_filter = request.args.get("temp") == "1"
     requested_types = [
         t for t in request.args.getlist("item_type")
@@ -159,7 +160,7 @@ def manager():
     products, total_count = stock.list_stock_products(
         search=search_term, brand=brand, category=category,
         item_types=item_type_selected, temp_only=temp_filter,
-        only_shortage=shortage, include_empty=True,
+        only_shortage=shortage, only_ordered=ordered, include_empty=True,
         limit=per_page, offset=(page - 1) * per_page, with_total=True,
     )
     total_pages = math.ceil(total_count / per_page) if total_count else 1
@@ -168,7 +169,7 @@ def manager():
         products, total_count = stock.list_stock_products(
             search=search_term, brand=brand, category=category,
             item_types=item_type_selected, temp_only=temp_filter,
-            only_shortage=shortage, include_empty=True,
+            only_shortage=shortage, only_ordered=ordered, include_empty=True,
             limit=per_page, offset=(page - 1) * per_page, with_total=True,
         )
     unpaid = stock.list_unpaid_delivered()
@@ -186,6 +187,7 @@ def manager():
         "item_type_selected": item_type_selected,
         "item_type_labels": MANAGER_ITEM_TYPE_LABELS,
         "shortage": shortage,
+        "ordered": ordered,
         "temp_filter": temp_filter,
         "temp_count": _temp_count(),
         "unpaid_count": len(unpaid["units"]) + len(unpaid["quantities"]),
@@ -206,9 +208,39 @@ def manager_redirect():
 
 @bp.route("/manager/unpaid")
 def manager_unpaid():
+    data = stock.list_unpaid_delivered()
+    rows = []
+    for u in data["units"]:
+        rows.append({
+            "tip": "Uređaj",
+            "product_id": u["product_id"],
+            "product_name": u.get("product_name") or "",
+            "serial_number": u.get("serial_number") or "",
+            "quantity": 1.0,
+            "customer_name": u.get("customer_name") or "",
+            "payment_status": u["payment_status"],
+            "obligation_id": u["linked_obligation_id"],
+        })
+    for o in data["quantities"]:
+        rows.append({
+            "tip": "Količina",
+            "product_id": o["product_id"],
+            "product_name": o.get("product_name") or "",
+            "serial_number": "",
+            "quantity": float(o.get("delivered_qty") or 0),
+            "customer_name": o.get("customer_name") or "",
+            "payment_status": o["payment_status"],
+            "obligation_id": o["id"],
+        })
+    rows.sort(key=lambda r: (
+        r["product_name"].casefold(),
+        0 if r["tip"] == "Uređaj" else 1,
+        r["serial_number"].casefold(),
+        r["customer_name"].casefold(),
+    ))
     return render_template(
         "warehouse/manager_unpaid.html",
-        data=stock.list_unpaid_delivered(),
+        rows=rows,
         payment_values=PAYMENT_STATUSES,
     )
 
@@ -660,8 +692,12 @@ def worker_transfer():
             ok, result = stock.transfer_unit(
                 unit["id"], to_kind, to_id, note=note, moved_by=_user_id())
         else:
-            from_kind = (request.form.get("from_kind") or "").strip()
-            from_id = _parse_id(request.form.get("from_id"))
+            raw_from = request.form.get("from_location")
+            if raw_from:
+                from_kind, from_id = _parse_location(raw_from)
+            else:
+                from_kind = (request.form.get("from_kind") or "").strip()
+                from_id = _parse_id(request.form.get("from_id"))
             to_kind = (request.form.get("to_kind") or "").strip()
             to_id = _parse_id(request.form.get("to_id"))
             if (from_kind not in ("warehouse", "employee") or not from_id
@@ -1028,6 +1064,22 @@ def api_stock_products():
         limit=max(1, min(limit, 50)),
     )
     return jsonify({"items": rows})
+
+
+@bp.route("/api/stock/return-quantity")
+def api_stock_return_quantity():
+    """Delivered quantity a customer currently holds for one product."""
+    product_id = _parse_id(request.args.get("product_id"))
+    customer_id = _parse_id(request.args.get("customer_id"))
+    if not product_id or not customer_id:
+        return jsonify({"qty": 0})
+    qty = sum(
+        float(o["delivered_qty"] or 0)
+        for o in stock.list_obligations(
+            product_id=product_id, customer_id=customer_id)
+        if not o["cancelled_at"]
+    )
+    return jsonify({"qty": max(0.0, qty)})
 
 
 @bp.route("/api/stock/qty-locations")

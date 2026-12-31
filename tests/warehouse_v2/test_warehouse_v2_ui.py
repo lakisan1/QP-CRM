@@ -483,8 +483,7 @@ def test_worker_unified_delivery_and_transfer_choose_by_product_regime():
             "_csrf_token": token,
             "product_id": transfer_product,
             "qty": "1",
-            "from_kind": "warehouse",
-            "from_id": str(warehouse),
+            "from_location": f"warehouse:{warehouse}",
             "to_kind": "employee",
             "to_id": str(employee),
         },
@@ -624,7 +623,9 @@ def test_worker_transfer_separates_warehouse_and_employee_choices():
     client = _client()
     html = client.get("/warehouse/worker/transfer").get_data(as_text=True)
     assert 'data-stock-kind-select' in html
-    assert 'name="from_kind"' in html
+    assert 'data-stock-qty-locations-url' in html
+    assert 'name="from_location"' in html
+    assert 'name="from_kind"' not in html
     assert 'name="to_kind"' in html
     assert 'Magacin / vozilo' in html
     assert 'Zaposleni / spoljni saradnik' in html
@@ -794,3 +795,75 @@ def test_worker_deliver_qty_locations_api_and_form_order():
     page = client.get("/warehouse/worker/deliver").get_data(as_text=True)
     assert "data-stock-qty-locations-url" in page
     assert page.index("data-stock-qty-source") < page.index("data-stock-qty-box")
+
+
+def test_manager_unpaid_merges_units_and_quantities_in_one_table():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI UNPAID UNIFIED CUSTOMER")
+
+    serial_product = _product("serialized")
+    ok, unit_id = stock.create_unit(
+        serial_product, "UI-UNPAID-SERIAL-1", "warehouse", warehouse)
+    assert ok, unit_id
+    ok, _ = stock.deliver_unit(unit_id, customer, 0)
+    assert ok
+
+    qty_product = _product("qty")
+    ok, message = stock.add_quantity_stock(
+        qty_product, 3, "warehouse", warehouse)
+    assert ok, message
+    ok, obligation_id = stock.create_obligation(
+        qty_product, 2, customer, "unpaid")
+    assert ok, obligation_id
+    ok, message = stock.deliver_quantity(
+        qty_product, 2, "warehouse", warehouse, customer, 0,
+        obligation_id=obligation_id)
+    assert ok, message
+
+    page = client.get("/warehouse/manager/unpaid").get_data(as_text=True)
+    assert "UI-UNPAID-SERIAL-1" in page
+    assert f"TEST UI STOCK" in page
+    assert "Tip" in page and "Količina" in page
+    assert "Uređaj" in page and "Količina" in page
+    assert 'class="stock-section"' in page
+    assert "<h2>Uređaji</h2>" not in page
+
+
+def test_worker_return_quantity_exposes_customer_available_quantity():
+    client = _client()
+    warehouse = _warehouse()
+    customer = _contact("TEST UI RETURN QTY AVAILABLE CUSTOMER")
+    product = _product("qty")
+    assert stock.add_quantity_stock(product, 5, "warehouse", warehouse)[0]
+    ok, obligation_id = stock.create_obligation(product, 4, customer)
+    assert ok, obligation_id
+    ok, message = stock.deliver_quantity(
+        product, 3, "warehouse", warehouse, customer, 0,
+        obligation_id=obligation_id)
+    assert ok, message
+    response = client.get(
+        f"/warehouse/api/stock/return-quantity?product_id={product}"
+        f"&customer_id={customer}")
+    assert response.get_json()["qty"] == 3.0
+    page = client.get(
+        f"/warehouse/worker/return?customer_contact_id={customer}").get_data(as_text=True)
+    assert "data-stock-return-qty-url" in page
+    assert "data-stock-return-qty-available" in page
+
+
+def test_manager_ordered_filter_shows_only_products_with_open_orders():
+    client = _client()
+    suffix = next(_SEQ)
+    prefix = f"ZZORDERED{suffix}"
+    with_order = _catalog_product(
+        f"{prefix} Ordered", "deo", "aktivan", "qty")
+    _without_order = _catalog_product(
+        f"{prefix} NoOrder", "deo", "aktivan", "qty")
+    assert stock.create_order(with_order, 2)[0]
+    page = client.get(
+        f"/warehouse/?search={prefix}&ordered=1").get_data(as_text=True)
+    assert f"{prefix} Ordered" in page
+    assert f"{prefix} NoOrder" not in page
+    assert 'name="ordered"' in page
+    assert "Naručeno" in page

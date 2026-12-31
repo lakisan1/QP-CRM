@@ -42,14 +42,16 @@
                  category=category_filter or None,
                  item_type=item_type_selected,
                  temp=('1' if temp_filter else None),
-                 shortage=('1' if shortage else None)),
+                 shortage=('1' if shortage else None),
+                 ordered=('1' if ordered else None)),
          url_for('warehouse.manager', page=current_page + 1,
                  search=search_term or None,
                  brand=brand_filter or None,
                  category=category_filter or None,
                  item_type=item_type_selected,
                  temp=('1' if temp_filter else None),
-                 shortage=('1' if shortage else None)),
+                 shortage=('1' if shortage else None),
+                 ordered=('1' if ordered else None)),
          prev_label='« Prethodna', next_label='Sledeća »',
          info='Strana ' ~ current_page ~ ' od ' ~ total_pages) }}
 </div>

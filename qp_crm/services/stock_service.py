@@ -561,6 +561,7 @@ def product_summary(product_id):
 
 def list_stock_products(search="", brand=None, category=None,
                         item_types=None, temp_only=False, only_shortage=False,
+                        only_ordered=False,
                         include_empty=False, only_in_stock=False, limit=300,
                         offset=0, with_total=False):
     """Manager's product cards: stock / obligations / incoming per product.
@@ -645,6 +646,8 @@ def list_stock_products(search="", brand=None, category=None,
                 continue
             shortage = max(0.0, owed - current - arriving)
             if only_shortage and shortage <= 0:
+                continue
+            if only_ordered and arriving <= 0:
                 continue
             out.append({
                 "id": pid,
@@ -895,7 +898,7 @@ def list_unpaid_delivered():
             "LEFT JOIN products p ON p.id = o.product_id "
             "LEFT JOIN contacts c ON c.id = o.customer_contact_id "
             "WHERE o.delivered_qty > 0 AND o.payment_status <> 'paid' "
-            "AND o.cancelled_at IS NULL "
+            "AND o.cancelled_at IS NULL AND p.tracking_regime = 'qty' "
             "ORDER BY o.id DESC;"
         ).fetchall()]
         return {"units": units, "quantities": quantities}

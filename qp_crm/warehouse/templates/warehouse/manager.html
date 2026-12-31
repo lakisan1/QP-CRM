@@ -47,10 +47,10 @@
         {% if brand_filter or category_filter %}
         <div class="filter-chips">
             {% if brand_filter %}
-            <a class="filter-chip" href="{{ url_for('warehouse.manager', brand='', category=category_filter or None, search=search_term or None, item_type=item_type_selected, temp=('1' if temp_filter else None), shortage=('1' if shortage else None)) }}">Brend: {{ brand_filter }} <span>✕</span></a>
+            <a class="filter-chip" href="{{ url_for('warehouse.manager', brand='', category=category_filter or None, search=search_term or None, item_type=item_type_selected, temp=('1' if temp_filter else None), shortage=('1' if shortage else None), ordered=('1' if ordered else None)) }}">Brend: {{ brand_filter }} <span>✕</span></a>
             {% endif %}
             {% if category_filter %}
-            <a class="filter-chip" href="{{ url_for('warehouse.manager', category='', brand=brand_filter or None, search=search_term or None, item_type=item_type_selected, temp=('1' if temp_filter else None), shortage=('1' if shortage else None)) }}">Kategorija: {{ category_filter }} <span>✕</span></a>
+            <a class="filter-chip" href="{{ url_for('warehouse.manager', category='', brand=brand_filter or None, search=search_term or None, item_type=item_type_selected, temp=('1' if temp_filter else None), shortage=('1' if shortage else None), ordered=('1' if ordered else None)) }}">Kategorija: {{ category_filter }} <span>✕</span></a>
             {% endif %}
         </div>
         {% endif %}
@@ -102,6 +102,12 @@
                            {% if shortage %}checked{% endif %}
                            onchange="this.form.submit()">
                     <span>Treba poručiti</span>
+                </label>
+                <label class="type-chip">
+                    <input type="checkbox" name="ordered" value="1"
+                           {% if ordered %}checked{% endif %}
+                           onchange="this.form.submit()">
+                    <span>Naručeno</span>
                 </label>
             </div>
         </div>

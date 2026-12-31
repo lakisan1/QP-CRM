@@ -30,7 +30,8 @@
 {% if customer %}
 <div class="card">
     <h2>Povrat</h2>
-    <form method="post" action="{{ url_for('warehouse.worker_return', customer_contact_id=customer_id) }}" data-stock-regime-form>
+    <form method="post" action="{{ url_for('warehouse.worker_return', customer_contact_id=customer_id) }}" data-stock-regime-form
+          data-stock-return-qty-url="{{ url_for('warehouse.api_stock_return_quantity') }}">
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="customer_contact_id" value="{{ customer_id }}">
         <div class="stock-form-grid cols-2">
@@ -48,6 +49,7 @@
                 <label>Količina *
                     <input type="number" name="qty" step="1" min="1">
                 </label>
+                <div class="stock-muted" data-stock-return-qty-available></div>
             </div>
             <div data-stock-return-type class="stock-full">
                 <div class="stock-muted" style="margin-bottom:4px;">Vrsta povrata *</div>
