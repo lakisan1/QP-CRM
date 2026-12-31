@@ -86,12 +86,20 @@
             if (el.tomselect) return;
             var ts = new TomSelect(el, {
                 valueField: 'id', labelField: 'display_name',
-                searchField: ['display_name'], preload: true, maxOptions: 100,
+                searchField: ['display_name', 'search_match'], preload: true,
+                maxOptions: 100,
                 load: function (query, callback) {
                     var url = el.dataset.stockContactsUrl +
                         '?limit=100&q=' + encodeURIComponent(query || '');
                     fetch(url).then(function (r) { return r.ok ? r.json() : {items: []}; })
-                        .then(function (json) { callback(json.items || []); })
+                        .then(function (json) {
+                            var items = json.items || [];
+                            var text = (query || '').trim();
+                            if (text) {
+                                items.forEach(function (item) { item.search_match = text; });
+                            }
+                            callback(items);
+                        })
                         .catch(function () { callback(); });
                 },
                 onChange: function () { fillSites(el); }
