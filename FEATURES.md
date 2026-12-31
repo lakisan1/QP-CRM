@@ -44,6 +44,17 @@ This page contains a comprehensive list of all the features implemented in the Q
 - **Contacts API**: `/api/v1/contacts` exposes list/search, create, partial update, archive/unarchive and extra-location CRUD with per-user API keys and the `contacts` module grant. OpenAPI includes contact schemas and routes.
 - **Paginated Linked Documents**: **Povezani dokumenti** on a contact shows one page at a time (global items-per-page setting) for both customers and employees; a person's list includes offers where they are the responsible owner, with the role and offer date.
 
+## 📦 Magacin (Warehouse)
+
+- **Three-tab warehouse**: **Menadžer**, **Magacioner** and **Servis**, with physical stock separated from customer obligations and supply orders. Serialized units and quantity stock share one stock model; customer payment lives on the obligation, not on the device.
+- **Menadžer view**: paginated product cards with on-hand/owed/incoming/shortage numbers, fuzzy product search over name, alias, code, ID, brand and category, cascading brand/category filters, item type, **Treba poručiti**, **Naručeno** and a quick link to the pricing temporary-product queue. **Isporučeno neplaćeno** merges devices and quantities, sorts by delivery date, filters payment statuses and prints.
+- **Magacioner view**: grouped home screen for new stock, existing-device import, delivery, transfer, customer return and incoming orders; one **Stanje** table with type, product, serial, location, quantity, owed and on-hand columns, fuzzy product search, normalized serial search, brand/category/location filters and pagination. Delivery/transfer quantity sources are limited to locations with stock; serial pickers search the server when the set is larger than the first page.
+- **Returns and service**: customer-first return with service/permanent choice; quantity return is capped to customer-held quantity and allocated across the oldest obligations. Service tab shows only devices at our service, with entry time, confirmation on customer return and print.
+- **Print and PDF**: stock, manager list, unpaid list, service list and product card print forms; generated on demand, never stored, with generation date/time and A4 landscape.
+- **Payments**: Neplaćeno, **Pozajmica** (purple, treated as unpaid), Kapara and Plaćeno.
+- **Temporary article quick entry**: live fuzzy suggestions by name/code, duplicate code and name blocking, confirmation before save, and a warehouse-only path into the existing pricing temporary queue.
+- **Search and pagination**: fuzzy product/contact search with typo and formatting tolerance; deterministic S/N matching; SQL pagination for all active CRM lists, including manager, unpaid, stock, service, contacts, linked documents, offers, rent, pricing, sale, quick update and audit log.
+
 ## ⚙️ Administration & Settings (Admin Panel)
 - **Live PDF Template Editor**: In-app HTML/CSS code editor to dynamically create, preview, and update your PDF quotation templates without restarting the server.
 - **Branding Personalization**: Upload custom system Favicons, Application Logos, and predefined Footer snippets for uniform branding on exported assets.

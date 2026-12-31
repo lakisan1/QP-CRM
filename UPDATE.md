@@ -107,6 +107,70 @@ you hear about a new version), **automatic** on a test/team instance.
 
 ---
 
+## First run after this update (v1.9.0)
+
+No manual database migration is required. Magacin v2 creates its new stock
+tables automatically on first start (`stock_units`, `stock_balances`,
+`stock_obligations`, `stock_orders`, `stock_ledger`). Legacy equipment tables
+stay untouched and are not imported automatically; on the main database they
+were empty before this release.
+
+### Magacin v2
+
+- New three-tab warehouse: **Menadžer**, **Magacioner**, **Servis**. Everyone
+  with access to Magacin sees all tabs; role-gating per tab is intentionally
+  not enabled.
+- **Menadžer**: product card list with SQL pagination, fuzzy product search
+  (name, alias, code, ID, brand, category), cascading brand/category filters,
+  item-type filters, **Treba poručiti** and **Naručeno**. Temporary products
+  are opened from a button to the existing pricing queue instead of a local
+  filter.
+- **Isporučeno neplaćeno**: devices and quantity products in one table, with
+  delivery date, newest-first ordering, payment-status chips
+  (Neplaćeno / Pozajmica / Kapara) and PDF print. The list is SQL-paginated.
+- **Magacioner**: grouped home screen; one **Stanje** table with type,
+  product, S/N, location, quantity, owed and on-hand columns; fuzzy product
+  search, deterministic normalized S/N search, brand/category/location
+  filters, live spinner and SQL pagination. No 5000-row cap.
+- **Isporuka / premeštanje**: quantity sources show only locations that
+  actually hold stock and the quantity is capped to the selected location.
+  Serial selects load the first 200 options immediately and search the server
+  for the rest, so larger serial sets are reachable.
+- **Povrat od kupca**: customer first, then product; quantity return is capped
+  to the quantity the customer holds; serial return chooses Service or
+  Permanent. Quantity returns are allocated automatically across the
+  customer's oldest obligations and each allocation is recorded on the
+  ledger. A return larger than a single obligation is therefore safe.
+- **Servis**: only devices currently at our service, with entry date/time,
+  PDF print, pagination, and confirmation before returning a device to the
+  customer. Devices enter service through **Povrat od kupca**.
+- **Brzi unos artikla**: temporary-product form with no brand/category,
+  required item type (N/A or Proizvod/Deo/Dodatna oprema with SN/quantity
+  hint), optional catalogue code with a note that it is not a serial number,
+  live fuzzy suggestions while typing name or code, duplicate name/code
+  blocking, and confirmation before save.
+- **Print**: new warehouse PDF forms for stock, manager list, unpaid list,
+  service and product card. PDFs are generated on demand and are not stored;
+  every form shows the generation date/time and uses A4 landscape.
+- **Pozajmica** is a new payment status (purple, treated as unpaid).
+- **Imenik**: the Magacin card is read-only; return actions are performed in
+  Magacin. **Uvezi postojeći** is available from the home, return, delivery
+  and transfer screens; new stock/import screens link to the yellow temporary
+  article action at the bottom.
+- Fuzzy search also covers contacts. S/N matching remains deterministic
+  (separator/case normalization only, no edit-distance) by design.
+
+### Pagination across the CRM
+
+- Product lists, manager product list, unpaid deliveries, stock, service,
+  contacts, linked documents, offers, rent contracts, pricing, sale, quick
+  update, TEMP queue and audit log apply `LIMIT/OFFSET` in SQL.
+- Contact typo-fallback results now respect the requested page.
+- Temporary 500-row caps on product/contact detail cards were removed;
+  service and stock lists are paginated instead of truncated.
+
+---
+
 ## First run after this update (v1.8.3)
 
 No manual database migration is required. The new offer-owner column is
