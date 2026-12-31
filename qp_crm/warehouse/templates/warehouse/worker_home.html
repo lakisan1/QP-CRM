@@ -17,24 +17,29 @@
         <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_import_existing') }}">Uvezi postojeći</a>
     </div>
 
-    <div id="open-orders" style="margin-top:18px;">
-        <h3>Porudžbine u dolasku</h3>
-        <table class="stock-table">
-            <thead><tr><th>Proizvod</th><th>Još čeka</th><th>Očekivano</th><th></th></tr></thead>
-            <tbody>
-            {% for o in orders %}
-                <tr>
-                    <td>{{ o.product_name or '' }}</td>
-                    <td>{{ '%g'|format(o.remaining) }}</td>
-                    <td>{{ o.expected_at or '—' }}</td>
-                    <td><a class="btn btn-secondary" href="{{ url_for('warehouse.worker_receive_order', order_id=o.id) }}">Prijem</a></td>
-                </tr>
-            {% else %}
-                <tr><td colspan="4" class="stock-muted">Nema otvorenih porudžbina.</td></tr>
-            {% endfor %}
-            </tbody>
-        </table>
-    </div>
+    <details class="stock-collapse" id="open-orders">
+        <summary>
+            <span class="stock-collapse-title">Porudžbine u dolasku</span>
+            <span class="stock-pill">{{ orders|length }}</span>
+        </summary>
+        <div class="stock-collapse-body">
+            <table class="stock-table">
+                <thead><tr><th>Proizvod</th><th>Još čeka</th><th>Očekivano</th><th></th></tr></thead>
+                <tbody>
+                {% for o in orders %}
+                    <tr>
+                        <td>{{ o.product_name or '' }}</td>
+                        <td>{{ '%g'|format(o.remaining) }}</td>
+                        <td>{{ o.expected_at or '—' }}</td>
+                        <td><a class="btn btn-secondary" href="{{ url_for('warehouse.worker_receive_order', order_id=o.id) }}">Prijem</a></td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="4" class="stock-muted">Nema otvorenih porudžbina.</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </details>
 </div>
 
 <div class="card">

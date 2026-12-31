@@ -639,3 +639,18 @@ def test_worker_stock_uses_live_search_and_auto_location_filter():
     fragment = partial.get_data(as_text=True)
     assert "<html" not in fragment
     assert 'id="live-results"' in fragment
+
+
+def test_worker_incoming_orders_sort_by_expected_and_start_collapsed():
+    client = _client()
+    early = _catalog_product(
+        f"ZZORDER {next(_SEQ)} Early", "proizvod", "aktivan", "serialized")
+    late = _catalog_product(
+        f"ZZORDER {next(_SEQ)} Late", "proizvod", "aktivan", "serialized")
+    assert stock.create_order(late, 1, expected_at="2027-12-01")[0]
+    assert stock.create_order(early, 1, expected_at="2027-01-01")[0]
+    body = client.get("/warehouse/worker/").get_data(as_text=True)
+    assert '<details class="stock-collapse" id="open-orders">' in body
+    assert 'id="open-orders" open' not in body
+    assert body.index("ZZORDER") != -1
+    assert body.index("Early") < body.index("Late")

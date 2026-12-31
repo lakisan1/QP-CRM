@@ -380,9 +380,15 @@ def manager_obligation_payment(obligation_id):
 
 @bp.route("/worker/")
 def worker_home():
+    orders = stock.list_orders(open_only=True)
+    orders.sort(key=lambda o: (
+        not (o.get("expected_at") or "").strip(),
+        (o.get("expected_at") or "").strip(),
+        o["id"],
+    ))
     return render_template(
         "warehouse/worker_home.html",
-        orders=stock.list_orders(open_only=True),
+        orders=orders,
     )
 
 
