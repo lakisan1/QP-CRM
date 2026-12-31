@@ -1255,3 +1255,47 @@ def test_worker_stock_is_not_truncated_at_5000_units():
             conn.commit()
         finally:
             conn.close()
+
+
+def test_manager_product_list_pagination_uses_admin_page_size():
+    client = _client()
+    prefix = f"ZZMGRPAGE{next(_SEQ)}"
+    names = [f"{prefix} {i}" for i in range(1, 4)]
+    for name in names:
+        _catalog_product(name, "proizvod", "aktivan", "serialized")
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT value FROM global_settings "
+            "WHERE key = 'default_items_per_page';").fetchone()
+        previous = row["value"] if row else None
+        conn.execute(
+            "INSERT OR REPLACE INTO global_settings (key, value) "
+            "VALUES ('default_items_per_page', '1');")
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        page = client.get(f"/warehouse/?search={prefix}").get_data(as_text=True)
+        assert "Strana 1 od 3" in page
+        assert names[0] in page
+        assert names[1] not in page
+        page = client.get(
+            f"/warehouse/?search={prefix}&page=2").get_data(as_text=True)
+        assert "Strana 2 od 3" in page
+        assert names[1] in page
+        assert names[0] not in page
+    finally:
+        conn = get_db()
+        try:
+            if previous is None:
+                conn.execute(
+                    "DELETE FROM global_settings "
+                    "WHERE key = 'default_items_per_page';")
+            else:
+                conn.execute(
+                    "INSERT OR REPLACE INTO global_settings (key, value) "
+                    "VALUES ('default_items_per_page', ?);", (previous,))
+            conn.commit()
+        finally:
+            conn.close()

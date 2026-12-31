@@ -163,6 +163,8 @@ def list_contacts(include_archived=False, search="", roles=None, kind=None,
         rows = _typo_fallback(search, include_archived=include_archived,
                               kind=kind, country=country, roles=roles)
         total = len(rows)
+        offset = (max(page or 1, 1) - 1) * per_page
+        rows = rows[offset:offset + per_page]
     return rows, total
 
 

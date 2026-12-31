@@ -340,3 +340,48 @@ def test_contacts_partial_returns_only_the_result_fragment():
     assert 'data-total-count="1"' in html
     assert "ZZLIVE Contact" in html
     assert "Pretraži" not in html
+
+
+def test_contact_typo_fallback_is_paginated():
+    conn = get_db()
+    try:
+        for name in ("Zyxwvu Typo Alpha", "Zyxwvu Typo Beta"):
+            conn.execute(
+                "INSERT INTO contacts (kind, display_name, archived) "
+                "VALUES ('company', ?, 0);", (name,))
+        row = conn.execute(
+            "SELECT value FROM global_settings "
+            "WHERE key = 'default_items_per_page';").fetchone()
+        previous = row["value"] if row else None
+        conn.execute(
+            "INSERT OR REPLACE INTO global_settings (key, value) "
+            "VALUES ('default_items_per_page', '1');")
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        client = login_client(app.test_client(), "offer")
+        page = client.get(
+            "/contacts/contacts?search=Zyxwvx").get_data(as_text=True)
+        assert "Strana 1 od 2" in page
+        assert "Zyxwvu Typo Alpha" in page
+        assert "Zyxwvu Typo Beta" not in page
+        page = client.get(
+            "/contacts/contacts?search=Zyxwvx&page=2").get_data(as_text=True)
+        assert "Strana 2 od 2" in page
+        assert "Zyxwvu Typo Beta" in page
+        assert "Zyxwvu Typo Alpha" not in page
+    finally:
+        conn = get_db()
+        try:
+            if previous is None:
+                conn.execute(
+                    "DELETE FROM global_settings "
+                    "WHERE key = 'default_items_per_page';")
+            else:
+                conn.execute(
+                    "INSERT OR REPLACE INTO global_settings (key, value) "
+                    "VALUES ('default_items_per_page', ?);", (previous,))
+            conn.commit()
+        finally:
+            conn.close()

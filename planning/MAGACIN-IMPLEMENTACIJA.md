@@ -14,10 +14,10 @@ Grana: `magacin-v2` (od `main`). `main` i `Dev` nisu dirani.
 
 ### Menadžer (`/warehouse/`)
 - Pretraga proizvoda: fuzzy po nazivu, aliasu, šifri, ID-u, brendu i kategoriji; toleriše greške u kucanju, razmake, crtice i dijakritiku.
-- Filteri: brend (kaskadno) → kategorija, vrsta stavke, **Treba poručiti**, **Naručeno**; paginacija po admin podešavanju `default_items_per_page`.
+- Filteri: brend (kaskadno) → kategorija, vrsta stavke, **Treba poručiti**, **Naručeno**; paginacija po admin podešavanju `default_items_per_page`, sa SQL `LIMIT/OFFSET` (fuzzy fallback paginira ID skup u SQL-u).
 - **Privremeni** više nije filter checkbox sa brojem: to je dugme u redu „Ostalo“ koje vodi na `/pricing/products/temporary`.
 - Glavna lista uključuje aktivne i privremene proizvode, bez usluga, softvera i arhiviranih.
-- `/warehouse/manager/unpaid`: uređaji i količinski proizvodi u jednoj tabeli; kolona **Isporučeno** (datum), sortiranje po datumu (najnovije prvo), filteri plaćanja kao višestruki checkbox dugmići (Neplaćeno, Pozajmica, Kapara), PDF štampa.
+- `/warehouse/manager/unpaid`: uređaji i količinski proizvodi u jednoj tabeli; kolona **Isporučeno** (datum), sortiranje po datumu (najnovije prvo), filteri plaćanja kao višestruki checkbox dugmići (Neplaćeno, Pozajmica, Kapara), PDF štampa. Lista je paginirana u SQL-u, print uzima sve filtrirane redove.
 - Detalj proizvoda: zbir, zaduženja, porudžbine/ture, uređaji/zalihe, izmene plaćanja zaduženja i PDF štampa kartice.
 - Broj neplaćenih isporuka je na tabu pored „Proizvodi“; duplo dugme u gornjem desnom uglu je uklonjeno.
 
@@ -73,7 +73,7 @@ Grana: `magacin-v2` (od `main`). `main` i `Dev` nisu dirani.
 - Stare tabele/servisi (`equipment`, `stock_movements`, `reservations`, `equipment_shortfalls`, `warehouse_service`, `device_service`) ostaju kao legacy/audit sloj; `device_service` se još koristi za stare product/contact picker API-je, ali novi model UI koristi `stock_service` i `product_catalog_service`.
 
 ## Testovi
-- `venv/bin/python -m pytest tests/ -q`: **960 passed, 3 skipped** (31.12.2026).
+- `venv/bin/python -m pytest tests/ -q`: **962 passed, 3 skipped** (31.12.2026).
 - Novi testovi: `tests/warehouse_v2/` (servis, rute, Imenik, legacy uvoz, spajanje kontakata/proizvoda, print PDF, fuzzy pretraga, paginacija, quick unos).
 
 ## Deploy
@@ -85,5 +85,5 @@ Grana: `magacin-v2` (od `main`). `main` i `Dev` nisu dirani.
 1. Legacy tabele i servisi još nisu uklonjeni; to je odvojen korak.
 2. Shortcut „Vrati i zameni“ nije implementiran.
 3. Role-gating po tabovima nije rađen (svi sa pristupom Magacinu vide sve).
-4. Menadžer lista još učitava katalog u Pythonu i tek onda seče stranicu; kod velikog kataloga treba prebaciti i nju na SQL paginaciju. Isto važi za neplaćene isporuke (nemaju paginaciju).
-5. Fuzzy pretraga proizvoda/quick predloga skenira katalog u fallback slučaju (kada precizna pretraga nema pogodaka); pri velikom katalogu treba pratiti performanse.
+4. Fuzzy pretraga proizvoda/quick predloga skenira katalog u fallback slučaju (kada precizna pretraga nema pogodaka); pri velikom katalogu treba pratiti performanse.
+5. Legacy `device_service.list_device_groups` još ima Python paginaciju po grupama, ali ga nijedna aktivna ruta ne koristi; ako se legacy oživi, treba ga prebaciti na SQL.

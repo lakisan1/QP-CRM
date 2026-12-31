@@ -289,4 +289,4 @@ Ove odluke su donete kasnije i zamenjuju ranije opisane detalje gde se razlikuju
 - **Uvezi postojeći:** žuto dugme sa potvrdom je na dnu Povrata, Isporuke i Premeštanja; više nije u polju proizvoda na „Novo na stanje”/„Uvezi postojeći”. Privremeni artikal je na dnu tih formi kao žuto dugme.
 - **S/N prijem:** serijski brojevi se unose u pojedinačna polja (jedno po komadu), broj polja prati količinu.
 - **Količinski povrat:** automatski se raspoređuje kroz više zaduženja (najstarije prvo); za svako zaduženje se upisuje odvojeno kretanje.
-- **Paginacija:** Stanje i Servis su SQL-paginirani; S/N select dopunjava opcije pretragom sa servera, a kartice proizvoda i kontakata nemaju skriveni limit od 500 redova.
+- **Paginacija:** Stanje, Servis, Menadžer lista i Isporučeno neplaćeno su SQL-paginirani; S/N select dopunjava opcije pretragom sa servera, a kartice proizvoda i kontakata nemaju skriveni limit od 500 redova.

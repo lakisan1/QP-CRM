@@ -66,46 +66,13 @@ def _temp_count():
 
 
 def _unpaid_count():
-    data = stock.list_unpaid_delivered()
-    return len(data["units"]) + len(data["quantities"])
+    return stock.list_unpaid_rows(limit=0, with_total=True)[1]
 
 
-def _unpaid_rows():
-    data = stock.list_unpaid_delivered()
-    rows = []
-    for u in data["units"]:
-        rows.append({
-            "tip": "Uređaj",
-            "product_id": u["product_id"],
-            "product_name": u.get("product_name") or "",
-            "serial_number": u.get("serial_number") or "",
-            "quantity": 1.0,
-            "customer_name": u.get("customer_name") or "",
-            "payment_status": u["payment_status"],
-            "delivered_at": u.get("delivered_at") or "",
-            "obligation_id": u["linked_obligation_id"],
-        })
-    for o in data["quantities"]:
-        rows.append({
-            "tip": "Količina",
-            "product_id": o["product_id"],
-            "product_name": o.get("product_name") or "",
-            "serial_number": "",
-            "quantity": float(o.get("delivered_qty") or 0),
-            "customer_name": o.get("customer_name") or "",
-            "payment_status": o["payment_status"],
-            "delivered_at": o.get("delivered_at") or "",
-            "obligation_id": o["id"],
-        })
-    rows.sort(key=lambda r: (
-        r["product_name"].casefold(),
-        0 if r["tip"] == "Uređaj" else 1,
-        r["serial_number"].casefold(),
-        r["customer_name"].casefold(),
-    ))
-    # Newest deliveries first; rows without a recorded delivery date go last.
-    rows.sort(key=lambda r: r["delivered_at"] or "", reverse=True)
-    return rows
+def _unpaid_rows(limit=None, offset=0, with_total=False, payment_statuses=None):
+    return stock.list_unpaid_rows(
+        payment_statuses=payment_statuses, limit=limit, offset=offset,
+        with_total=with_total)
 
 
 def _unpaid_status_selection():
@@ -250,7 +217,6 @@ def manager():
             only_shortage=shortage, only_ordered=ordered, include_empty=True,
             limit=per_page, offset=(page - 1) * per_page, with_total=True,
         )
-    unpaid = stock.list_unpaid_delivered()
     context = {
         "products": products,
         "search_term": search_term,
@@ -267,7 +233,7 @@ def manager():
         "shortage": shortage,
         "ordered": ordered,
         "temp_count": _temp_count(),
-        "unpaid_count": len(unpaid["units"]) + len(unpaid["quantities"]),
+        "unpaid_count": _unpaid_count(),
         "pricing_available": _pricing_allowed(),
         "current_page": page,
         "total_pages": total_pages,
@@ -286,9 +252,17 @@ def manager_redirect():
 @bp.route("/manager/unpaid")
 def manager_unpaid():
     selected, options = _unpaid_status_selection()
-    rows = _unpaid_rows()
-    if selected:
-        rows = [r for r in rows if r["payment_status"] in selected]
+    per_page = _items_per_page()
+    page = max(1, request.args.get("page", 1, type=int))
+    rows, total_count = _unpaid_rows(
+        limit=per_page, offset=(page - 1) * per_page,
+        with_total=True, payment_statuses=selected)
+    total_pages = math.ceil(total_count / per_page) if total_count else 1
+    if page > total_pages:
+        page = total_pages
+        rows = _unpaid_rows(
+            limit=per_page, offset=(page - 1) * per_page,
+            payment_statuses=selected)
     return render_template(
         "warehouse/manager_unpaid.html",
         rows=rows,
@@ -296,15 +270,16 @@ def manager_unpaid():
         status_options=options,
         selected_statuses=selected,
         unpaid_count=_unpaid_count(),
+        current_page=page,
+        total_pages=total_pages,
+        total_count=total_count,
     )
 
 
 @bp.route("/manager/unpaid/print")
 def manager_unpaid_print():
     selected, options = _unpaid_status_selection()
-    rows = _unpaid_rows()
-    if selected:
-        rows = [r for r in rows if r["payment_status"] in selected]
+    rows = _unpaid_rows(payment_statuses=selected)
     labels = dict(PAYMENT_STATUSES)
     filters = [
         "Plaćanje: " + ", ".join(labels.get(value, value) for value in selected)

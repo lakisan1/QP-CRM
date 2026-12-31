@@ -3,6 +3,7 @@
 {% block content %}
 {% from '_stock_subnav.html' import manager_tabs with context %}
 {% from '_stock_badges.html' import payment_pill %}
+{% from '_pager.html' import pager %}
 <div class="stock-head">
     <div>
         <h1>Isporučeno neplaćeno</h1>
@@ -75,6 +76,13 @@
         {% endfor %}
         </tbody>
     </table>
+    {{ pager(current_page, total_pages,
+             url_for('warehouse.manager_unpaid', page=current_page - 1,
+                     payment_status=selected_statuses or None),
+             url_for('warehouse.manager_unpaid', page=current_page + 1,
+                     payment_status=selected_statuses or None),
+             prev_label='« Prethodna', next_label='Sledeća »',
+             info='Strana ' ~ current_page ~ ' od ' ~ total_pages) }}
 </div>
 
 {% endblock %}

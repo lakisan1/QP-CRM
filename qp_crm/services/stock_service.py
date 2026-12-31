@@ -575,50 +575,104 @@ def list_stock_products(search="", brand=None, category=None,
     Search and page filtering mirror the price-app product list: name, alias,
     code and numeric id through ``catalog.name_or_alias_condition``. Services,
     software, merged rows and archived (``neaktivan``) rows are never listed.
+    Filtering, ordering and pagination run in SQL; the fuzzy fallback scores
+    only the candidate ids and then paginates the resulting id set in SQL.
     """
     conn = get_db()
     try:
         cur = conn.cursor()
-        clauses = [
+        base_clauses = [
             "p.merged_into IS NULL",
             "p.status <> 'neaktivan'",
             "p.item_type IN (" + ",".join("?" * len(STOCKABLE_ITEM_TYPES)) + ")",
         ]
-        params = list(STOCKABLE_ITEM_TYPES)
+        base_params = list(STOCKABLE_ITEM_TYPES)
         if brand:
-            clauses.append("p.brand = ?")
-            params.append(brand)
+            base_clauses.append("p.brand = ?")
+            base_params.append(brand)
         if category:
-            clauses.append("p.category = ?")
-            params.append(category)
+            base_clauses.append("p.category = ?")
+            base_params.append(category)
         if item_types:
             selected = [t for t in STOCKABLE_ITEM_TYPES if t in item_types]
             if selected:
-                clauses.append(
+                base_clauses.append(
                     "p.item_type IN (" + ",".join("?" * len(selected)) + ")")
-                params.extend(selected)
+                base_params.extend(selected)
         if temp_only:
-            clauses.append("p.status = 'privremen'")
-        base_clauses = list(clauses)
-        base_params = list(params)
+            base_clauses.append("p.status = 'privremen'")
         term = (search or "").strip()
+        clauses = list(base_clauses)
+        params = list(base_params)
         if term:
             condition = catalog.name_or_alias_condition(
                 "p", term, params, include_brand_category=True)
             if condition:
                 clauses.append(condition)
-        rows = cur.execute(
+
+        current_expr = (
+            "(CASE p.tracking_regime "
+            "WHEN 'serialized' THEN (SELECT COUNT(*) FROM stock_units u "
+            " WHERE u.product_id = p.id AND u.status = 'in_stock' "
+            " AND u.location_kind IN ('warehouse','employee')) "
+            "WHEN 'qty' THEN (SELECT COALESCE(SUM(b.qty), 0) FROM stock_balances b "
+            " WHERE b.product_id = p.id) ELSE 0 END)"
+        )
+        owed_expr = (
+            "(SELECT COALESCE(SUM(o.qty - o.delivered_qty - o.returned_qty), 0) "
+            "FROM stock_obligations o WHERE o.product_id = p.id "
+            "AND o.cancelled_at IS NULL "
+            "AND (o.qty - o.delivered_qty - o.returned_qty) > 0)"
+        )
+        arriving_expr = (
+            "(SELECT COALESCE(SUM(o.qty - o.received_qty), 0) "
+            "FROM stock_orders o WHERE o.product_id = p.id "
+            "AND o.cancelled_at IS NULL AND o.received_qty < o.qty)"
+        )
+        select_sql = (
             "SELECT p.id, p.name, p.brand, p.category, p.product_code, "
-            "p.item_type, p.tracking_regime, p.status FROM products p WHERE " +
-            " AND ".join(clauses) + " ORDER BY p.name ASC;",
-            params,
-        ).fetchall()
-        if term and not rows:
-            rows = cur.execute(
-                "SELECT p.id, p.name, p.brand, p.category, p.product_code, "
-                "p.item_type, p.tracking_regime, p.status FROM products p WHERE " +
-                " AND ".join(base_clauses) + " ORDER BY p.name ASC;",
-                base_params,
+            "p.item_type, p.tracking_regime, p.status, "
+            f"{current_expr} AS stock_value, {owed_expr} AS obligations_value, "
+            f"{arriving_expr} AS incoming_value"
+        )
+        select_sql_base = select_sql
+        join_sql = ""
+        params_for_query = list(params)
+
+        def build_query(where_clauses, query_params):
+            inner = (
+                select_sql + " FROM products p " + join_sql +
+                " WHERE " + " AND ".join(where_clauses)
+            )
+            outer = []
+            if not include_empty:
+                outer.append(
+                    "(stock_value > 0 OR obligations_value > 0 OR incoming_value > 0)")
+            if only_in_stock:
+                outer.append("stock_value > 0")
+            if only_shortage:
+                outer.append(
+                    "(obligations_value - stock_value - incoming_value) > 0")
+            if only_ordered:
+                outer.append("incoming_value > 0")
+            outer_sql = (" WHERE " + " AND ".join(outer)) if outer else ""
+            return inner, outer_sql, query_params
+
+        if term:
+            exact_inner = (
+                select_sql + " FROM products p WHERE " + " AND ".join(clauses))
+            exact_count = cur.execute(
+                "SELECT COUNT(*) FROM (" + exact_inner + ");", params
+            ).fetchone()[0]
+        else:
+            exact_count = None
+
+        use_fuzzy = bool(term and exact_count == 0)
+        if use_fuzzy:
+            candidates = cur.execute(
+                "SELECT p.id, p.name, p.brand, p.category, p.product_code "
+                "FROM products p WHERE " + " AND ".join(base_clauses) +
+                " ORDER BY p.name ASC;", base_params,
             ).fetchall()
             aliases = {}
             for alias_row in cur.execute(
@@ -626,62 +680,50 @@ def list_stock_products(search="", brand=None, category=None,
                 aliases.setdefault(alias_row["product_id"], []).append(
                     alias_row["alias"])
             scored = []
-            for row in rows:
+            for row in candidates:
                 score = catalog.fuzzy_product_score(
                     term, row["name"], row["brand"], row["category"],
                     row["product_code"], aliases.get(row["id"], []), row["id"],
                 )
                 if score:
-                    scored.append((score, row))
-            scored.sort(key=lambda pair: (-pair[0], pair[1]["name"].casefold()))
-            rows = [row for _score, row in scored]
+                    scored.append((row["id"], score))
+            scored.sort(key=lambda pair: (-pair[1], pair[0]))
+            if not scored:
+                return ([], 0) if with_total else []
+            cur.execute("DROP TABLE IF EXISTS _stock_fuzzy_products;")
+            cur.execute(
+                "CREATE TEMP TABLE _stock_fuzzy_products "
+                "(id INTEGER PRIMARY KEY, score REAL);")
+            cur.executemany(
+                "INSERT INTO _stock_fuzzy_products (id, score) VALUES (?, ?);",
+                scored,
+            )
+            join_sql = "JOIN _stock_fuzzy_products fp ON fp.id = p.id"
+            select_sql = select_sql_base + ", fp.score AS fuzzy_score"
+            clauses = list(base_clauses)
+            params_for_query = list(base_params)
+            order_sql = " ORDER BY q.fuzzy_score DESC, q.name ASC"
+        else:
+            order_sql = " ORDER BY q.name ASC"
 
-        stock = {}
-        for row in cur.execute(
-            "SELECT product_id, COUNT(*) AS n FROM stock_units "
-            "WHERE status = 'in_stock' AND location_kind IN ('warehouse','employee') "
-            "GROUP BY product_id;"
-        ):
-            stock[row["product_id"]] = float(row["n"])
-        for row in cur.execute(
-            "SELECT product_id, COALESCE(SUM(qty), 0) AS n FROM stock_balances "
-            "GROUP BY product_id;"
-        ):
-            stock[row["product_id"]] = float(row["n"])
-        obligations = {
-            row["product_id"]: float(row["n"])
-            for row in cur.execute(
-                "SELECT product_id, COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS n "
-                "FROM stock_obligations "
-                "WHERE cancelled_at IS NULL "
-                "AND (qty - delivered_qty - returned_qty) > 0 GROUP BY product_id;"
-            )
-        }
-        incoming = {
-            row["product_id"]: float(row["n"])
-            for row in cur.execute(
-                "SELECT product_id, COALESCE(SUM(qty - received_qty), 0) AS n "
-                "FROM stock_orders WHERE cancelled_at IS NULL AND received_qty < qty "
-                "GROUP BY product_id;"
-            )
-        }
+        inner, outer_sql, query_params = build_query(clauses, params_for_query)
+        count_sql = (
+            "SELECT COUNT(*) FROM (" + inner + ") q" + outer_sql)
+        total = cur.execute(count_sql, query_params).fetchone()[0]
+        rows_sql = (
+            "SELECT q.* FROM (" + inner + ") q" + outer_sql + order_sql)
+        row_params = list(query_params)
+        if limit is not None:
+            rows_sql += " LIMIT ? OFFSET ?"
+            row_params.extend([int(limit), int(offset)])
+        rows = cur.execute(rows_sql, row_params).fetchall()
         out = []
         for row in rows:
-            pid = row["id"]
-            current = stock.get(pid, 0.0)
-            owed = obligations.get(pid, 0.0)
-            arriving = incoming.get(pid, 0.0)
-            if only_in_stock and current <= 0:
-                continue
-            if not include_empty and not (current or owed or arriving):
-                continue
-            shortage = max(0.0, owed - current - arriving)
-            if only_shortage and shortage <= 0:
-                continue
-            if only_ordered and arriving <= 0:
-                continue
+            current = float(row["stock_value"] or 0.0)
+            owed = float(row["obligations_value"] or 0.0)
+            arriving = float(row["incoming_value"] or 0.0)
             out.append({
-                "id": pid,
+                "id": row["id"],
                 "name": row["name"],
                 "brand": row["brand"],
                 "category": row["category"],
@@ -692,17 +734,14 @@ def list_stock_products(search="", brand=None, category=None,
                 "stock": current,
                 "obligations": owed,
                 "incoming": arriving,
-                "shortage": shortage,
+                "shortage": max(0.0, owed - current - arriving),
                 "free": current - owed,
             })
-        total = len(out)
-        rows_page = out[int(offset): int(offset) + int(limit)]
         if with_total:
-            return rows_page, total
-        return rows_page
+            return out, total
+        return out
     finally:
         conn.close()
-
 
 def list_stock_product_filter_options(brand="", category="", item_types=None):
     """Cascading brand/category options for the manager search.
@@ -1052,36 +1091,83 @@ def get_obligation(obligation_id):
         conn.close()
 
 
-def list_unpaid_delivered():
-    """Delivered units and quantity obligations that are not paid yet."""
+def list_unpaid_rows(payment_statuses=None, limit=None, offset=0,
+                     with_total=False):
+    """Delivered units and quantity obligations that are not paid yet.
+
+    The two sources are unified in SQL so the manager screen can paginate
+    without loading every unpaid delivery into Python.
+    """
+    statuses = [value for value in (payment_statuses or [])
+                if value in PAYMENT_STATUS_VALUES and value != "paid"]
+    unit_clauses = [
+        "u.status = 'delivered'",
+        "o.payment_status <> 'paid'",
+        "o.cancelled_at IS NULL",
+    ]
+    quantity_clauses = [
+        "o.delivered_qty > 0",
+        "o.payment_status <> 'paid'",
+        "o.cancelled_at IS NULL",
+        "p.tracking_regime = 'qty'",
+    ]
+    params = []
+    if statuses:
+        marks = ",".join("?" for _ in statuses)
+        unit_clauses.append(f"o.payment_status IN ({marks})")
+        quantity_clauses.append(f"o.payment_status IN ({marks})")
+        params.extend(statuses)
+        params.extend(statuses)
+    unit_sql = (
+        "SELECT 'Uređaj' AS tip, u.product_id, "
+        "COALESCE(p.name, '') AS product_name, "
+        "COALESCE(u.serial_number, '') AS serial_number, 1.0 AS quantity, "
+        "COALESCE(c.display_name, '') AS customer_name, o.payment_status, "
+        "COALESCE(u.delivered_at, '') AS delivered_at, o.id AS obligation_id, "
+        "0 AS tip_order "
+        "FROM stock_units u "
+        "LEFT JOIN products p ON p.id = u.product_id "
+        "LEFT JOIN contacts c ON c.id = u.owner_contact_id "
+        "JOIN stock_obligations o ON o.id = u.obligation_id "
+        "WHERE " + " AND ".join(unit_clauses)
+    )
+    quantity_sql = (
+        "SELECT 'Količina' AS tip, o.product_id, "
+        "COALESCE(p.name, '') AS product_name, '' AS serial_number, "
+        "o.delivered_qty AS quantity, "
+        "COALESCE(c.display_name, '') AS customer_name, o.payment_status, "
+        "COALESCE((SELECT MAX(l.moved_at) FROM stock_ledger l "
+        " WHERE l.obligation_id = o.id AND l.reason = 'sale'), '') "
+        "AS delivered_at, o.id AS obligation_id, 1 AS tip_order "
+        "FROM stock_obligations o "
+        "LEFT JOIN products p ON p.id = o.product_id "
+        "LEFT JOIN contacts c ON c.id = o.customer_contact_id "
+        "WHERE " + " AND ".join(quantity_clauses)
+    )
+    union_sql = unit_sql + " UNION ALL " + quantity_sql
     conn = get_db()
     try:
-        units = [dict(r) for r in conn.execute(
-            "SELECT u.*, p.name AS product_name, c.display_name AS customer_name, "
-            "o.payment_status, o.id AS linked_obligation_id "
-            "FROM stock_units u "
-            "LEFT JOIN products p ON p.id = u.product_id "
-            "LEFT JOIN contacts c ON c.id = u.owner_contact_id "
-            "JOIN stock_obligations o ON o.id = u.obligation_id "
-            "WHERE u.status = 'delivered' AND o.payment_status <> 'paid' "
-            "AND o.cancelled_at IS NULL "
-            "ORDER BY u.id DESC;"
-        ).fetchall()]
-        quantities = [dict(r) for r in conn.execute(
-            "SELECT o.*, p.name AS product_name, "
-            "c.display_name AS customer_name, "
-            "(SELECT MAX(l.moved_at) FROM stock_ledger l "
-            " WHERE l.obligation_id = o.id AND l.reason = 'sale') AS delivered_at "
-            "FROM stock_obligations o "
-            "LEFT JOIN products p ON p.id = o.product_id "
-            "LEFT JOIN contacts c ON c.id = o.customer_contact_id "
-            "WHERE o.delivered_qty > 0 AND o.payment_status <> 'paid' "
-            "AND o.cancelled_at IS NULL AND p.tracking_regime = 'qty' "
-            "ORDER BY o.id DESC;"
-        ).fetchall()]
-        return {"units": units, "quantities": quantities}
+        cur = conn.cursor()
+        total = None
+        if with_total:
+            total = cur.execute(
+                "SELECT COUNT(*) FROM (" + union_sql + ");", params
+            ).fetchone()[0]
+        query = (
+            "SELECT * FROM (" + union_sql + ") ORDER BY "
+            "delivered_at DESC, product_name COLLATE NOCASE, tip_order, "
+            "serial_number COLLATE NOCASE, customer_name COLLATE NOCASE"
+        )
+        query_params = list(params)
+        if limit is not None:
+            query += " LIMIT ? OFFSET ?"
+            query_params.extend([int(limit), int(offset or 0)])
+        rows = [dict(row) for row in cur.execute(query, query_params).fetchall()]
     finally:
         conn.close()
+    if with_total:
+        return rows, total
+    return rows
 
 
 # ---------------------------------------------------------------------------
