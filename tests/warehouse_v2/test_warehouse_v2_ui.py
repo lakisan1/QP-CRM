@@ -717,3 +717,53 @@ def test_worker_stock_brand_and_category_filters():
         f"/warehouse/worker/stock?category={category_b}").get_data(as_text=True)
     assert f"ZZSTOCKFILTER {suffix} B" in page
     assert f"ZZSTOCKFILTER {suffix} A" not in page
+
+
+def test_worker_stock_pagination_uses_admin_page_size():
+    client = _client()
+    warehouse = _warehouse()
+    prefix = f"ZZSTOCKPAGE{next(_SEQ)}"
+    first = _catalog_product(
+        f"{prefix} A", "deo", "aktivan", "qty")
+    second = _catalog_product(
+        f"{prefix} B", "deo", "aktivan", "qty")
+    assert stock.add_quantity_stock(first, 1, "warehouse", warehouse)[0]
+    assert stock.add_quantity_stock(second, 1, "warehouse", warehouse)[0]
+
+    conn = get_db()
+    try:
+        row = conn.execute(
+            "SELECT value FROM global_settings "
+            "WHERE key = 'default_items_per_page';").fetchone()
+        previous = row["value"] if row else None
+        conn.execute(
+            "INSERT OR REPLACE INTO global_settings (key, value) "
+            "VALUES ('default_items_per_page', '1');")
+        conn.commit()
+    finally:
+        conn.close()
+    try:
+        page = client.get(
+            f"/warehouse/worker/stock?search={prefix}").get_data(as_text=True)
+        assert "Strana 1 od 2" in page
+        assert f"{prefix} A" in page
+        assert f"{prefix} B" not in page
+        page = client.get(
+            f"/warehouse/worker/stock?search={prefix}&page=2").get_data(as_text=True)
+        assert "Strana 2 od 2" in page
+        assert f"{prefix} B" in page
+        assert f"{prefix} A" not in page
+    finally:
+        conn = get_db()
+        try:
+            if previous is None:
+                conn.execute(
+                    "DELETE FROM global_settings "
+                    "WHERE key = 'default_items_per_page';")
+            else:
+                conn.execute(
+                    "INSERT OR REPLACE INTO global_settings (key, value) "
+                    "VALUES ('default_items_per_page', ?);", (previous,))
+            conn.commit()
+        finally:
+            conn.close()

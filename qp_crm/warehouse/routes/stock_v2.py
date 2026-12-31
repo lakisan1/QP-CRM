@@ -458,9 +458,20 @@ def worker_stock():
         r["location_name"].casefold(),
         r["serial_number"].casefold(),
     ))
+    total_count = len(rows)
+    per_page = _items_per_page()
+    page = max(1, request.args.get("page", 1, type=int))
+    total_pages = math.ceil(total_count / per_page) if total_count else 1
+    if page > total_pages:
+        page = total_pages
+    start = (page - 1) * per_page
+    page_rows = rows[start:start + per_page]
 
     context = {
-        "rows": rows,
+        "rows": page_rows,
+        "total_count": total_count,
+        "current_page": page,
+        "total_pages": total_pages,
         "locations": stock.list_internal_locations(),
         "selected_location": raw_location,
         "query": query,

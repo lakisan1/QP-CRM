@@ -1,4 +1,5 @@
-<div id="live-results" data-total-count="{{ rows|length }}">
+{% from '_pager.html' import pager %}
+<div id="live-results" data-total-count="{{ total_count }}">
     <div class="stock-section">
         <table class="stock-table">
             <thead>
@@ -28,5 +29,18 @@
             {% endfor %}
             </tbody>
         </table>
+        {{ pager(current_page, total_pages,
+                 url_for('warehouse.worker_stock', page=current_page - 1,
+                         search=query or None, sn=serial_query or None,
+                         brand=brand_filter or None,
+                         category=category_filter or None,
+                         location=selected_location or None),
+                 url_for('warehouse.worker_stock', page=current_page + 1,
+                         search=query or None, sn=serial_query or None,
+                         brand=brand_filter or None,
+                         category=category_filter or None,
+                         location=selected_location or None),
+                 prev_label='« Prethodna', next_label='Sledeća »',
+                 info='Strana ' ~ current_page ~ ' od ' ~ total_pages) }}
     </div>
 </div>
