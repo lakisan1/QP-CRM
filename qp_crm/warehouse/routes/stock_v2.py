@@ -400,28 +400,70 @@ def worker_stock():
     if raw_search is None:
         raw_search = request.args.get("q") or ""
     query = raw_search.strip()
+    serial_query = (request.args.get("sn") or "").strip()
+
     units = stock.list_units(
-        status="in_stock", location_kind=kind, location_id=loc_id, limit=1000)
+        status="in_stock", location_kind=kind, location_id=loc_id, limit=5000)
     balances = stock.list_balances(location_kind=kind, location_id=loc_id)
-    reserved = [p for p in stock.list_stock_products(include_empty=False, limit=500)
-                if p["obligations"] > 0]
+
+    # Product search uses the manager's name/alias/code matching. A serial
+    # query is a separate, narrower lookup and is only meaningful for units.
     if query:
-        needle = query.casefold()
-        units = [u for u in units if needle in (u.get("serial_number") or "").casefold()
-                 or needle in (u.get("product_name") or "").casefold()]
-        balances = [b for b in balances if needle in (b.get("product_name") or "").casefold()]
-        reserved = [p for p in reserved if needle in (p.get("name") or "").casefold()
-                    or needle in (p.get("brand") or "").casefold()]
+        matches = stock.list_stock_products(
+            search=query, include_empty=True, limit=5000)
+        product_ids = {p["id"] for p in matches}
+        units = [u for u in units if u["product_id"] in product_ids]
+        balances = [b for b in balances if b["product_id"] in product_ids]
+    if serial_query:
+        needle = serial_query.casefold()
+        units = [u for u in units
+                 if needle in (u.get("serial_number") or "").casefold()]
+        balances = []
+
+    product_ids = ({u["product_id"] for u in units}
+                   | {b["product_id"] for b in balances})
+    totals = stock.totals_by_product(product_ids)
+    rows = []
+    for u in units:
+        total = totals.get(u["product_id"], {})
+        rows.append({
+            "tip": "Uređaj",
+            "product_name": u.get("product_name") or "",
+            "serial_number": u.get("serial_number") or "",
+            "location_name": u.get("location_name") or "",
+            "qty": 1.0,
+            "obligations": total.get("obligations", 0.0),
+            "stock": total.get("stock", 0.0),
+        })
+    for b in balances:
+        total = totals.get(b["product_id"], {})
+        rows.append({
+            "tip": "Količina",
+            "product_name": b.get("product_name") or "",
+            "serial_number": "",
+            "location_name": b.get("location_name") or "",
+            "qty": float(b.get("qty") or 0.0),
+            "obligations": total.get("obligations", 0.0),
+            "stock": total.get("stock", 0.0),
+        })
+    rows.sort(key=lambda r: (
+        r["product_name"].casefold(),
+        0 if r["tip"] == "Uređaj" else 1,
+        r["location_name"].casefold(),
+        r["serial_number"].casefold(),
+    ))
+
     context = {
-        "units": units, "balances": balances, "reserved": reserved,
+        "rows": rows,
         "locations": stock.list_internal_locations(),
-        "selected_location": raw_location, "query": query,
+        "selected_location": raw_location,
+        "query": query,
+        "serial_query": serial_query,
     }
     if request.args.get("partial") == "1":
         return render_template("warehouse/_worker_stock_results.html",
                                **context)
     return render_template("warehouse/worker_stock.html", **context)
-
 
 
 @bp.route("/worker/in/new", methods=("GET", "POST"))

@@ -763,6 +763,75 @@ def list_balances(product_id=None, location_kind=None, location_id=None):
         conn.close()
 
 
+def totals_by_product(product_ids):
+    """Stock and open obligations for an arbitrary set of products.
+
+    Used by the worker stock page, which must also show physical stock for
+    archived products (unlike the manager's product list).  A product is
+    either serialized or quantity-tracked, so only its matching stock type
+    contributes to the total.
+    """
+    ids = sorted({int(pid) for pid in product_ids if pid})
+    if not ids:
+        return {}
+    marks = ",".join("?" for _ in ids)
+    conn = get_db()
+    try:
+        regimes = {
+            row["id"]: row["tracking_regime"]
+            for row in conn.execute(
+                f"SELECT id, tracking_regime FROM products WHERE id IN ({marks});",
+                ids,
+            )
+        }
+        unit_counts = {
+            row["product_id"]: float(row["n"])
+            for row in conn.execute(
+                f"SELECT product_id, COUNT(*) AS n FROM stock_units "
+                f"WHERE status = 'in_stock' "
+                f"AND location_kind IN ('warehouse','employee') "
+                f"AND product_id IN ({marks}) GROUP BY product_id;",
+                ids,
+            )
+        }
+        balance_sums = {
+            row["product_id"]: float(row["n"])
+            for row in conn.execute(
+                f"SELECT product_id, COALESCE(SUM(qty), 0) AS n "
+                f"FROM stock_balances WHERE qty > 0 "
+                f"AND product_id IN ({marks}) GROUP BY product_id;",
+                ids,
+            )
+        }
+        obligations = {
+            row["product_id"]: float(row["n"])
+            for row in conn.execute(
+                f"SELECT product_id, "
+                f"COALESCE(SUM(qty - delivered_qty - returned_qty), 0) AS n "
+                f"FROM stock_obligations WHERE cancelled_at IS NULL "
+                f"AND (qty - delivered_qty - returned_qty) > 0 "
+                f"AND product_id IN ({marks}) GROUP BY product_id;",
+                ids,
+            )
+        }
+        result = {}
+        for pid in ids:
+            regime = regimes.get(pid)
+            if regime == "serialized":
+                stock_total = unit_counts.get(pid, 0.0)
+            elif regime == "qty":
+                stock_total = balance_sums.get(pid, 0.0)
+            else:
+                stock_total = 0.0
+            result[pid] = {
+                "stock": stock_total,
+                "obligations": obligations.get(pid, 0.0),
+            }
+        return result
+    finally:
+        conn.close()
+
+
 def get_unit(unit_id):
     conn = get_db()
     try:

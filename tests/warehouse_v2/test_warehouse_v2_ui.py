@@ -628,10 +628,12 @@ def test_worker_stock_uses_live_search_and_auto_location_filter():
     client = _client()
     page = client.get("/warehouse/worker/stock").get_data(as_text=True)
     assert "Filtriraj" not in page
+    assert 'id="stock-filter-form"' in page
     assert 'name="search"' in page
-    assert 'data-live-search="1"' in page
+    assert 'name="sn"' in page
     assert 'name="location"' in page
-    assert 'onchange="this.form.submit()"' in page
+    assert 'data-live-search="1"' not in page
+    assert "Zauzeto po proizvodu" not in page
     assert "/warehouse/worker/stock/units" not in page
     partial = client.get(
         "/warehouse/worker/stock?partial=1&search=DEMO")
@@ -639,6 +641,33 @@ def test_worker_stock_uses_live_search_and_auto_location_filter():
     fragment = partial.get_data(as_text=True)
     assert "<html" not in fragment
     assert 'id="live-results"' in fragment
+
+
+def test_worker_stock_unified_rows_and_serial_filter():
+    client = _client()
+    warehouse = _warehouse()
+    prefix = f"ZZSTOCKUNIFIED{next(_SEQ)}"
+    qty_product = _catalog_product(
+        f"{prefix} Filter", "deo", "aktivan", "qty")
+    serial_product = _catalog_product(
+        f"{prefix} Pumpa", "proizvod", "aktivan", "serialized")
+    ok, message = stock.add_quantity_stock(
+        qty_product, 3, "warehouse", warehouse)
+    assert ok, message
+    ok, unit_id = stock.create_unit(
+        serial_product, f"{prefix}-SN-1", "warehouse", warehouse)
+    assert ok, unit_id
+
+    page = client.get(f"/warehouse/worker/stock?search={prefix}").get_data(as_text=True)
+    assert f"{prefix} Filter" in page
+    assert f"{prefix} Pumpa" in page
+    assert "Uređaj" in page and "Količina" in page
+    assert "Zaduženo" in page and "Na stanju" in page
+
+    serial_page = client.get(
+        f"/warehouse/worker/stock?sn={prefix}-SN-1").get_data(as_text=True)
+    assert f"{prefix} Pumpa" in serial_page
+    assert f"{prefix} Filter" not in serial_page
 
 
 def test_worker_incoming_orders_sort_by_expected_and_start_collapsed():

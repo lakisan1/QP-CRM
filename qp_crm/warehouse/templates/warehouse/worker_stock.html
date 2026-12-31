@@ -5,14 +5,24 @@
 <div class="stock-head">
     <div>
         <h1>Stanje</h1>
-        <div class="stock-muted">Sve interne lokacije: magacini, vozila, zaposleni i spoljni saradnici.</div>
+        <div class="stock-muted">Uređaji i količinske stavke na svim internim lokacijama.</div>
     </div>
 </div>
 {{ worker_tabs() }}
 <div class="card">
-    <form method="get" action="{{ url_for('warehouse.worker_stock') }}" class="filter-row">
+    <form id="stock-filter-form" method="get" action="{{ url_for('warehouse.worker_stock') }}" class="filter-row">
+        <label>Proizvod
+            <input type="text" name="search" value="{{ query }}"
+                   placeholder="Naziv, šifra, alias"
+                   autocomplete="off">
+        </label>
+        <label>S/N
+            <input type="text" name="sn" value="{{ serial_query }}"
+                   placeholder="Serijski broj"
+                   autocomplete="off">
+        </label>
         <label>Lokacija
-            <select name="location" onchange="this.form.submit()">
+            <select name="location">
                 <option value="">Sve lokacije</option>
                 {% for loc in locations %}
                 {% set value = loc.kind ~ ':' ~ loc.id %}
@@ -20,17 +30,74 @@
                 {% endfor %}
             </select>
         </label>
-        <label>Pretraga
-            <input type="text" name="search" value="{{ query }}"
-                   placeholder="S/N ili proizvod"
-                   onchange="this.form.submit()"
-                   data-live-search="1"
-                   data-live-results="#live-results"
-                   autocomplete="off">
-        </label>
         <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_stock') }}">Reset filtera</a>
     </form>
 </div>
 
 {% include 'warehouse/_worker_stock_results.html' %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+    var form = document.getElementById('stock-filter-form');
+    if (!form) return;
+    var results = document.getElementById('live-results');
+    var productInput = form.querySelector('input[name="search"]');
+    var serialInput = form.querySelector('input[name="sn"]');
+    var locationSelect = form.querySelector('select[name="location"]');
+    if (!results || !productInput || !serialInput || !locationSelect) return;
+
+    var timer = null;
+    var controller = null;
+
+    function formUrl(partial) {
+        var url = new URL(form.action || window.location.href, window.location.origin);
+        var params = new URLSearchParams(new FormData(form));
+        if (partial) params.set('partial', '1');
+        url.search = params.toString();
+        return url;
+    }
+
+    function refresh(force) {
+        var q = productInput.value.trim();
+        var sn = serialInput.value.trim();
+        if (!force && ((q.length > 0 && q.length < 3)
+                || (sn.length > 0 && sn.length < 3))) {
+            return;
+        }
+        if (controller) controller.abort();
+        controller = new AbortController();
+        var request = controller;
+        fetch(formUrl(true).toString(), {
+            credentials: 'same-origin',
+            headers: {'X-Requested-With': 'XMLHttpRequest'},
+            signal: request.signal
+        }).then(function (response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.text();
+        }).then(function (html) {
+            var parsed = new DOMParser().parseFromString(html, 'text/html');
+            var fresh = parsed.querySelector('#live-results');
+            var current = document.querySelector('#live-results');
+            if (!fresh || !current) return;
+            current.replaceWith(fresh);
+            var historyUrl = formUrl(false);
+            window.history.replaceState(null, '', historyUrl.pathname + historyUrl.search + historyUrl.hash);
+        }).catch(function () {
+            // Keep the current results; the browser's normal form submit still works.
+        }).finally(function () {
+            if (controller === request) controller = null;
+        });
+    }
+
+    function schedule() {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(function () { refresh(false); }, 250);
+    }
+
+    productInput.addEventListener('input', schedule);
+    serialInput.addEventListener('input', schedule);
+    locationSelect.addEventListener('change', function () { refresh(true); });
+})();
+</script>
 {% endblock %}
