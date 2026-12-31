@@ -80,8 +80,8 @@
 </div>
 {% endif %}
 
-<p class="stock-muted">
-    Prodaja starija od softvera i nije u bazi? Za stariji uređaj prvo koristi
-    <a href="{{ url_for('warehouse.worker_import_existing') }}">Ulaz → Uvezi postojeći</a>.
-</p>
+<div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:18px; font-size:15px;">
+    <span>Prodaja starija od softvera i nije u bazi? Za stariji uređaj:</span>
+    <a class="btn btn-secondary" href="{{ url_for('warehouse.worker_import_existing') }}">Uvezi postojeći</a>
+</div>
 {% endblock %}
