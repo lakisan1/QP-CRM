@@ -32,6 +32,7 @@
 .stock-table { width: 100%; border-collapse: collapse; }
 .stock-table th, .stock-table td { padding: 8px 6px; border-bottom: 1px solid var(--border-color, #333); text-align: left; vertical-align: middle; }
 .stock-table th { color: var(--text-muted); font-size: 12px; font-weight: 600; background: var(--bg-input); }
+.stock-table tr.product-group-start td { border-top: 3px solid var(--text-muted); }
 .stock-table th:first-child { border-top-left-radius: 6px; }
 .stock-table th:last-child { border-top-right-radius: 6px; }
 .stock-number { font-size: 20px; font-weight: 700; }

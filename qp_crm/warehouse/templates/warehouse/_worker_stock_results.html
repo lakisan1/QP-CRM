@@ -15,7 +15,7 @@
             </thead>
             <tbody>
             {% for r in rows %}
-                <tr>
+                <tr{% if r.group_start %} class="product-group-start"{% endif %}>
                     <td><span class="stock-pill">{{ r.tip }}</span></td>
                     <td>{{ r.product_name }}</td>
                     <td>{{ r.serial_number or '—' }}</td>

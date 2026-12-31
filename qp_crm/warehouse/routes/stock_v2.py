@@ -616,6 +616,7 @@ def _worker_stock_query():
         total = totals.get(u["product_id"], {})
         rows.append({
             "tip": "Uređaj",
+            "product_id": u["product_id"],
             "product_name": u.get("product_name") or "",
             "serial_number": u.get("serial_number") or "",
             "location_name": u.get("location_name") or "",
@@ -627,6 +628,7 @@ def _worker_stock_query():
         total = totals.get(b["product_id"], {})
         rows.append({
             "tip": "Količina",
+            "product_id": b["product_id"],
             "product_name": b.get("product_name") or "",
             "serial_number": "",
             "location_name": b.get("location_name") or "",
@@ -636,10 +638,15 @@ def _worker_stock_query():
         })
     rows.sort(key=lambda r: (
         r["product_name"].casefold(),
+        r["product_id"],
         0 if r["tip"] == "Uređaj" else 1,
         r["location_name"].casefold(),
         r["serial_number"].casefold(),
     ))
+    previous_product = None
+    for row in rows:
+        row["group_start"] = row["product_id"] != previous_product
+        previous_product = row["product_id"]
     return {
         "rows": rows,
         "locations": stock.list_internal_locations(),

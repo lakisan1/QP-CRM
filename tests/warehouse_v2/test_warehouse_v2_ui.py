@@ -683,6 +683,7 @@ def test_worker_stock_unified_rows_and_serial_filter():
     assert f"{prefix} Filter" in page
     assert f"{prefix} Pumpa" in page
     assert "Uređaj" in page and "Količina" in page
+    assert 'class="product-group-start"' in page
     assert "Zaduženo" in page and "Na stanju" in page
 
     serial_page = client.get(
