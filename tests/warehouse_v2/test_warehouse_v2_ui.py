@@ -537,12 +537,13 @@ def test_worker_unified_return_searches_customer_products_and_serial_suggestions
     assert ok, unit_id
     ok, message = stock.deliver_unit(unit_id, customer, 0)
     assert ok, message
-    items = client.get("/warehouse/api/stock/return-products").get_json()["items"]
+    items = client.get(
+        f"/warehouse/api/stock/return-products?customer_id={customer}").get_json()["items"]
     ids = {item["id"] for item in items}
     assert product in ids
     assert empty_product not in ids
     units = client.get(
-        f"/warehouse/api/stock/return-units?product_id={product}").get_json()["items"]
+        f"/warehouse/api/stock/return-units?product_id={product}&customer_id={customer}").get_json()["items"]
     assert "UI-RETURN-SEARCH-1" in {u["serial_number"] for u in units}
 
 
@@ -561,6 +562,7 @@ def test_worker_unified_return_handles_serial_and_quantity():
         "/warehouse/worker/return",
         data={
             "_csrf_token": token,
+            "customer_contact_id": customer,
             "product_id": serial_product,
             "serial_number": "UI-UNIFIED-RETURN-1",
             "action": "permanent",
@@ -592,3 +594,15 @@ def test_worker_unified_return_handles_serial_and_quantity():
     )
     assert stock.get_obligation(obligation_id)["delivered_qty"] == 1
     assert stock.get_obligation(obligation_id)["returned_qty"] == 1
+
+
+def test_worker_return_page_requires_customer_before_products():
+    client = _client()
+    customer = _contact("TEST UI RETURN CUSTOMER FIRST")
+    no_customer = client.get("/warehouse/worker/return").get_data(as_text=True)
+    assert "Prikaži proizvode" in no_customer
+    assert "data-stock-regime-form" not in no_customer
+    with_customer = client.get(
+        f"/warehouse/worker/return?customer_contact_id={customer}").get_data(as_text=True)
+    assert "data-stock-regime-form" in with_customer
+    assert f"customer_id={customer}" in with_customer

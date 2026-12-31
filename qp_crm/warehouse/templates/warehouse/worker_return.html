@@ -5,33 +5,48 @@
 <div class="stock-head">
     <div>
         <h1>Povrat od kupca</h1>
-        <div class="stock-muted">Pretraži proizvod koji je kod kupca. Serijski traži S/N; količinski traži količinu i kupca. Servis ostavlja kupca kao vlasnika, trajno vraća robu nama.</div>
+        <div class="stock-muted">Prvo izaberi kupca, zatim njegov proizvod. Serijski traži S/N; količinski traži količinu. Servis ostavlja kupca kao vlasnika, trajno vraća robu nama.</div>
     </div>
 </div>
 {{ worker_tabs() }}
+
 <div class="card">
-    <form method="post" action="{{ url_for('warehouse.worker_return') }}" data-stock-regime-form>
+    <h2>Kupac</h2>
+    <form method="get" action="{{ url_for('warehouse.worker_return') }}">
+        <div class="stock-form-grid cols-2">
+            <label class="stock-full">Kupac *
+                <select name="customer_contact_id" data-stock-contacts
+                        data-stock-contacts-url="{{ url_for('warehouse.api_contacts') }}">
+                    {% if customer %}<option value="{{ customer.id }}" selected>{{ customer.display_name }}</option>{% endif %}
+                </select>
+            </label>
+        </div>
+        <div class="stock-actions">
+            <button class="btn btn-primary" type="submit">Prikaži proizvode</button>
+        </div>
+    </form>
+</div>
+
+{% if customer %}
+<div class="card">
+    <h2>Povrat</h2>
+    <form method="post" action="{{ url_for('warehouse.worker_return', customer_contact_id=customer_id) }}" data-stock-regime-form>
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="customer_contact_id" value="{{ customer_id }}">
         <div class="stock-form-grid cols-2">
             <label class="stock-full">Proizvod *
                 <select name="product_id" data-stock-products
-                        data-stock-products-url="{{ url_for('warehouse.api_stock_return_products') }}" required></select>
+                        data-stock-products-url="{{ url_for('warehouse.api_stock_return_products', customer_id=customer_id) }}" required></select>
             </label>
             <div data-stock-serial-box>
                 <label>Serijski broj *
                     <select name="serial_number" data-stock-serial-select
-                            data-stock-serial-values-url="{{ url_for('warehouse.api_stock_return_units') }}"></select>
+                            data-stock-serial-values-url="{{ url_for('warehouse.api_stock_return_units', customer_id=customer_id) }}"></select>
                 </label>
             </div>
             <div data-stock-qty-box>
                 <label>Količina *
                     <input type="number" name="qty" step="1" min="1">
-                </label>
-            </div>
-            <div data-stock-qty-customer>
-                <label>Kupac *
-                    <select name="customer_contact_id" data-stock-contacts
-                            data-stock-contacts-url="{{ url_for('warehouse.api_contacts') }}"></select>
                 </label>
             </div>
             <div data-stock-return-type>
@@ -59,4 +74,14 @@
         </div>
     </form>
 </div>
+{% else %}
+<div class="card">
+    <p class="stock-muted">Izaberi kupca da bi pretraga prikazala samo proizvode koji su trenutno kod njega.</p>
+</div>
+{% endif %}
+
+<p class="stock-muted">
+    Prodaja starija od softvera i nije u bazi? Za stariji uređaj prvo koristi
+    <a href="{{ url_for('warehouse.worker_import_existing') }}">Ulaz → Uvezi postojeći</a>.
+</p>
 {% endblock %}

@@ -1,6 +1,10 @@
 /* Shared helpers for the Magacin v2 screens: AJAX pickers, customer sites
    and serial lookup. The pages themselves stay mostly plain forms. */
 (function () {
+    function appendQuery(url, query) {
+        return url + (url.indexOf('?') === -1 ? '?' : '&') + query;
+    }
+
     function initProductPickers() {
         if (!window.TomSelect) return;
         document.querySelectorAll('select[data-stock-products]').forEach(function (el) {
@@ -11,8 +15,8 @@
                 searchField: ['name', 'brand', 'category', 'product_code', 'id'],
                 preload: true, maxOptions: 30,
                 load: function (query, callback) {
-                    var url = el.dataset.stockProductsUrl +
-                        '?limit=30&trackable=1&q=' + encodeURIComponent(query || '');
+                    var url = appendQuery(el.dataset.stockProductsUrl,
+                        'limit=30&trackable=1&q=' + encodeURIComponent(query || ''));
                     fetch(url).then(function (r) { return r.ok ? r.json() : {items: []}; })
                         .then(function (json) { callback(json.items || []); })
                         .catch(function () { callback(); });
@@ -140,7 +144,8 @@
             }
             function loadSerials(productId) {
                 if (!serialSelect || !serialTom || !serialValuesUrl || !productId) return;
-                var url = serialValuesUrl + '?product_id=' + encodeURIComponent(productId);
+                var url = appendQuery(serialValuesUrl,
+                    'product_id=' + encodeURIComponent(productId));
                 fetch(url)
                     .then(function (response) { return response.ok ? response.json() : {items: []}; })
                     .then(function (json) {

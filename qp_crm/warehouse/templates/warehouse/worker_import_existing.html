@@ -14,8 +14,13 @@
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
         <div class="stock-form-grid">
             <label class="stock-full">Proizvod *
+                <span class="stock-muted">
+                    <a href="{{ url_for('warehouse.quick_product', return_to=url_for('warehouse.worker_import_existing')) }}">+ privremeni artikal ako ga nema u katalogu</a>
+                </span>
                 <select name="product_id" data-stock-products
-                        data-stock-products-url="{{ url_for('warehouse.api_products') }}" required></select>
+                        data-stock-products-url="{{ url_for('warehouse.api_products') }}" required>
+                    {% if product %}<option value="{{ product.id }}" selected>{{ product.name }}</option>{% endif %}
+                </select>
             </label>
             <label>Serijski broj *
                 <input type="text" name="serial_number" value="{{ serial }}" required

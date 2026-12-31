@@ -475,8 +475,11 @@ def worker_import_existing():
         if ok:
             return redirect(url_for("warehouse.service_home"))
         return redirect(url_for("warehouse.worker_import_existing"))
+    product_id = _parse_id(request.values.get("product_id"))
+    product = _product_or_404(product_id) if product_id else None
     return render_template(
         "warehouse/worker_import_existing.html",
+        product=product,
         customer_id=customer_id, sites=_sites(customer_id),
         payment_values=PAYMENT_STATUSES,
         today=date.today().isoformat(),
@@ -606,26 +609,43 @@ def worker_transfer():
 
 @bp.route("/worker/return", methods=("GET", "POST"))
 def worker_return():
-    """Unified return form: product search decides serial vs quantity."""
+    """Customer first, then their products, then S/N or quantity."""
+    customer_id = _parse_id(request.values.get("customer_contact_id"))
+    customer = contact_service.get_contact(customer_id) if customer_id else None
+    if customer_id and customer is None:
+        customer_id = None
+
+    def back():
+        if customer_id:
+            return redirect(url_for("warehouse.worker_return",
+                                    customer_contact_id=customer_id))
+        return redirect(url_for("warehouse.worker_return"))
+
     if request.method == "POST":
+        if not customer_id:
+            flash("Prvo izaberi kupca.", "error")
+            return back()
         product_id = _parse_id(request.form.get("product_id"))
         product = _product_or_404(product_id) if product_id else None
         if product is None:
             flash("Izaberi proizvod.", "error")
-            return redirect(url_for("warehouse.worker_return"))
+            return back()
         kind, loc_id = _parse_location(request.form.get("location"))
         if not kind:
             flash("Izaberi lokaciju.", "error")
-            return redirect(url_for("warehouse.worker_return"))
+            return back()
         note = (request.form.get("note") or "").strip() or None
         if product["tracking_regime"] == "serialized":
             unit = stock.find_unit_by_serial(request.form.get("serial_number"))
             if unit is None:
                 flash("Serijski broj nije nađen.", "error")
-                return redirect(url_for("warehouse.worker_return"))
+                return back()
             if unit["product_id"] != product["id"]:
                 flash("Serijski broj pripada drugom proizvodu.", "error")
-                return redirect(url_for("warehouse.worker_return"))
+                return back()
+            if unit["location_kind"] != "customer" or unit["location_id"] != customer_id:
+                flash("Uređaj nije kod izabranog kupca.", "error")
+                return back()
             action = request.form.get("action") or "permanent"
             if action == "service":
                 ok, result = stock.return_unit_to_service(
@@ -634,23 +654,21 @@ def worker_return():
                 ok, result = stock.permanent_return_unit(
                     unit["id"], kind, loc_id, note=note, moved_by=_user_id())
         else:
-            customer = _parse_id(request.form.get("customer_contact_id"))
-            if not customer:
-                flash("Izaberi kupca.", "error")
-                return redirect(url_for("warehouse.worker_return"))
             obligation_id = _auto_return_obligation(
-                product["id"], customer, request.form.get("qty"))
+                product["id"], customer_id, request.form.get("qty"))
             ok, result = stock.permanent_return_quantity(
-                product["id"], request.form.get("qty"), customer, kind, loc_id,
-                obligation_id=obligation_id, note=note, moved_by=_user_id())
+                product["id"], request.form.get("qty"), customer_id,
+                kind, loc_id, obligation_id=obligation_id, note=note,
+                moved_by=_user_id())
         flash(("Povrat je zabeležen." if ok else str(result)),
               "success" if ok else "error")
         if ok:
             return redirect(url_for("warehouse.worker_home"))
-        return redirect(url_for("warehouse.worker_return"))
+        return back()
     return render_template(
         "warehouse/worker_return.html",
         locations=stock.list_internal_locations(),
+        customer=customer, customer_id=customer_id,
     )
 
 
@@ -960,17 +978,21 @@ def api_stock_units():
 @bp.route("/api/stock/return-products")
 def api_stock_return_products():
     return jsonify({"items": stock.list_return_products(
-        search=request.args.get("q"), limit=50)})
+        search=request.args.get("q"),
+        customer_id=_parse_id(request.args.get("customer_id")),
+        limit=50)})
 
 
 @bp.route("/api/stock/return-units")
 def api_stock_return_units():
-    """Serial numbers currently located at customers for one product."""
+    """Serial numbers currently at a customer for one product."""
     product_id = _parse_id(request.args.get("product_id"))
-    if not product_id:
+    customer_id = _parse_id(request.args.get("customer_id"))
+    if not product_id or not customer_id:
         return jsonify({"items": []})
     units = stock.list_units(
-        product_id=product_id, location_kind="customer", limit=200)
+        product_id=product_id, location_kind="customer",
+        location_id=customer_id, limit=200)
     return jsonify({"items": [
         {
             "serial_number": u["serial_number"],

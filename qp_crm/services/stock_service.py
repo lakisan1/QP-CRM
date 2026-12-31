@@ -682,12 +682,15 @@ def list_stock_product_filter_options(brand="", category="", item_types=None):
         conn.close()
 
 
-def list_return_products(search="", limit=50):
-    """Products that actually have something at a customer.
+def list_return_products(search="", customer_id=None, limit=50):
+    """Products that this customer actually holds.
 
-    Serialized: a unit located at a customer. Quantity: an obligation with
-    delivered quantity. This is the picker for the separate return flow.
+    Serialized: a unit located at this customer. Quantity: an obligation of
+    this customer with delivered quantity. The return flow asks for the
+    customer first, then searches this scoped list.
     """
+    if not customer_id:
+        return []
     conn = get_db()
     try:
         cur = conn.cursor()
@@ -696,13 +699,13 @@ def list_return_products(search="", limit=50):
             "p.status <> 'neaktivan'",
             "p.item_type IN (" + ",".join("?" * len(STOCKABLE_ITEM_TYPES)) + ")",
             "(EXISTS (SELECT 1 FROM stock_units u WHERE u.product_id = p.id "
-            "AND u.location_kind = 'customer' "
+            "AND u.location_kind = 'customer' AND u.location_id = ? "
             "AND u.status IN ('delivered', 'loaned', 'test_demo')) "
             "OR EXISTS (SELECT 1 FROM stock_obligations o "
-            "WHERE o.product_id = p.id AND o.cancelled_at IS NULL "
-            "AND o.delivered_qty > 0))",
+            "WHERE o.product_id = p.id AND o.customer_contact_id = ? "
+            "AND o.cancelled_at IS NULL AND o.delivered_qty > 0))",
         ]
-        params = list(STOCKABLE_ITEM_TYPES)
+        params = list(STOCKABLE_ITEM_TYPES) + [customer_id, customer_id]
         term = (search or "").strip()
         if term:
             condition = catalog.name_or_alias_condition("p", term, params)
